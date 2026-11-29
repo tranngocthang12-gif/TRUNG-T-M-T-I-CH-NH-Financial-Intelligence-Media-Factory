@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29 — ADR-0027 sửa 2 sau bản chấm L-09 vòng 2 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Vòng 2 (PR #143, HEAD `f689f44`): CHƯA GỘP ĐƯỢC, một lỗi chặn: điều kiện hoàn tác 1 của ADR-0026 chỉ cho Owner gỡ cổng bất kỳ lúc nào; «sửa điều kiện» của cổng chỉ có khi tới hết 30/04/2027 mà cổng chưa mở. Bản sửa 1 lấy nhánh đó làm căn cứ cho ngoại lệ, nên trái chữ.
+- Sửa: ADR-0027 bỏ phần đưa sổ vào hồ sơ (câu hỏi soi ở B5, phiếu kinh nghiệm) và bỏ ngoại lệ với ADR-0026 QĐ-B1 điểm 1. Sổ là tài liệu đọc; tới ngày cổng mở không dùng trong hồ sơ mã hay việc đo; sau đó muốn dùng phải đi theo ADR-0026 QĐ-B1 điểm 4. NL-12 nay là «lưu và bảo trì sổ», thêm theo QĐ-B1 điểm 2. Số ADR năng lực gộp trước ngày cổng mở vẫn là 0. Quyết định đánh số lại QĐ-E1 tới QĐ-E5.
+- `docs/QUY_TRINH_HO_SO_MA.md` trở về đúng chữ của `main`. `BOOT.md`, `architecture/ARCHITECTURE.md`, `architecture/adr/README.md`, sổ kinh nghiệm (mục đầu và đầu nhóm KL) sửa theo. Câu hỏi soi của BH-11 và BH-23 bỏ chữ ra lệnh cho hồ sơ; các dòng BH khác và `governance/LAWS.md` không đổi so với bản vòng 2.
+- PR còn 7 tệp; không chạm `docs/QUY_TRINH_HO_SO_MA.md`, `tools/`, `tests/`, `ledger/`, `templates/`, `paper/`, `research/`, `engine/`, `data/`.
+
 ## 2026-11-29 — ADR-0027 sửa 1 sau bản chấm L-09 vòng 1 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Vòng 1 (PR #143, HEAD `466e8e1`): CHƯA GỘP ĐƯỢC, bốn lỗi chặn. Sửa cả bốn:

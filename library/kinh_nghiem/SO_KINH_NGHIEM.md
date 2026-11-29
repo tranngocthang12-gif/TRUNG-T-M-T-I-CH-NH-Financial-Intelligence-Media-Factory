@@ -1,16 +1,17 @@
 # Sổ kinh nghiệm đầu tư (ADR-0027)
 
-Bài học của các nhà đầu tư và nhà nghiên cứu, cùng bài học từ các vụ thất bại, viết lại bằng lời của dự án. Sổ không chép sách. Luật dùng sổ ở ADR-0027; cách dùng trong hồ sơ ở `docs/QUY_TRINH_HO_SO_MA.md` B5.
+Bài học của các nhà đầu tư và nhà nghiên cứu, cùng bài học từ các vụ thất bại, viết lại bằng lời của dự án. Sổ không chép sách. Luật của sổ ở ADR-0027.
 
 ## Đọc trước khi dùng
 
-- **Kinh nghiệm là câu hỏi, không phải bằng chứng.** Mỗi dòng của nhóm A tới G cho một câu hỏi soi. Câu trả lời phải lấy từ tệp gốc đã ghim của mã đang làm, mang một trong bốn nhãn như mọi câu của hồ sơ. Không câu nào của hồ sơ lấy sách hay dòng của sổ làm căn cứ, và hồ sơ không ghi mã BH, tên sách, tên tác giả hay tên vụ việc lấy từ sổ (ADR-0027 QĐ-E2).
+- **Tài liệu đọc, chưa dùng trong hồ sơ.** Tới ngày cổng bằng chứng của ADR-0026 mở, sổ không được dùng trong hồ sơ mã, phiếu máy, bản phản biện hay việc đo. Sau đó muốn dùng thì phải đi theo ADR-0026 QĐ-B1 điểm 4 (ADR-0027 QĐ-E2).
+- **Kinh nghiệm là câu hỏi, không phải bằng chứng.** Mỗi dòng của nhóm A tới G có một câu hỏi soi, viết để trả lời bằng tệp gốc đã ghim, và cột «Mục» ghi mục hồ sơ mà câu hỏi nhắm tới. Không tài liệu nào của dự án lấy sách hay dòng của sổ làm căn cứ cho một câu về doanh nghiệp (ADR-0027 QĐ-E3).
 - **Cấp nguồn.** NHỚ: ghế soạn viết từ hiểu biết của mình về nguyên tác, chưa mở sách, chưa có trang; theo L-01 tối đa hạng OBSERVATION. CÓ TRANG: đã có người mở sách, ghi tên bản, năm in, trang và trích không quá 15 từ (L-04), và một ghế khác hãng với ghế ghi đã đối chiếu ý với trang. Bản đầu (29/11/2026) toàn bộ là NHỚ. Ghế soạn: Claude Project TTC (Anthropic).
 - **Trùng việc đã có.** Dòng nào trùng một trong mười lăm điểm soi hay một bước đã có của quy trình thì ghi «trùng điểm soi n» hay tên bước. Sổ không thay, không sửa điểm soi, khung mười hai mục hay bước nào của B1 tới B8.
-- **Mục 8 và Mục 10.** Mục 8 (định giá) đang khóa theo L-02 và ADR-0019 QĐ-P13; Mục 10 chỉ mô tả. Dòng của nhóm A tới G không nói về giá cổ phiếu, định giá, điểm mua bán hay xu hướng giá; bài học loại đó nằm ở nhóm KL và không dùng trong hồ sơ (ADR-0027 QĐ-E2 điểm 5).
+- **Mục 8 và Mục 10.** Mục 8 (định giá) đang khóa theo L-02 và ADR-0019 QĐ-P13; Mục 10 chỉ mô tả. Dòng của nhóm A tới G không nói về giá cổ phiếu, định giá, điểm mua bán hay xu hướng giá; bài học loại đó nằm ở nhóm KL (ADR-0027 QĐ-E3 điểm 2). Nhóm KL không dùng trong hồ sơ, kể cả sau khi cổng mở (ADR-0027 QĐ-E2 điểm 4).
 - **Các trường phái trái nhau.** Cột «Ngược với» ghi chủ trương trái chiều của trường phái khác; dấu «—» nghĩa là ghế soạn không biết trường phái nào nói ngược với dòng đó. Dự án không chọn trường phái, tỷ trọng hay mức lỗ thay Owner.
 - **Lời nhắc chung.** Các tín hiệu lợi suất mà nghiên cứu học thuật đã công bố yếu đi rõ sau khi công bố (McLean và Pontiff, 2016; NHỚ). Quy tắc trong sách được nhiều người biết cũng có thể như vậy; câu này là suy luận của ghế soạn. Sổ không hứa lợi nhuận.
-- Mã BH không đổi và không dùng lại. Dòng bỏ thì ghi BỎ kèm lý do, không xóa. Thêm hay sửa dòng theo ADR-0027 QĐ-E5.
+- Mã BH không đổi và không dùng lại. Dòng bỏ thì ghi BỎ kèm lý do, không xóa. Thêm hay sửa dòng theo ADR-0027 QĐ-E4.
 
 ## Nhóm A — Hiểu doanh nghiệp (Mục 1, Mục 2)
 
@@ -31,7 +32,7 @@ Bài học của các nhà đầu tư và nhà nghiên cứu, cùng bài học t
 | BH-8 | Philip Fisher, Common Stocks and Uncommon Profits | Ban lãnh đạo đáng tin thì nói thẳng cả lúc kết quả xấu. | Báo cáo thường niên của năm kết quả kém có giải thích nguyên nhân cụ thể không, hay chỉ nói điều tốt? Lời ban lãnh đạo kỳ trước so với kết quả kỳ này ra sao? Trùng điểm soi 12 | 4 | — | NHỚ |
 | BH-9 | Charlie Munger, Poor Charlie's Almanack; Damn Right! (Janet Lowe) | Muốn hiểu một người làm gì thì xem họ được thưởng vì điều gì. | Thù lao, cổ phiếu thưởng của ban lãnh đạo gắn với chỉ tiêu nào theo tài liệu đại hội cổ đông? Có giao dịch lớn với bên liên quan không? Trùng một phần điểm soi 6 và 9 | 4 | — | NHỚ |
 | BH-10 | Warren Buffett, thư gửi cổ đông Berkshire Hathaway | Việc chính của ban lãnh đạo là dùng tiền giữ lại; mỗi đồng giữ lại phải tạo thêm ít nhất một đồng giá trị. Câu hỏi soi ở đây đo phần đó bằng lợi nhuận, là cách đo hẹp hơn phép thử gốc của Buffett. | Lợi nhuận giữ lại cộng dồn 5 năm so với mức tăng lợi nhuận trong cùng thời gian ra sao? Các thương vụ mua lại, đầu tư ngoài ngành nêu ở thuyết minh đã cho kết quả gì? | 4, 5 | — | NHỚ |
-| BH-11 | Peter Lynch, One Up on Wall Street | Người nội bộ có thể bán vì nhiều việc riêng; khi họ bỏ tiền mua thêm thì lý do thường là họ tin vào doanh nghiệp. Đây là dấu hiệu, không phải bằng chứng. | Công bố giao dịch của người nội bộ trong 12 tháng là mua hay bán, quy mô so với phần họ đang sở hữu? Hồ sơ chỉ ghi dữ kiện, không suy ra ý định. Trùng điểm soi 10 | 4 | — | NHỚ |
+| BH-11 | Peter Lynch, One Up on Wall Street | Người nội bộ có thể bán vì nhiều việc riêng; khi họ bỏ tiền mua thêm thì lý do thường là họ tin vào doanh nghiệp. Đây là dấu hiệu, không phải bằng chứng. | Công bố giao dịch của người nội bộ trong 12 tháng là mua hay bán, quy mô so với phần họ đang sở hữu? Câu trả lời chỉ là dữ kiện, không suy ra ý định. Trùng điểm soi 10 | 4 | — | NHỚ |
 
 ## Nhóm C — Sức khỏe tài chính và chất lượng lợi nhuận (Mục 5, Mục 6)
 
@@ -63,7 +64,7 @@ Bài học của các nhà đầu tư và nhà nghiên cứu, cùng bài học t
 
 | Mã | Nguồn | Bài học | Câu hỏi soi | Mục | Ngược với | Cấp |
 |---|---|---|---|---|---|---|
-| BH-23 | Charlie Munger, Poor Charlie's Almanack; Damn Right! (Janet Lowe) | Nghĩ ngược: hỏi điều gì làm việc này thất bại, rồi tìm cách tránh. | Dùng câu này khi viết ba lý do của «Khám nghiệm trước». Trùng ADR-0025 QĐ-L1 | 11 | — | NHỚ |
+| BH-23 | Charlie Munger, Poor Charlie's Almanack; Damn Right! (Janet Lowe) | Nghĩ ngược: hỏi điều gì làm việc này thất bại, rồi tìm cách tránh. | Giả sử nhận định chính đã sai: những lý do nào, nằm ở khoản mục nào của báo cáo, có thể làm nó sai? Trùng ADR-0025 QĐ-L1 (Khám nghiệm trước) | 11 | — | NHỚ |
 | BH-24 | Howard Marks, The Most Important Thing (Điều quan trọng nhất) | Nghĩ sâu hơn một tầng: điều ai cũng thấy thì không cho mình lợi thế. | Điều nào ở «Một trang» ai đọc báo cáo cũng thấy, điều nào chỉ thấy khi đọc kỹ thuyết minh? Câu hỏi chỉ xét độ sâu của việc đọc tài liệu | 11 | — | NHỚ |
 | BH-25 | Daniel Kahneman, Thinking, Fast and Slow (Tư duy nhanh và chậm) | Bắt đầu từ tỷ lệ chung của nhóm tương tự trước khi xét trường hợp riêng; người ta thường tự tin quá mức. | Trước khi viết rằng doanh nghiệp giữ được mức tăng trưởng hay biên lợi nhuận cao, tệp đã ghim cho biết bao nhiêu doanh nghiệp cùng ngành giữ được mức đó? Không có tệp thì câu đó là GIẢ ĐỊNH | 11 | — | NHỚ |
 | BH-26 | Philip Tetlock, Dan Gardner, Superforecasting | Chia câu hỏi lớn thành câu nhỏ đo được, cập nhật từng bước theo bằng chứng, và ghi lại để chấm. | Mỗi điều kiện sai đã đủ chỉ tiêu, kỳ, mốc so sánh, ngưỡng chưa? Trùng ADR-0026 QĐ-B5 điểm 2 | 11 | — | NHỚ |
@@ -78,7 +79,7 @@ Bài học của các nhà đầu tư và nhà nghiên cứu, cùng bài học t
 
 ## Nhóm KL — Kỷ luật (chỉ cho bản quy tắc riêng của Owner)
 
-Nhóm này nói về cỡ vị thế, mức lỗ, đòn bẩy, chi phí, lúc mua bán và cách cư xử khi giá biến động. Đó là việc riêng của Owner (ADR-0019 QĐ-P8). Hồ sơ, phiếu kinh nghiệm và bản phản biện không dùng nhóm này. Ghế phân tích không gợi ý dòng nào cho Owner. Mỗi dòng thuật lại chủ trương của tác giả, hay bài học thường được rút ra từ vụ việc, và ghi rõ của ai; không dòng nào là chủ trương của dự án hay lời khuyên. Không dòng nào có con số. Chỗ các trường phái trái nhau được ghi cả hai phía; Owner chọn.
+Nhóm này nói về cỡ vị thế, mức lỗ, đòn bẩy, chi phí, lúc mua bán và cách cư xử khi giá biến động. Đó là việc riêng của Owner (ADR-0019 QĐ-P8). Hồ sơ và bản phản biện không dùng nhóm này, kể cả sau khi cổng mở. Ghế phân tích không gợi ý dòng nào cho Owner. Mỗi dòng thuật lại chủ trương của tác giả, hay bài học thường được rút ra từ vụ việc, và ghi rõ của ai; không dòng nào là chủ trương của dự án hay lời khuyên. Không dòng nào có con số. Chỗ các trường phái trái nhau được ghi cả hai phía; Owner chọn.
 
 | Mã | Nguồn | Chủ trương của tác giả, hay bài học thường rút ra | Ngược với | Cấp |
 |---|---|---|---|---|
@@ -100,5 +101,6 @@ Nhóm này nói về cỡ vị thế, mức lỗ, đòn bẩy, chi phí, lúc mu
 
 ## Lịch sử
 
+- 29/11/2026, sửa 2 (sau bản chấm L-09 vòng 2 của Grok, xAI, HEAD `f689f44`): sổ là tài liệu đọc, chưa dùng trong hồ sơ tới khi cổng bằng chứng mở; mục «Đọc trước khi dùng» và đầu nhóm KL sửa theo; câu hỏi soi của BH-11 và BH-23 bỏ chữ ra lệnh cho hồ sơ. Các dòng BH khác không đổi.
 - 29/11/2026, sửa 1 (sau bản chấm L-09 vòng 1 của Grok, xAI, PR #143): BH-19 tách phần thị trường của CAN SLIM sang BH-44 mới (nhóm KL), sửa nghĩa chữ N; BH-12, BH-17, BH-22, BH-24 bỏ chữ nói về giá; nhóm KL viết lại thành lời thuật chủ trương của tác giả và điền cột «Ngược với»; bỏ mục «Điểm chung»; BH-9, BH-23 thêm Poor Charlie's Almanack; sửa BH-10, BH-27, BH-29, BH-40 theo góp ý. Tổng 44 dòng.
 - 29/11/2026: bản đầu, 43 dòng, toàn bộ NHỚ. Theo lệnh Owner 17:47 ngày 29/11/2026. Soạn: Claude Project TTC (Anthropic). Danh sách sách lấy từ ảnh danh mục sách Owner gửi ngày 23/11/2026 và bảng ở bản nháp kiến trúc v4 (tài liệu Project), thêm Graham, Buffett, Fisher, Munger, Templeton, Klarman, Bogle, Soros, Dalio, Kahneman, Tetlock và ba ca thất bại.
