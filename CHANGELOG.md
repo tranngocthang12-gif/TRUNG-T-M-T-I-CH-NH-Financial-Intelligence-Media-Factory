@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-11-29 — ADR-0027 sửa 2 sau bản chấm L-09 vòng 2 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Vòng 2 (PR #143, HEAD `f689f44`): CHƯA GỘP ĐƯỢC, một lỗi chặn: điều kiện hoàn tác 1 của ADR-0026 chỉ cho Owner gỡ cổng bất kỳ lúc nào; «sửa điều kiện» của cổng chỉ có khi tới hết 30/04/2027 mà cổng chưa mở. Bản sửa 1 lấy nhánh đó làm căn cứ cho ngoại lệ, nên trái chữ.
+- Sửa: ADR-0027 bỏ phần đưa sổ vào hồ sơ (câu hỏi soi ở B5, phiếu kinh nghiệm) và bỏ ngoại lệ với ADR-0026 QĐ-B1 điểm 1. Sổ là tài liệu đọc; tới ngày cổng mở không dùng trong hồ sơ mã hay việc đo; sau đó muốn dùng phải đi theo ADR-0026 QĐ-B1 điểm 4. NL-12 nay là «lưu và bảo trì sổ», thêm theo QĐ-B1 điểm 2. Số ADR năng lực gộp trước ngày cổng mở vẫn là 0. Quyết định đánh số lại QĐ-E1 tới QĐ-E5.
+- `docs/QUY_TRINH_HO_SO_MA.md` trở về đúng chữ của `main`. `BOOT.md`, `architecture/ARCHITECTURE.md`, `architecture/adr/README.md`, sổ kinh nghiệm (mục đầu và đầu nhóm KL) sửa theo. Câu hỏi soi của BH-11 và BH-23 bỏ chữ ra lệnh cho hồ sơ; các dòng BH khác và `governance/LAWS.md` không đổi so với bản vòng 2.
+- PR còn 7 tệp; không chạm `docs/QUY_TRINH_HO_SO_MA.md`, `tools/`, `tests/`, `ledger/`, `templates/`, `paper/`, `research/`, `engine/`, `data/`.
+
+## 2026-11-29 — ADR-0027 sửa 1 sau bản chấm L-09 vòng 1 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Vòng 1 (PR #143, HEAD `466e8e1`): CHƯA GỘP ĐƯỢC, bốn lỗi chặn. Sửa cả bốn:
+  - ADR-0027 QĐ-E6 điểm 2: sửa ADR-0026 QĐ-B1 điểm 1 bằng một ngoại lệ có tên theo điều kiện hoàn tác 1 của ADR-0026; số ADR năng lực gộp trước ngày cổng mở ghi 1, không ghi 0. Bối cảnh, QĐ-E3 điểm 3, «Không đổi» và «Điểm yếu đã biết» sửa theo.
+  - QĐ-E2 điểm 5 và sổ: dòng của nhóm A tới G không nói về giá cổ phiếu, định giá, điểm mua bán hay xu hướng giá; BH-12, BH-17, BH-22, BH-24 sửa chữ.
+  - BH-19 chỉ giữ phần doanh nghiệp của CAN SLIM; BH-44 mới (nhóm KL) ghi đúng N, S, L, I, M.
+  - Nhóm KL viết lại thành lời thuật chủ trương của tác giả, điền cột «Ngược với»; bỏ mục «Điểm chung»; QĐ-E4 điểm 3 ghi luật viết.
+- Nhận góp ý không chặn: điều kiện hoàn tác 2 có thước đo, điều 4 nói rõ «ở mỗi hồ sơ»; BH-9, BH-23 thêm Poor Charlie's Almanack; sửa BH-10, BH-27, BH-29, BH-40; QĐ-E6 điểm 4 nói rõ câu ở L-04 là luật cho cả kho; `BOOT.md` mục 6 trỏ thêm ADR-0027; quy trình B8 bước 3 và mục 6.
+- `governance/LAWS.md` không đổi so với bản vòng 1. Vẫn 8 tệp; không chạm `tools/`, `tests/`, `ledger/`, `templates/`, `paper/`, `research/`, `engine/`, `data/`.
+
+## 2026-11-29 — ADR-0027: sổ kinh nghiệm đầu tư — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Theo lệnh Owner ngày 29/11/2026 (17:47) «mở luật cho kiến trúc có sãn kinh nghiệm đầu tư tài chính chứng khoán. bạn làm ngay». Bản nháp không qua vòng phản biện riêng; người chấm L-09 khác hãng chấm cả nội dung.
+- `architecture/adr/ADR-0027-so-kinh-nghiem-dau-tu.md` (mới): sổ kinh nghiệm (QĐ-E1), kinh nghiệm là câu hỏi, không là bằng chứng (QĐ-E2), phiếu kinh nghiệm (QĐ-E3), nhóm KL cho bản quy tắc riêng của Owner (QĐ-E4), thêm, sửa, nâng cấp nguồn (QĐ-E5), luật và cổng bằng chứng (QĐ-E6); sáu điều kiện hoàn tác.
+- `library/kinh_nghiem/SO_KINH_NGHIEM.md` (mới): 43 dòng, toàn bộ cấp NHỚ; nhóm A tới G (29 dòng) cho hồ sơ, nhóm KL (14 dòng) cho bản quy tắc riêng của Owner.
+- `governance/LAWS.md`: L-04 thêm một câu cho phép lưu bài học từ sách viết lại bằng lời của dự án; dòng đầu tệp ghi lần sửa. Tên và nội dung các luật khác không đổi.
+- `docs/QUY_TRINH_HO_SO_MA.md`: mục 1 (chỗ để sổ và phiếu), B5 (câu hỏi soi và phiếu kinh nghiệm), B8 bước 3 và 4 (giao và niêm phong phiếu), mục 6 (NL-12).
+- `BOOT.md`: thêm NL-12 vào câu về cổng; thêm sổ kinh nghiệm vào bảng các thứ vẫn vận hành; thứ tự đọc nhắc ADR-0027.
+- `architecture/ARCHITECTURE.md`, `architecture/adr/README.md`: thêm ADR-0027.
+- Không chạm `tools/`, `tests/`, `ledger/`, `templates/`, `paper/`, `research/`, `engine/`, `data/`.
+
 ## 2026-11-28 — ADR-0026: cổng bằng chứng, thu gọn phần đo và sổ kết quả — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Theo lệnh Owner ngày 28/11/2026 (19:29 và 20:34) giao kiến trúc sư lập kế hoạch cải tổ và quyết sau khi hội đồng AI phản biện. Hội đồng: ChatGPT (OpenAI), Gemini (Google), Grok (xAI), mỗi ghế hai tin. Phản biện bản nháp: vòng 1 ChatGPT (OpenAI), vòng 2 và vòng 3 Grok (xAI); sau vòng 3 Owner quyết sửa đúng ba lỗi chặn còn lại (C26–C28) theo cách ghế phản biện ghi rồi đi tiếp, không có vòng thứ tư; kết quả từng vòng ghi ở đầu ADR-0026 và ở thân PR.

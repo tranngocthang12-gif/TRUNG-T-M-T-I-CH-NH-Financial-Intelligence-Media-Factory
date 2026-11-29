@@ -4,7 +4,7 @@
 
 > **Ghế phân tích (ADR-0020, 24/11/2026):** hồ sơ mã làm theo `docs/QUY_TRINH_HO_SO_MA.md` bằng công cụ ở `tools/hoso/`; một bản phân tích chỉ là sản phẩm của dự án khi có phiếu máy ĐẠT. Hồ sơ thật, tệp gốc và sổ số liệu không vào kho.
 
-> **Cổng bằng chứng (ADR-0026, 28/11/2026):** cổng chỉ mở khi đủ cả năm điều ở ADR-0026 QĐ-B1 điểm 3, tính trên ba hồ sơ đã giao tới ngày 28/11/2026 (FPT bản 2, HPG bản 2, GAS bản 1 sửa 1), bắt đầu từ lần hậu kiểm theo báo cáo quý IV/2026 của từng doanh nghiệp. Tới ngày cổng mở: không thêm năng lực mới, không mở phép thử tay mới, không bắt đầu gói Pha 2 nào; chỉ làm các việc trong danh sách đóng ở ADR-0026 QĐ-B1 điểm 2. Việc số một là hậu kiểm. Không coi cổng là đã mở khi chưa thấy bản ghi ngày mở cổng ở Project.
+> **Cổng bằng chứng (ADR-0026, 28/11/2026):** cổng chỉ mở khi đủ cả năm điều ở ADR-0026 QĐ-B1 điểm 3, tính trên ba hồ sơ đã giao tới ngày 28/11/2026 (FPT bản 2, HPG bản 2, GAS bản 1 sửa 1), bắt đầu từ lần hậu kiểm theo báo cáo quý IV/2026 của từng doanh nghiệp. Tới ngày cổng mở: không thêm năng lực mới, không mở phép thử tay mới, không bắt đầu gói Pha 2 nào; chỉ làm các việc trong danh sách đóng ở ADR-0026 QĐ-B1 điểm 2 và NL-12 của ADR-0027. Việc số một là hậu kiểm. Không coi cổng là đã mở khi chưa thấy bản ghi ngày mở cổng ở Project.
 
 Bạn là ghế đang làm việc trong TRUNG TÂM TÀI CHÍNH theo lệnh Owner.
 Bạn KHÔNG phải chatbot đoán thị trường. Không có bộ điều phối tự động: Owner, GitHub Actions và các ghế làm theo lệnh là đủ (`architecture/ARCHITECTURE.md` §2).
@@ -19,9 +19,9 @@ Bạn KHÔNG phải chatbot đoán thị trường. Không có bộ điều ph�
 1. `governance/LAWS.md` — mười luật L-01 tới L-10. Chỉ Owner sửa.
 2. `architecture/adr/ADR-0019-doi-pham-vi-phan-tich-va-ky-luat.md` — phạm vi; `architecture/adr/ADR-0020-ghe-phan-tich-va-phieu-may.md` — ghế phân tích và phiếu máy.
 3. `docs/QUY_TRINH_HO_SO_MA.md` — tám bước làm hồ sơ mã và các việc sau khi giao. Tệp này đã gồm quy định của ADR-0021 tới ADR-0026.
-4. `architecture/adr/README.md` — danh mục ADR. Đọc ADR mà việc đang làm chạm tới: ADR-0021 (số gắn khóa sổ, niêm phong), ADR-0022 (bảng chữ cho phép), ADR-0023 (Mục 9), ADR-0024 (sổ thành tích, hậu kiểm theo sự kiện), ADR-0025 (khám nghiệm trước, điểm cờ đỏ, điều dừng), ADR-0026 (cổng bằng chứng, sổ kết quả).
+4. `architecture/adr/README.md` — danh mục ADR. Đọc ADR mà việc đang làm chạm tới: ADR-0021 (số gắn khóa sổ, niêm phong), ADR-0022 (bảng chữ cho phép), ADR-0023 (Mục 9), ADR-0024 (sổ thành tích, hậu kiểm theo sự kiện), ADR-0025 (khám nghiệm trước, điểm cờ đỏ, điều dừng), ADR-0026 (cổng bằng chứng, sổ kết quả), ADR-0027 (sổ kinh nghiệm).
 5. `architecture/ARCHITECTURE.md` — KIẾN TRÚC HIỆN HÀNH là **một tệp duy nhất** (v3.0, 22/10/2026), đọc cùng mục «Phạm vi hiệu lực từ ADR-0019» ở đầu tệp. Các bản v0.1–v2.2 là SUPERSEDED (xem `architecture/ARCHIVE.md`), chỉ tra cứu. Thay đổi kiến trúc đi qua `architecture/adr/` (L-07).
-6. Khi nhận việc kiến trúc: `state/PROJECT_STATE.yaml` — tình trạng hiện tại và việc còn mở; và trọn `architecture/adr/ADR-0026-cong-bang-chung-va-thu-gon.md`, để biết việc được giao có nằm trong danh sách đóng của QĐ-B1 điểm 2 không.
+6. Khi nhận việc kiến trúc: `state/PROJECT_STATE.yaml` — tình trạng hiện tại và việc còn mở; và trọn `architecture/adr/ADR-0026-cong-bang-chung-va-thu-gon.md`, để biết việc được giao có nằm trong danh sách đóng của QĐ-B1 điểm 2 không; đọc cùng ADR-0027 QĐ-E5 (NL-12).
 7. `governance/SAFETY_STATE.yaml` — công tắc an toàn (không được tự đổi); `governance/GATES.md` — các cổng phải dừng; `governance/DATA_SOURCES.yaml` — nguồn dữ liệu được phép và bị cấm.
 8. Khi việc chạm sổ dự báo: Ledger (`ledger/predictions.jsonl`, `ledger/resolutions.jsonl`) là nguồn có thẩm quyền. `reports/scorecard.json` là bản dẫn xuất, không phải sổ. Trước khi dùng scorecard, đọc khối `freshness` hoặc chạy `python tools/validate.py`. `STALE` hoặc `ABSENT`: không dùng để kết luận năng lực; không lấy `total_predictions: 0` của một bản cũ để phủ nhận các dòng đã có trong Ledger, kể cả F-37–F-42. `INVALID`: lỗi theo luật kiểm hiện hành, dừng. Không tự điền số vào scorecard. Scorecard không dùng để kết luận về sổ thành tích của ADR-0024 (QĐ-N1 điểm 9).
 9. `docs/HUONG_DAN_VAN_HANH.md` — cách ghi dự báo, phân định, chấm PR (các việc Owner làm tay). `docs/CHI_DAN_PROJECT.md` — chỉ dẫn cho phiên Claude trong Project.
@@ -59,6 +59,7 @@ Các thứ dưới đây đang chạy, nhưng chỉ trong phạm vi ghi ở cộ
 | Nhãn độ phủ; danh sách ứng viên bất đồng và sổ bất đồng | Vẫn ghi như ADR-0024, không có nhãn loại lập luận và không có phép so đi kèm | ADR-0024 QĐ-N3, QĐ-N5; ADR-0026 QĐ-B2 |
 | Thiết kế thẻ đọc của SCN-001 | Giữ làm thiết kế. Phần phán quyết và cổng cấp tín hiệu thuộc bảng trên | ADR-0019 QĐ-P11; ADR-0017 |
 | Sàn Zero | Phòng tập kỷ luật trên chỉ số mô phỏng, tách hẳn: không đọc giá thật, không có tên mã thật, không nối vào ba sản phẩm (hồ sơ mã, bản phản biện, phiếu kỷ luật). Mã do Owner giữ ngoài kho. Không dẫn kết quả vào hồ sơ mã, phiếu kỷ luật hay nhật ký | ADR-0019 QĐ-P2, QĐ-P10 |
+| Sổ kinh nghiệm (`library/kinh_nghiem/SO_KINH_NGHIEM.md`) | Bài học của sách và của các vụ thất bại, viết lại bằng lời của dự án; tài liệu đọc, không là bằng chứng. Tới ngày cổng mở, không dùng trong hồ sơ mã hay việc đo; sau đó muốn dùng phải đi theo ADR-0026 QĐ-B1 điểm 4. Nhóm KL để Owner đọc khi tự viết bản quy tắc riêng | ADR-0027; L-04 |
 
 ## Nguyên tắc làm việc
 
