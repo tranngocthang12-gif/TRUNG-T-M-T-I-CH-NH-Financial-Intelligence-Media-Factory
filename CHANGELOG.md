@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-29 — ADR-0027: sổ kinh nghiệm đầu tư — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Theo lệnh Owner ngày 29/11/2026 (17:47) «mở luật cho kiến trúc có sãn kinh nghiệm đầu tư tài chính chứng khoán. bạn làm ngay». Bản nháp không qua vòng phản biện riêng; người chấm L-09 khác hãng chấm cả nội dung.
+- `architecture/adr/ADR-0027-so-kinh-nghiem-dau-tu.md` (mới): sổ kinh nghiệm (QĐ-E1), kinh nghiệm là câu hỏi, không là bằng chứng (QĐ-E2), phiếu kinh nghiệm (QĐ-E3), nhóm KL cho bản quy tắc riêng của Owner (QĐ-E4), thêm, sửa, nâng cấp nguồn (QĐ-E5), luật và cổng bằng chứng (QĐ-E6); sáu điều kiện hoàn tác.
+- `library/kinh_nghiem/SO_KINH_NGHIEM.md` (mới): 43 dòng, toàn bộ cấp NHỚ; nhóm A tới G (29 dòng) cho hồ sơ, nhóm KL (14 dòng) cho bản quy tắc riêng của Owner.
+- `governance/LAWS.md`: L-04 thêm một câu cho phép lưu bài học từ sách viết lại bằng lời của dự án; dòng đầu tệp ghi lần sửa. Tên và nội dung các luật khác không đổi.
+- `docs/QUY_TRINH_HO_SO_MA.md`: mục 1 (chỗ để sổ và phiếu), B5 (câu hỏi soi và phiếu kinh nghiệm), B8 bước 3 và 4 (giao và niêm phong phiếu), mục 6 (NL-12).
+- `BOOT.md`: thêm NL-12 vào câu về cổng; thêm sổ kinh nghiệm vào bảng các thứ vẫn vận hành; thứ tự đọc nhắc ADR-0027.
+- `architecture/ARCHITECTURE.md`, `architecture/adr/README.md`: thêm ADR-0027.
+- Không chạm `tools/`, `tests/`, `ledger/`, `templates/`, `paper/`, `research/`, `engine/`, `data/`.
+
 ## 2026-11-28 — ADR-0026: cổng bằng chứng, thu gọn phần đo và sổ kết quả — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Theo lệnh Owner ngày 28/11/2026 (19:29 và 20:34) giao kiến trúc sư lập kế hoạch cải tổ và quyết sau khi hội đồng AI phản biện. Hội đồng: ChatGPT (OpenAI), Gemini (Google), Grok (xAI), mỗi ghế hai tin. Phản biện bản nháp: vòng 1 ChatGPT (OpenAI), vòng 2 và vòng 3 Grok (xAI); sau vòng 3 Owner quyết sửa đúng ba lỗi chặn còn lại (C26–C28) theo cách ghế phản biện ghi rồi đi tiếp, không có vòng thứ tư; kết quả từng vòng ghi ở đầu ADR-0026 và ở thân PR.
