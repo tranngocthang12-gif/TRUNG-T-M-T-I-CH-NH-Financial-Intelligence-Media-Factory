@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-29 — ADR-0027 sửa 1 sau bản chấm L-09 vòng 1 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Vòng 1 (PR #143, HEAD `466e8e1`): CHƯA GỘP ĐƯỢC, bốn lỗi chặn. Sửa cả bốn:
+  - ADR-0027 QĐ-E6 điểm 2: sửa ADR-0026 QĐ-B1 điểm 1 bằng một ngoại lệ có tên theo điều kiện hoàn tác 1 của ADR-0026; số ADR năng lực gộp trước ngày cổng mở ghi 1, không ghi 0. Bối cảnh, QĐ-E3 điểm 3, «Không đổi» và «Điểm yếu đã biết» sửa theo.
+  - QĐ-E2 điểm 5 và sổ: dòng của nhóm A tới G không nói về giá cổ phiếu, định giá, điểm mua bán hay xu hướng giá; BH-12, BH-17, BH-22, BH-24 sửa chữ.
+  - BH-19 chỉ giữ phần doanh nghiệp của CAN SLIM; BH-44 mới (nhóm KL) ghi đúng N, S, L, I, M.
+  - Nhóm KL viết lại thành lời thuật chủ trương của tác giả, điền cột «Ngược với»; bỏ mục «Điểm chung»; QĐ-E4 điểm 3 ghi luật viết.
+- Nhận góp ý không chặn: điều kiện hoàn tác 2 có thước đo, điều 4 nói rõ «ở mỗi hồ sơ»; BH-9, BH-23 thêm Poor Charlie's Almanack; sửa BH-10, BH-27, BH-29, BH-40; QĐ-E6 điểm 4 nói rõ câu ở L-04 là luật cho cả kho; `BOOT.md` mục 6 trỏ thêm ADR-0027; quy trình B8 bước 3 và mục 6.
+- `governance/LAWS.md` không đổi so với bản vòng 1. Vẫn 8 tệp; không chạm `tools/`, `tests/`, `ledger/`, `templates/`, `paper/`, `research/`, `engine/`, `data/`.
+
 ## 2026-11-29 — ADR-0027: sổ kinh nghiệm đầu tư — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Theo lệnh Owner ngày 29/11/2026 (17:47) «mở luật cho kiến trúc có sãn kinh nghiệm đầu tư tài chính chứng khoán. bạn làm ngay». Bản nháp không qua vòng phản biện riêng; người chấm L-09 khác hãng chấm cả nội dung.
