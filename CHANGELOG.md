@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 — Q02: ghi nhận ADR-0030 đã gộp
+
+- [PR #147](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147), Gemini (Google) GỘP ĐƯỢC đúng `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [CI 46453369633](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46453369633), [L-09 46458327205](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46458327205), Owner gộp 23:08 VN 30/11/2026, main `6e1e46eccb180e296d9c85c6d19ddade00b790ef`. Tree main trùng HEAD được chấm; bốn lỗi chặn Grok đã sửa và Gemini chấm lại. Bản ghi PROPOSED bên dưới là lịch sử trước merge.
+- Chỉ đồng bộ nhãn và đường dẫn chứng cứ, không thay nội dung luật/hợp đồng ADR, mã, policy, sổ hay mức năng lực. Làn mới vẫn IMPLEMENTED_NOT_VALIDATED, chưa đo hiệu quả đầu tư.
+- Q02 còn làm mới scorecard và xử lý tồn đọng; không đánh dấu DONE.
+
 ## 2026-11-30 — ADR-0030: năng lực quyết định có điều kiện, bản thi công theo ủy quyền
 
 - Owner giao quyền thiết kế/xây dựng/sửa luật; thêm ADR-0030 và đồng bộ LAWS, BOOT, kiến trúc, hướng dẫn. Bản thay đổi vẫn PROPOSED, chờ review khác nhà cung cấp và gộp; không tự ghi được chấp thuận.

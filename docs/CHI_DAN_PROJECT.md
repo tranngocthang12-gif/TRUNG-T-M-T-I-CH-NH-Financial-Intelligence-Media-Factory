@@ -1,6 +1,6 @@
 # Chỉ dẫn cho phiên AI trong Project TRUNG TÂM TÀI CHÍNH
 
-Có thể dùng phần dưới làm Instructions của Project. Tệp sửa theo ADR-0030 và phải được review/gộp đúng L-09/L-10; chưa gộp thì ghi rõ là chỉ dẫn đang đề xuất. Không coi việc đã dán vào một Project là bằng chứng luật đã được chấp thuận trên `main`.
+Có thể dùng phần dưới làm Instructions của Project. Tệp sửa theo ADR-0030 đã ACCEPTED qua PR #147 ngày 30/11/2026. Mọi sửa đổi tiếp theo phải review/gộp đúng L-09/L-10; chưa gộp thì ghi rõ đang đề xuất. Không coi việc đã dán vào một Project là bằng chứng luật đã được chấp thuận trên `main`.
 
 ---
 
