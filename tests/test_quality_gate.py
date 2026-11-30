@@ -5,7 +5,11 @@ home = pathlib.Path("/tmp/ttc_quality_gate_test")
 if home.exists(): shutil.rmtree(home)
 home.mkdir(parents=True)
 repo = pathlib.Path(__file__).resolve().parents[1]
-shutil.copy(repo / "config.yaml", home / "config.yaml")
+# This isolated synthetic fixture explicitly permits its two legacy trials.
+# The repository's disabled research policy must not be reopened by --trials.
+cfg = yaml.safe_load((repo / "config.yaml").read_text(encoding="utf-8"))
+cfg["research"]["trials_per_cycle"] = 2
+(home / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
 os.environ["TTC_HOME"] = str(home)
 import pandas as pd
 from engine.synthetic import make_store
