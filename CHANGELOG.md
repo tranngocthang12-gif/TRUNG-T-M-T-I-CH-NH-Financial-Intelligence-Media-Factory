@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — ADR-0028: phiếu ý kiến bên ngoài; một câu thêm vào L-02 — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Lệnh Owner trong chat Project ngày 30/11/2026: 10:50 «Sửa luật về hướng ban đầu có khuyên mua. Bán. Giá mục tiêu khoảng giá trị. Khuyên đầy đủ nhất của chuyên gia cao cấp.»; 11:09 «Nếu anh sửa L-02 duyệt sửa để hỗ trợ tôi tốt nhất.»
+- ADR-0028 (mới): khi Owner ra lệnh `ý kiến bên ngoài <MÃ>`, ghế phân tích lập phiếu ý kiến bên ngoài, chép khuyến nghị và giá mục tiêu đã công bố của công ty chứng khoán có giấy phép, kèm tên công ty, ngày công bố và đường dẫn. Phiếu không phải ý kiến của dự án; không vào kho, hồ sơ mã, bản phản biện, dự báo hay việc đo. Tệp mẫu mới: `templates/y_kien_ben_ngoai/MAU_PHIEU_Y_KIEN_BEN_NGOAI.md`.
+- `governance/LAWS.md`: L-02 thêm đúng một câu ngoại lệ cho phiếu; một dòng ở đầu tệp ghi lần sửa. Hệ thống vẫn không tự nêu khuyến nghị hay giá mục tiêu. Tên mười luật và nội dung các luật khác không đổi.
+- Phần «dự án tự khuyên mua, bán, tự nêu giá mục tiêu và khoảng giá trị» của lệnh 10:50 không được thực hiện: đó là giới hạn của ghế phân tích, không do luật của kho đặt ra. Mục 8 của hồ sơ vẫn chưa viết; lần sửa này không phải lần sửa mà ADR-0019 QĐ-P13 chờ.
+- Thêm NL-13 (lập phiếu theo lệnh Owner) vào danh sách đóng của ADR-0026 QĐ-B1 điểm 2. Không thêm năng lực cho hồ sơ mã hay việc đo; số ADR năng lực gộp trước ngày cổng mở vẫn là 0.
+- `governance/DATA_SOURCES.yaml`: thêm một dòng nguồn `manual_reference`. `BOOT.md`, `architecture/ARCHITECTURE.md` (dòng trạng thái, một đoạn), `architecture/adr/README.md` sửa theo; ở `BOOT.md` và ở đoạn «Từ ADR-0026» của `architecture/ARCHITECTURE.md`, chữ «không thêm năng lực mới» được viết đủ như ADR-0026 QĐ-B1 điểm 1: «cho hồ sơ mã hay cho việc đo». `docs/QUY_TRINH_HO_SO_MA.md` thêm hai câu làm rõ, không đổi bước nào. `docs/CHI_DAN_PROJECT.md` thêm hai câu ở mục 2; sau khi gộp Owner dán lại vào ô chỉ dẫn của Project.
+- PR chỉ sửa chữ, 10 tệp (8 sửa, 2 mới). Không chạm `tools/`, `tests/`, `ledger/`, `paper/`, `research/`, `engine/`, `data/`, `library/`, `templates/hoso/`, `templates/ky_luat/`.
+
 ## 2026-11-29 — ADR-0027 sửa 2 sau bản chấm L-09 vòng 2 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Vòng 2 (PR #143, HEAD `f689f44`): CHƯA GỘP ĐƯỢC, một lỗi chặn: điều kiện hoàn tác 1 của ADR-0026 chỉ cho Owner gỡ cổng bất kỳ lúc nào; «sửa điều kiện» của cổng chỉ có khi tới hết 30/04/2027 mà cổng chưa mở. Bản sửa 1 lấy nhánh đó làm căn cứ cho ngoại lệ, nên trái chữ.

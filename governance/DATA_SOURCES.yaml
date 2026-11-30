@@ -11,6 +11,7 @@ sources:
   - {name: NHNN / Tổng cục Thống kê / Bộ Tài chính, type: macro+policy, usage: automated, note: "nguồn chính thức"}
   - {name: Công báo / Cổng TTĐT Chính phủ, type: law, usage: automated, note: "nguồn chính thức"}
   - {name: RSS báo chí (VnExpress, CafeF, Vietstock), type: news, usage: automated, note: "tin tức; đối chiếu nguồn chính thức"}
+  - {name: "Báo cáo phân tích đã công bố của công ty chứng khoán có giấy phép", type: analyst_opinions, usage: manual_reference, note: "chỉ dùng cho phiếu ý kiến bên ngoài (ADR-0028): chép khuyến nghị, giá mục tiêu, ngày công bố và đường dẫn; phiếu không vào kho; không dùng trong hồ sơ mã, dự báo hay việc đo"}
   - {name: Investing.com, type: prices+news, usage: manual_reference, note: "điều khoản cấm sao chép/lưu trữ; dữ liệu không đảm bảo cho giao dịch"}
   - {name: Mạng xã hội (Facebook/Zalo/Telegram/TikTok), type: sentiment, usage: forbidden, note: "chưa quét trực tiếp; chỉ dùng qua báo chí đưa tin, cho tới khi Owner duyệt cách làm hợp pháp"}
   - {name: SSI/DNSE API đặt lệnh, type: trading, usage: forbidden, note: "cấm tới cấp vốn 4 + Owner duyệt (SAFETY_STATE)"}
