@@ -119,62 +119,62 @@ class HauKiemTests(unittest.TestCase):
     def test_changed_one_byte_or_line_end(self):
         for raw in (self.raw.replace(b"H1", b"H3"), self.raw.replace(b"\r\n", b"\n")):
             self.hoso.write_bytes(raw)
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "Hồ sơ: lệch SHA-256"):
                 self.run_lap()
 
     def test_changed_manifest_even_if_valid_json(self):
         self.ds.write_bytes(self.ds.read_bytes() + b" ")
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Danh sách: lệch SHA-256"):
             self.run_lap()
 
     def test_wrong_dossier_reference(self):
         self.manifest["sha256_ho_so"] = "0" * 64
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Danh sách không thuộc bản hồ sơ này"):
             self.run_lap()
 
     def test_wrong_results_reference(self):
         result = json.loads(self.kq.read_text(encoding="utf-8"))
         result["sha256_danh_sach"] = "f" * 64
         self.kq.write_text(json.dumps(result), encoding="utf-8")
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Kết quả không thuộc cặp hồ sơ/danh sách này"):
             self.run_lap()
 
     def test_changed_condition_negation(self):
         self.rows[1]["nguyen_van"] = "Dòng tiền thấp hơn lợi nhuận."
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Điều kiện không khớp nguyên văn duy nhất"):
             self.run_lap()
 
     def test_quote_wrong_section(self):
         self.rows[1]["dong_dau"] = self.rows[1]["dong_cuoi"] = 3
         self.rows[1]["nguyen_van"] = self.rows[0]["nguyen_van"]
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Dòng trích nằm ngoài thân mục"):
             self.run_lap()
 
     def test_quote_wrong_line(self):
         self.rows[1]["dong_dau"] = self.rows[1]["dong_cuoi"] = 8
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Điều kiện không khớp nguyên văn duy nhất"):
             self.run_lap()
 
     def test_duplicate_condition_key(self):
         self.rows.append(copy.deepcopy(self.rows[1]))
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Khóa điều kiện/kỳ trùng"):
             self.run_lap()
 
     def test_duplicate_result_key(self):
         self.judgments.append(copy.deepcopy(self.judgments[0]))
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Khóa kết quả trùng hoặc không có trong danh sách"):
             self.run_lap()
 
     def test_missing_result_not_silently_unknown(self):
         self.judgments.pop()
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Thiếu kết quả: mọi khóa phải có dòng"):
             self.run_lap()
 
     def test_extra_result(self):
@@ -182,31 +182,31 @@ class HauKiemTests(unittest.TestCase):
         row["ma"] = "INVENTED"
         self.judgments.append(row)
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Khóa kết quả trùng hoặc không có trong danh sách"):
             self.run_lap()
 
     def test_unknown_without_reason(self):
         self.judgments[-1]["ly_do"] = ""
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Thiếu trường chữ"):
             self.run_lap()
 
     def test_known_without_evidence(self):
         self.judgments[0]["can_cu"] = []
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Đã/chưa chạm phải có căn cứ"):
             self.run_lap()
 
     def test_boolean_page_rejected(self):
         self.judgments[0]["can_cu"][0]["trang"] = True
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Số dòng/trang phải là số nguyên dương"):
             self.run_lap()
 
     def test_no_automatic_verdict(self):
         self.judgments[0]["trang_thai"] = "SAI"
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Trạng thái chạm không hợp lệ"):
             self.run_lap()
 
     def test_legacy_without_muc9_table(self):
@@ -221,19 +221,19 @@ class HauKiemTests(unittest.TestCase):
         self.manifest["muc9"] = "KHONG_AP_DUNG"
         self.manifest["ly_do_muc9"] = "Khai sai"
         self.save()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Danh sách Mục 9 mâu thuẫn trạng thái khai báo"):
             self.run_lap()
 
     def test_duplicate_heading(self):
         raw = self.raw + "## Mục 11. Bản khác\n".encode()
         self.hoso.write_bytes(raw)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Mục 9/11 xuất hiện nhiều lần"):
             hk.trich(self.hoso, digest(raw))
 
     def test_missing_heading(self):
         raw = self.raw.replace("Mục 9".encode(), "Mục X".encode())
         self.hoso.write_bytes(raw)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Không nhận diện duy nhất Mục 9 rồi Mục 11"):
             hk.trich(self.hoso, digest(raw))
 
     def test_duplicate_json_field(self):
@@ -278,6 +278,7 @@ class HauKiemTests(unittest.TestCase):
         self.assertEqual(row["doi_chieu"], disagrees("NGUYÊN NHÂN"))
         self.assertEqual(row["trang_thai_theo_doi_chieu"]["phan_quyet"], "SAI")
         self.assertEqual(row["trang_thai_theo_doi_chieu"]["loai_nguyen_nhan"], "CHƯA RÕ")
+        self.assertEqual(row["trang_thai_theo_doi_chieu"]["ghi_chu"], "bất đồng giữa hai ghế")
         self.assertEqual(out["lan_hau_kiem"], self.event)
         self.assertFalse(out["gui_qua_7_ngay"])
         old_id = row["lan_hau_kiem_id"]
@@ -295,6 +296,8 @@ class HauKiemTests(unittest.TestCase):
         self.assertEqual(rows[1]["phan_quyet"], "ĐÚNG")
         self.assertEqual(rows[0]["trang_thai_theo_doi_chieu"]["phan_quyet"], "CHƯA CHẤM ĐƯỢC")
         self.assertEqual(rows[1]["trang_thai_theo_doi_chieu"]["phan_quyet"], "CHƯA RÕ")
+        for row in rows[:2]:
+            self.assertEqual(row["trang_thai_theo_doi_chieu"]["ghi_chu"], "bất đồng giữa hai ghế")
 
     def test_cause_required_only_for_false(self):
         for verdict, value, msg in (
@@ -365,6 +368,7 @@ class HauKiemTests(unittest.TestCase):
 
     def test_disguised_identifier_keys(self):
         for field, value, msg in (
+            ("ma", "H  1", "NFC"),
             ("ma", "H1 ", "NFC"),
             ("ky", unicodedata.normalize("NFD", "Quý IV/2026"), "NFC"),
             ("ma", "H\u200b1", "điều khiển/vô hình"),
@@ -503,6 +507,114 @@ class HauKiemTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("không ghi được đầu ra", stderr.getvalue())
         self.assertNotIn("không đọc được", stderr.getvalue())
+
+    def test_hidden_identifier_duplicate_and_blank(self):
+        # B01-B04: valid hashes, both manifest/result present, no accidental
+        # missing-result error. Each malicious identifier must fail itself.
+        for field, value, duplicate in (
+            ("ky", "2027Q1\uFE0F", True),
+            ("ma", "H1\u034F", True),
+            ("ky", "\u3164", False),
+            ("ma", "\u2800", False),
+            ("ma", "H1\u0903", False),  # Mc
+            ("ma", "H1\u20DD", False),  # Me
+        ):
+            with self.subTest(field=field, value=value):
+                old = copy.deepcopy(self.rows[1])
+                old_j = copy.deepcopy(self.judgments[1])
+                if duplicate:
+                    self.rows.append(dict(old, **{field: value}))
+                    self.judgments.append(dict(old_j, **{field: value},
+                                               trang_thai=hk.STATES[0]))
+                else:
+                    self.rows[1][field] = value
+                    self.judgments[1][field] = value
+                self.save()
+                with self.assertRaisesRegex(ValueError, "dấu kết hợp hoặc ký tự trống/vô hình"):
+                    self.run_lap()
+                if duplicate:
+                    self.rows.pop()
+                    self.judgments.pop()
+                else:
+                    self.rows[1] = old
+                    self.judgments[1] = old_j
+        self.save()
+        self.assertEqual(self.run_lap()["so_dong"], 4)
+        self.assertEqual(hk._identifier("Quý IV/2026"), "Quý IV/2026")
+
+    def test_cross_section_ledger_key_collision(self):
+        self.rows[0]["ma"] = self.rows[1]["ma"]
+        self.judgments[0]["ma"] = self.judgments[1]["ma"]
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Khóa điều kiện/kỳ trùng"):
+            self.run_lap()
+
+    def test_manifest_identity_fields(self):
+        for field in ("ma_ck", "ban"):
+            with self.subTest(field=field):
+                old = self.manifest[field]
+                self.manifest[field] = old + " "
+                self.save()
+                with self.assertRaisesRegex(ValueError, "NFC"):
+                    self.run_lap()
+                self.manifest[field] = old
+        self.save()
+        self.assertEqual(self.run_lap()["so_dong"], 4)
+
+    def test_event_kind_and_judgment_date(self):
+        self.event["hinh_thuc"] = "SAI"
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Hình thức hậu kiểm không hợp lệ"):
+            self.run_lap()
+        self.event["hinh_thuc"] = "THEO SỰ KIỆN"
+        self.judgments[1]["ngay_cham"] = "2027-05-01"
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Ngày chấm trước ngày phát hiện"):
+            self.run_lap()
+
+    def test_known_touch_and_known_verdict_need_separate_evidence(self):
+        row = self.judgments[1]
+        row.update(trang_thai=hk.STATES[0], phan_quyet="CHƯA RÕ",
+                   can_cu=[], tai_lieu_con_thieu=["SYNTH thiếu"])
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Đã/chưa chạm phải có căn cứ"):
+            self.run_lap()
+        row.update(trang_thai=hk.STATES[2], phan_quyet="ĐÚNG")
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Phán quyết đã rõ phải có căn cứ"):
+            self.run_lap()
+
+    def test_review_enum_scope_and_agreement_fields(self):
+        for review, msg in (
+            (dict(pending_review(), trang_thai="SAI"), "Trạng thái đối chiếu không hợp lệ"),
+            (disagrees(None), "Thiếu phạm vi bất đồng"),
+            (dict(disagrees(None), trang_thai="ĐỒNG Ý"), "ĐỒNG Ý không mang trường bất đồng"),
+            (dict(disagrees("PHÁN QUYẾT"), ghe="Grok "), "NFC"),
+        ):
+            with self.subTest(msg=msg):
+                self.judgments[1]["doi_chieu"] = review
+                self.save()
+                with self.assertRaisesRegex(ValueError, msg):
+                    self.run_lap()
+
+    def test_false_secondary_errors_are_text(self):
+        self.judgments[1].update(phan_quyet="SAI", nguyen_nhan=dict(cause(), loi_phu=[42]))
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Thiếu trường chữ"):
+            self.run_lap()
+
+    def test_delay_exact_boundaries(self):
+        for detected, sent, expected in (
+            ("2027-05-15", "2027-05-22", (False, False)),
+            ("2027-05-16", "2027-05-24", (True, True)),
+        ):
+            with self.subTest(detected=detected, sent=sent):
+                self.event.update(ngay_phat_hien=detected, ngay_gui=sent)
+                for row in self.judgments:
+                    row["ngay_cham"] = detected
+                self.save()
+                out = self.run_lap()
+                self.assertEqual((out["phat_hien_muon"], out["gui_qua_7_ngay"]), expected)
 
 
 if __name__ == "__main__":

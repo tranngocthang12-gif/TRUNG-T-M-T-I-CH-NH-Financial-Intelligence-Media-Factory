@@ -86,6 +86,12 @@ def _identifier(value):
             or "  " in value
             or any(ch.isspace() and ch != " " for ch in value)):
         raise ValueError("Khóa/mã phải ở NFC, không có khoảng trắng mơ hồ")
+    # The identifier alphabet excludes combining marks and blank/filler glyphs,
+    # as in ADR-0022. Never normalize a sealed identifier into another key.
+    if any(unicodedata.category(ch) in ("Mn", "Mc", "Me")
+           or ch == "\u2800" or "FILLER" in unicodedata.name(ch, "")
+           for ch in value):
+        raise ValueError("Khóa/mã chứa dấu kết hợp hoặc ký tự trống/vô hình")
     return value
 
 

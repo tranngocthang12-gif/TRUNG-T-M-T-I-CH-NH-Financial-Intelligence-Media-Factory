@@ -1,4 +1,4 @@
-# V23 / NL-08 — Hậu kiểm chỉ đọc, vòng sửa C01–C04
+# V23 / NL-08 — Hậu kiểm chỉ đọc
 
 Phạm vi: ADR-0021 QĐ-K5, ADR-0024 QĐ-N4/QĐ-N7 (V23), ADR-0026 QĐ-B1 và QĐ-B4 điểm 1–3, 6. Công cụ in các trường của sổ kết quả do ghế phân tích nhập, không tự chấm nghĩa, không ghi sổ, không tính điểm/cổng. Không thay B8/5.4/5.5. Chưa có bản phát hành; lược đồ bản Draft c3c354d được thay bằng lược đồ này để đủ ADR.
 
@@ -13,7 +13,7 @@ python -B -m tools.hoso.hau_kiem lap --ho-so "C:\TTC_RIENG\HO_SO.md" --sha256 <S
 
 SHA phải lấy từ phiếu máy và danh sách đã niêm phong tại Project, không tự băm bản đang mở rồi gọi đó là bản đã giao. Trích nguyên văn cả Mục 9/11, người phân tích lập danh sách đủ mọi điều kiện; không sửa hồ sơ cho hợp máy. Tập cổng ba hồ sơ phải có danh sách đầy đủ, đối chiếu khác Anthropic, khóa trước hậu kiểm đầu tiên. Mỗi JSON danh sách là một phần của danh sách cổng, có mã, bản và SHA riêng; ghế phân tích giữ liên kết/niêm phong toàn bộ tập ở Project.
 
-Mọi hồ sơ, SHA thật, báo cáo, danh sách, kết quả và stdout giữ ngoài repo, không chạy Actions trên dữ liệu riêng. Công cụ ghi stdout UTF-8 bằng byte; nếu lưu dùng đường dẫn riêng, kiểm mã thoát và đọc lại JSON; shell có thể tự đổi bảng mã khi chuyển hướng (kiểm thực tế trên máy). Lỗi đọc/kiểm trả 1, lỗi ghi đầu ra trả 1 và báo bỏ đầu ra dở, lỗi cú pháp CLI của argparse trả 2. Không coi đầu ra dở là hợp lệ.
+Mọi hồ sơ, SHA thật, báo cáo, danh sách, kết quả và stdout giữ ngoài repo, không chạy Actions trên dữ liệu riêng. Công cụ ghi stdout UTF-8 bằng byte; nếu lưu dùng đường dẫn riêng, kiểm mã thoát và đọc lại JSON; shell có thể tự đổi bảng mã khi chuyển hướng (đặc biệt Windows PowerShell 5.1); ưu tiên cmd.exe hoặc PowerShell 7.4 trở lên khi lưu stdout, kiểm byte UTF-8 và đọc lại nguyên văn JSON trên máy trước khi sử dụng. Chưa kiểm trên Windows thật. Lỗi đọc/kiểm trả 1, lỗi ghi đầu ra trả 1 và báo bỏ đầu ra dở, lỗi cú pháp CLI của argparse trả 2. Không coi đầu ra dở là hợp lệ.
 
 ## 2. Lược đồ danh sách (ví dụ tổng hợp)
 
@@ -28,7 +28,7 @@ Mọi hồ sơ, SHA thật, báo cáo, danh sách, kết quả và stdout giữ 
 }
 ```
 
-Mỗi khóa điều kiện/kỳ đúng chữ gốc, thêm số thứ tự nếu nhiều điều kiện, tách kỳ khi gốc có nhiều kỳ. Mục 9 có bảng: CO_DANH_SACH, lý do rỗng. KHONG_AP_DUNG do người đọc khai, không tự chứng nhận. Mã/kỳ/mã tệp/nhãn định danh phải NFC, không khoảng trắng đầu/cuối hoặc lặp, không ký tự điều khiển/vô hình thuộc các nhóm C, Zl, Zp hoặc khoảng trắng khác dấu cách thường. Không tự chuẩn hóa chữ hồ sơ. Chặn cùng đoạn (mục, khoảng dòng, nguyên văn, kỳ) dưới nhiều mã; trường hợp có lý do ngoại lệ phải xử lý thủ công. Không đảm bảo nhận ra các từ đồng nghĩa hoặc chữ nhìn giống nhau thuộc bảng chữ khác.
+Mỗi khóa điều kiện/kỳ đúng chữ gốc, thêm số thứ tự nếu nhiều điều kiện, tách kỳ khi gốc có nhiều kỳ. Mục 9 có bảng: CO_DANH_SACH, lý do rỗng. KHONG_AP_DUNG do người đọc khai, không tự chứng nhận. Mã/kỳ/mã tệp/nhãn định danh phải NFC, không khoảng trắng đầu/cuối hoặc lặp, không ký tự điều khiển/vô hình thuộc các nhóm C, Zl, Zp, Mn, Mc, Me, U+2800, ký tự có FILLER trong tên Unicode hoặc khoảng trắng khác dấu cách thường. Dùng chữ Việt NFC dựng sẵn; nếu định danh cần ký tự ngoài khuôn này, xử lý thủ công, không sửa hồ sơ đã niêm phong. Không tự chuẩn hóa chữ hồ sơ. Chặn cùng đoạn (mục, khoảng dòng, nguyên văn, kỳ) dưới nhiều mã; trường hợp có lý do ngoại lệ phải xử lý thủ công. Không đảm bảo nhận ra các từ đồng nghĩa hoặc chữ nhìn giống nhau thuộc bảng chữ khác.
 
 ## 3. Lược đồ kết quả B8 và thời điểm hậu kiểm (ví dụ tổng hợp)
 
@@ -63,7 +63,7 @@ Mỗi khóa điều kiện/kỳ đúng chữ gốc, thêm số thứ tự nếu 
 ```
   Sáu nhãn nguyên nhân đúng QĐ-B4 điểm 2. Nếu thiếu nguồn trước/sau, khai rõ trong thieu_nguon, không bịa mã/trang; ghế đối chiếu quyết định loại có đứng hay không. Lý do, lỗi phụ, hai ý kiến giữ nguyên chữ, không tự suy ra nguyên nhân hay lỗi liên quan.
 - Đối chiếu CHƯA KIỂM: mọi trường còn lại null. ĐỒNG Ý: khai nhà cung cấp (OpenAI, Google hoặc xAI), tên ghế, ngày, các trường bất đồng null. KHÔNG ĐỒNG Ý: thêm phạm vi PHÁN QUYẾT, NGUYÊN NHÂN hoặc CẢ HAI, nguyên văn cả hai ý. Chỉ SAI có bất đồng nguyên nhân. Nhà cung cấp là tự khai, máy không xác thực danh tính. Ghế khác ngoài ba ghế trên xử lý thủ công.
-- Công cụ in nguyên phán quyết/nguồn/ý kiến và trường `trang_thai_theo_doi_chieu` cho chính dòng đó: bất đồng phán quyết => CHƯA RÕ/CHƯA CHẤM ĐƯỢC, không tính như kết quả rõ; chỉ bất đồng nguyên nhân của SAI => giữ SAI, loại CHƯA RÕ. Nhóm danh sách dùng trạng thái chạm sau quy tắc bất đồng. CHƯA KIỂM vẫn mang nhãn CHƯA KIỂM, không tự nâng kết quả. Khi giải quyết bất đồng, ghi dòng lịch sử mới tại Project, không xóa dòng cũ.
+- Công cụ in nguyên phán quyết/nguồn/ý kiến và trường `trang_thai_theo_doi_chieu` cho chính dòng đó: bất đồng phán quyết => CHƯA RÕ/CHƯA CHẤM ĐƯỢC, không tính như kết quả rõ; chỉ bất đồng nguyên nhân của SAI => giữ SAI, loại CHƯA RÕ. Nhóm danh sách dùng trạng thái chạm sau quy tắc bất đồng. Đây là cách đọc thận trọng có chủ ý: không trình bày một điều kiện đang bất đồng phán quyết như đã có kết luận rõ trong danh sách QĐ-N4; trạng thái gốc vẫn nguyên vẹn để người đối chiếu xử lý, không tự quyết định cổng QĐ-B1. CHƯA KIỂM vẫn mang nhãn CHƯA KIỂM, không tự nâng kết quả. Khi giải quyết bất đồng, ghi dòng lịch sử mới tại Project, không xóa dòng cũ.
 - Output có khóa sổ bốn phần [mã, SHA hồ sơ, mã điều kiện, kỳ] và định danh lần hậu kiểm [mã, SHA hồ sơ, mã báo cáo, kỳ báo cáo], không phụ thuộc hình thức. Mã báo cáo ổn định do ghế giữ; máy không nhận biết hai mã thực ra là một báo cáo. Mỗi dòng có ngữ cảnh, ngày chấm, căn cứ, phán quyết, nguyên nhân, đối chiếu. Người giữ sổ xác định trạng thái hiện hành theo lịch sử và quy trình 5.4/5.5, giữ phán quyết đã đủ nguồn đúng kỳ; công cụ chỉ in, không đọc lịch sử, không đếm lũy kế, không xác nhận cổng, không thay các trường riêng ADR-0023/0025.
 
 ## 4. Giới hạn, kiểm thử và hoàn tác
