@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 — ADR-0030: năng lực quyết định có điều kiện, bản thi công theo ủy quyền
+
+- Owner giao quyền thiết kế/xây dựng/sửa luật; thêm ADR-0030 và đồng bộ LAWS, BOOT, kiến trúc, hướng dẫn. Bản thay đổi vẫn PROPOSED, chờ review khác nhà cung cấp và gộp; không tự ghi được chấp thuận.
+- Thêm `decision_support`: dữ kiện đúng kiểu/kỳ/thời điểm, DCF FCFF, mặt giả định tăng trưởng hàm ý, truyền dẫn tuyến tính có độ trễ, áp dụng kinh nghiệm theo ngữ cảnh, quyết định giấy và rủi ro cơ bản. Demo hoàn toàn tổng hợp; không có kết quả đầu tư thật.
+- Kiểm toán chỉ đọc 56 bài học NHỚ/0 CÓ TRANG, 38 tên sách được nhắc; không tuyên bố đã đọc toàn bộ sách hoặc đã học đủ kinh nghiệm.
+- Sửa điểm nhầm “đồng thuận AI = điều đã vào giá”; đối chứng AI và kỳ vọng thị trường được đo riêng.
+- Policy khóa lượt nghiên cứu legacy ở workflow, CLI/cycle và điểm đăng ký trial; không cho số --trials ghi đè trạng thái đóng. Fixture nghiên cứu cũ chỉ được bật trong thư mục thử tổng hợp có cấu hình rõ.
+- Thêm test vào CI; kiểm các lỗi số đúng/sai chỉ tiêu, kỳ hạn, dữ liệu cũ/nhận mới, NaN/overflow, policy, thanh khoản/lô, nguồn sách và truyền dẫn. Không đổi Safety, Ledger, paper/research history, raw prices hoặc review gate.
+
 ## 2026-11-30 — ADR-0029 sửa 1 sau bản chấm L-09 vòng 1 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Vòng 1 (PR #146, HEAD `df41058`): CHƯA GỘP ĐƯỢC, ba nhóm lỗi chặn. Sửa cả ba:

@@ -6,8 +6,13 @@ import json, sys, pathlib
 import yaml
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from tools import laws_checks
+from decision_support.policy import load_policy, PolicyError
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 errors, warnings = [], []
+try:
+    load_policy(ROOT)
+except PolicyError as exc:
+    errors.append(f"ADR-0030 policy: {exc}")
 
 # ---------- 1) File/thư mục bắt buộc (đã có — mất là LỖI) ----------
 REQUIRED = ["BOOT.md", "CHANGELOG.md", "config.yaml", ".github/workflows/daily_cycle.yml",

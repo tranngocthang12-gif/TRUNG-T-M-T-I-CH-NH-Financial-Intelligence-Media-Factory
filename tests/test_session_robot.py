@@ -36,6 +36,8 @@ DRIVER = textwrap.dedent('''
     from unittest import mock
     import pandas as pd
     from engine import run_cycle, research, knowledge, meta, llm_review, experts, facts
+    from engine.config import ROOT as data_root
+    from decision_support import policy as decision_policy
     spec = json.loads(sys.argv[1])
     calls = {}
     def counted(mod, name, stub=None, passthrough=True):
@@ -49,6 +51,9 @@ DRIVER = textwrap.dedent('''
         def now(cls, tz=None):
             return cls(2026, 1, 2, 3, 4, 5, tzinfo=tz)
     with contextlib.ExitStack() as st:
+        if (data_root / "governance/DECISION_POLICY.yaml").is_file():
+            # Explicit policy and patched code root only in this synthetic test driver.
+            st.enter_context(mock.patch.object(decision_policy, "ROOT", data_root))
         st.enter_context(mock.patch.object(research, "datetime", FixedDT))
         for mod, name in [(research, "register_trial"), (knowledge, "promote"), (knowledge, "decay"),
                           (knowledge, "write_candidate"), (knowledge, "live_predict"), (meta, "save")]:
@@ -126,6 +131,10 @@ def _set_trials_per_cycle(home, n):
     assert len(hit) == 1, hit
     lines[hit[0]] = f"  trials_per_cycle: {n}"
     p.write_text("\n".join(lines), encoding="utf-8")
+    policy_obj = yaml.safe_load((ROOT / "governance/DECISION_POLICY.yaml").read_text(encoding="utf-8"))
+    policy_obj["capabilities"]["legacy_research"] = n > 0
+    (home / "governance").mkdir(exist_ok=True)
+    (home / "governance/DECISION_POLICY.yaml").write_text(yaml.safe_dump(policy_obj), encoding="utf-8")
 
 
 def _csv_dates(home, rel):
@@ -275,7 +284,7 @@ class WorkflowTests(unittest.TestCase):
         cases = [
             ("schedule", "refs/heads/main", "", "effective_trials=auto"),
             ("workflow_dispatch", "refs/heads/main", "0", "effective_trials=0"),
-            ("workflow_dispatch", "refs/heads/main", "1", "effective_trials=1"),
+            ("workflow_dispatch", "refs/heads/main", "1", None),
             ("workflow_dispatch", "refs/heads/main", "6", None),
             ("workflow_dispatch", "refs/heads/main", "", None),
             ("workflow_dispatch", "refs/heads/main", "01", None),
@@ -301,7 +310,7 @@ class WorkflowTests(unittest.TestCase):
         cases = [
             ("schedule", "", "-m engine.run_cycle --source live --mode auto"),
             ("workflow_dispatch", "0", "-m engine.run_cycle --source live --mode ops --trials 0"),
-            ("workflow_dispatch", "1", "-m engine.run_cycle --source live --mode research --trials 1"),
+            ("workflow_dispatch", "1", None),
             ("workflow_dispatch", "6", None),
             ("workflow_dispatch", "", None),
         ]
@@ -451,6 +460,7 @@ class SessionRobotEngineTests(unittest.TestCase):
         default, explicit, unmarked = self._home("fri"), self._home("fri"), self._home("fri")
         for home, spec in ((default, {"argv": args}), (explicit, {"argv": [*args, "--mode", "research"]}),
                            (unmarked, {"argv": args, "no_mark": True})):
+            _set_trials_per_cycle(home, 2)  # explicit permission in this isolated synthetic fixture only
             code, out, calls = _drive(home, spec)
             self.assertEqual(code, 0, out)
             self.assertEqual(calls.get("register_trial"), 2)

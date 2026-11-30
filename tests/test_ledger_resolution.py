@@ -1156,7 +1156,17 @@ def _config_without_pin(dst):
     import yaml
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     cfg["research"].pop("legacy_pin", None)
+    cfg["research"]["trials_per_cycle"] = 1  # isolated synthetic registry tests explicitly enable their research lane
     pathlib.Path(dst).write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def _write_registry_fixture_policy(home):
+    """Only a temporary L-06 test repository may explicitly permit legacy trials."""
+    import yaml
+    obj = yaml.safe_load((ROOT / "governance/DECISION_POLICY.yaml").read_text(encoding="utf-8"))
+    obj["capabilities"]["legacy_research"] = True
+    (home / "governance").mkdir(exist_ok=True)
+    (home / "governance/DECISION_POLICY.yaml").write_text(yaml.safe_dump(obj), encoding="utf-8")
 
 
 class TrialRegistryTests(unittest.TestCase):
@@ -1168,8 +1178,20 @@ class TrialRegistryTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _engine(self, code):
+    def _engine(self, code, *, permit_legacy=False):
         env = {**os.environ, "TTC_HOME": str(self.tmp), "PYTHONPATH": str(ROOT)}
+        if permit_legacy:
+            _write_registry_fixture_policy(self.tmp)
+            # Mock only the code root, not the gate, in this isolated subprocess.
+            # No registry push for the local append-only test.
+            env.pop("TTC_REGISTRY_PUSH", None)
+            code = (
+                "from unittest import mock\n"
+                "from engine.config import ROOT as fixture_root\n"
+                "from decision_support import policy as decision_policy\n"
+                "with mock.patch.object(decision_policy, 'ROOT', fixture_root):\n"
+                + textwrap.indent(textwrap.dedent(code), "    ")
+            )
         r = subprocess.run([sys.executable, "-c", textwrap.dedent(code)], cwd=str(ROOT), env=env,
                            capture_output=True, text=True)
         return r.returncode, r.stdout, r.stderr
@@ -1211,7 +1233,7 @@ class TrialRegistryTests(unittest.TestCase):
                               "new_model": refused("T00010", {"features": ["mom_60"], "model": "transformer"}),
                               "total": research.total_trials(df2), "next": research.next_trial_number(df2),
                               "abandoned": research.abandoned_trials(df2), "rows": len(df2), "cols": list(df2.columns)}))
-        """)
+        """, permit_legacy=True)
         self.assertEqual(code, 0, err[-2500:])
         d = json.loads(out.strip().splitlines()[-1])
         self.assertEqual((d["n"], d["n2"], d["dup"]), (3, 4, True))              # dòng neo không bị đếm là một lần thử
@@ -1527,14 +1549,19 @@ class TrialRegistryTests(unittest.TestCase):
             return self.tmp / name
         seed = clone("seed")
         _config_without_pin(seed / "config.yaml"); (seed / "research").mkdir(); (seed / "data.txt").write_text("v1\n")
+        _write_registry_fixture_policy(seed)   # cloned only via file:// temporary test origin
         (seed / "research" / "trials.csv").write_text(",".join(laws_checks.TRIAL_LEGACY_COLS) + "\n", encoding="utf-8")
         git(seed, "add", "-A"); git(seed, "commit", "-qm", "seed"); git(seed, "push", "-q", "origin", "HEAD:main")
         script = """
             import json, sys
+            from unittest import mock
             from engine import research
+            from engine.config import ROOT as fixture_root
+            from decision_support import policy as decision_policy
             spec = {"features": ["mom_60"], "model": "ridge"}
             n = research.next_trial_number(None)
-            research.register_trial(f"T{n:05d}", "2026-11-20", "random_subset", spec, research.threshold(n))
+            with mock.patch.object(decision_policy, "ROOT", fixture_root):
+                research.register_trial(f"T{n:05d}", "2026-11-20", "random_subset", spec, research.threshold(n))
             print(json.dumps({"n": n}))
             sys.exit(7)        # vòng học hỏng NGAY SAU khi đăng ký: không có kết quả, không có commit cuối
         """

@@ -1,25 +1,95 @@
-version: 0.6
+version: 0.7
 phase: V3_G0_DAT_DIEU_KIEN_KY_THUAT
-current_focus: "Ngày 28/11/2026, main 820ffb1: ADR-0019 tới ADR-0025 đã gộp. Dự án giúp Owner phân tích một mã cổ phiếu và giữ kỷ luật đầu tư; Owner quyết định và tự đặt lệnh (ADR-0019). Hồ sơ mã do ghế phân tích làm theo docs/QUY_TRINH_HO_SO_MA.md và phải có phiếu máy ĐẠT (ADR-0020); hồ sơ, tệp gốc và sổ số liệu nằm ngoài kho. Ba hồ sơ mã đã giao (FPT bản 2, HPG bản 2, GAS bản 1 sửa 1), mỗi hồ sơ có phiếu máy ĐẠT với sha256 ghi ở Project; chưa có lần hậu kiểm nào. Vòng dự báo đầu của ADR-0024 đã khóa năm câu trên hai cụm. ADR-0026 (ACCEPTED 28/11/2026, có hiệu lực khi Owner gộp PR của ADR này): cổng bằng chứng chỉ mở khi đủ cả năm điều ở ADR-0026 QĐ-B1 điểm 3, tính trên ba hồ sơ đã giao tới ngày 28/11/2026, bắt đầu từ lần hậu kiểm theo báo cáo quý IV/2026; tới ngày cổng mở không thêm năng lực mới, không mở phép thử tay mới, không bắt đầu gói Pha 2, chỉ làm các việc trong danh sách đóng ở QĐ-B1 điểm 2; ngừng phép so theo độ phủ và số đo theo nhãn lập luận của ADR-0024; phép so A với B của ADR-0024 chạy như đã khóa; sổ kết quả hậu kiểm ở Project là thước chẩn đoán vận hành của phần phân tích. L-02 áp cho mọi đầu ra: Mục 8 (định giá theo khoảng) chỉ viết sau khi Owner sửa L-02 (QĐ-P13). Vẫn ngừng theo QĐ-P11: máy dò tín hiệu và lượt thử hằng tuần (research.trials_per_cycle = 0), FWD-001 và sổ bóng, phần phán quyết của SCN-001, thang vốn 0–6, media, học viện A so với B. Thư viện SOURCED 1/40. deployment_level 0; không có mô hình ACTIVE; vốn thật vẫn khóa."
+current_focus: '30/11/2026: ADR-0030 và làn decision_support được xây theo ủy quyền mới; PROPOSED, chờ review khác nhà cung
+  cấp và gộp. Có mã dữ kiện có kiểu, DCF/kỳ vọng hàm ý, truyền dẫn theo giả định, kiểm áp dụng kinh nghiệm, quyết định giấy
+  và phủ quyết rủi ro cơ bản. IMPLEMENTED_NOT_VALIDATED: chưa có bằng chứng hiệu quả đầu tư. Không sửa hồ sơ đã niêm phong,
+  Ledger, sổ thử hay Safety; engine nghiên cứu cũ tiếp tục khóa.'
 deployment_level: 0
 open_blockers:
-  - "Sổ dự báo có 16 dòng (F-37…F-42, F-105…F-114), chưa dòng nào được phân định. Theo ADR-0019 QĐ-P12: phân định khi tới hạn theo ADR-0003 (F-105…F-108 ngày 04/12/2026; F-109…F-114 ngày 11/12/2026; F-37…F-42 ngày 20/12/2026), dự báo mới chỉ mở theo ADR-0024 QĐ-N1. Scorecard giữ nguyên để tra cứu và không dùng để kết luận về sổ thành tích của ADR-0024."
-  - "Thư viện SOURCED 1/40: Luật Kế toán 88/2015 (PDF và text.md đã ghim, pdf_check MATCH); ghi chú KN-T2-luat-ke-toan-88-2015-goc vẫn DRAFT, chưa CITED. Tài liệu gốc ghim 2/40: Luật Các tổ chức tín dụng 32/2024 đã ghim bản gốc (PR #60, gộp 22/11/2026) nhưng chờ ghế khác nhà cung cấp đối chiếu, chưa SOURCED; library/reading_queue.yaml còn QUEUED (validate cảnh báo). Không chép nguồn khi chưa có bản gốc và sha256"
-  - "OWNER_MISSION chưa được Owner ký — AI không điền tệp này. Từ ADR-0019 tệp này không còn là đầu vào; bản quy tắc riêng của Owner nằm ngoài kho (QĐ-P8, L-03)"
-  - "GOVERNOR_POLICY còn TODO — AI không điền tệp này. deployment_level 0 nên các TODO này chặn vốn, không mở vốn. Từ ADR-0019 tệp này không còn là đầu vào"
-  - "OWNER GATE: chưa có nguồn giá chính thức — vnstock bị PyPI cách ly, Yahoo là nguồn tạm có lỗi (data.sources = [yahoo]); SSI FastConnect / DNSE cần tài khoản Owner"
-  - "Sự kiện quyền TCB 11/06/2024 và VCB 03/03/2025 trong data/corporate_actions.csv vẫn ở trạng thái CAN_DOI_CHIEU. Bản gốc HOSE đã ghim (data/evidence/corporate_actions) ghi ngày không hưởng quyền 20/06/2024 và 12/03/2025, lệch ngày với bước nhảy giá trong kho; đầu vào nghiên cứu research_input=\"verified\" (E2a) cách ly hai sự kiện này (CACH_LY_LECH_NGAY), đường mặc định legacy chưa đổi. Chuỗi kiểm chứng hiện có 16 sự kiện."
-  - "universe_basis vẫn CURRENT (VN30 hiện tại cho toàn bộ lịch sử, thiên lệch sống sót đã gắn nhãn — ADR-0008). Chế độ universe=\"historical\" (E2b, PR #89) đọc data/vn30_history.csv có bản gốc HOSE từ 04/08/2025; trước ngày đó chưa có rổ theo kỳ. DGC (thành viên 04/08/2025–13/05/2026) không có giá trong kho."
-  - "ADR-0009 ACCEPTED qua PR #32 (merge 432f456, L-09 trên c4d8a03). Điều 7 của ADR đó chưa cho đổi engine/adjust.py hay data.sources"
-  - "ADR-0015 (PR #68, gộp 22/11/2026) vẫn PROPOSED, chưa hiệu lực; chờ Owner quyết."
-  - "Việc còn mở: PR ADR-0026 chờ chấm L-09 và Owner gộp. Issue «Forecast» của vòng dự báo đầu theo ADR-0024 trong tháng 12/2026. Bản thử ngoài sách đã quyết ngày 28/11/2026 (ba cách viết; NL-07 của ADR-0026), niêm phong trước 31/12/2026. Công cụ hậu kiểm (ADR-0021 QĐ-K5), hạn gộp 15/01/2027. ADR cho trình kiểm thứ hai (ADR-0021 QĐ-K6) chưa soạn. Dừng theo ADR-0019, không làm tiếp: F1c, F1d, PRE, FWD-REG; FWD-001 không đăng ký. Lịch nghỉ lễ 2027: data/trading_calendar.csv còn 36 ngày CHUA_CO_THONG_BAO (29/12/2026 tới 26/11/2027), chờ thông báo của HOSE."
+- Sổ dự báo ở base c1b9b16 có 26 dòng, chưa có dòng phân định. Số dòng không phải số quan sát độc lập đã chấm. Giao thức cũ
+  và mốc phân định giữ nguyên theo Ledger; scorecard STALE không dùng kết luận năng lực.
+- 'Thư viện SOURCED 1/40: Luật Kế toán 88/2015 (PDF và text.md đã ghim, pdf_check MATCH); ghi chú KN-T2-luat-ke-toan-88-2015-goc
+  vẫn DRAFT, chưa CITED. Tài liệu gốc ghim 2/40: Luật Các tổ chức tín dụng 32/2024 đã ghim bản gốc (PR #60, gộp 22/11/2026)
+  nhưng chờ ghế khác nhà cung cấp đối chiếu, chưa SOURCED; library/reading_queue.yaml còn QUEUED (validate cảnh báo). Không
+  chép nguồn khi chưa có bản gốc và sha256'
+- OWNER_MISSION chưa được Owner ký — AI không điền tệp này. Từ ADR-0019 tệp này không còn là đầu vào; bản quy tắc riêng của
+  Owner nằm ngoài kho (QĐ-P8, L-03)
+- GOVERNOR_POLICY còn TODO — AI không điền tệp này. deployment_level 0 nên các TODO này chặn vốn, không mở vốn. Từ ADR-0019
+  tệp này không còn là đầu vào
+- 'OWNER GATE: chưa có nguồn giá chính thức — vnstock bị PyPI cách ly, Yahoo là nguồn tạm có lỗi (data.sources = [yahoo]);
+  SSI FastConnect / DNSE cần tài khoản Owner'
+- Sự kiện quyền TCB 11/06/2024 và VCB 03/03/2025 trong data/corporate_actions.csv vẫn ở trạng thái CAN_DOI_CHIEU. Bản gốc
+  HOSE đã ghim (data/evidence/corporate_actions) ghi ngày không hưởng quyền 20/06/2024 và 12/03/2025, lệch ngày với bước nhảy
+  giá trong kho; đầu vào nghiên cứu research_input="verified" (E2a) cách ly hai sự kiện này (CACH_LY_LECH_NGAY), đường mặc
+  định legacy chưa đổi. Chuỗi kiểm chứng hiện có 16 sự kiện.
+- 'universe_basis vẫn CURRENT (VN30 hiện tại cho toàn bộ lịch sử, thiên lệch sống sót đã gắn nhãn — ADR-0008). Chế độ universe="historical"
+  (E2b, PR #89) đọc data/vn30_history.csv có bản gốc HOSE từ 04/08/2025; trước ngày đó chưa có rổ theo kỳ. DGC (thành viên
+  04/08/2025–13/05/2026) không có giá trong kho.'
+- 'ADR-0009 ACCEPTED qua PR #32 (merge 432f456, L-09 trên c4d8a03). Điều 7 của ADR đó chưa cho đổi engine/adjust.py hay data.sources'
+- 'ADR-0015 (PR #68, gộp 22/11/2026) vẫn PROPOSED, chưa hiệu lực; chờ Owner quyết.'
+- 'ADR-0026–0029 đã có trên base c1b9b16. Việc hậu kiểm cũ còn mở: Issue «Forecast» của vòng dự báo đầu theo ADR-0024 trong
+  tháng 12/2026. Bản thử ngoài sách đã quyết ngày 28/11/2026 (ba cách viết; NL-07 của ADR-0026), niêm phong trước 31/12/2026.
+  Công cụ hậu kiểm (ADR-0021 QĐ-K5), hạn gộp 15/01/2027. ADR cho trình kiểm thứ hai (ADR-0021 QĐ-K6) chưa soạn. Dừng theo
+  ADR-0019, không làm tiếp: F1c, F1d, PRE, FWD-REG; FWD-001 không đăng ký. Lịch nghỉ lễ 2027: data/trading_calendar.csv còn
+  36 ngày CHUA_CO_THONG_BAO (29/12/2026 tới 26/11/2027), chờ thông báo của HOSE.'
+- Làn mới chưa có dữ liệu PIT và corpus sách kiểm nghĩa đầy đủ, mô hình vĩ mô được hiệu chỉnh, benchmark cùng ngân sách hay
+  bằng chứng forward. Gate review khác nhà cung cấp trên đúng commit chưa hoàn tất; không giả reviewer để vượt gate.
 last_session:
-  date: 2026-11-28
-  type: "GÓI GIAO 23: ADR-0026 CỔNG BẰNG CHỨNG, THU GỌN PHẦN ĐO VÀ SỔ KẾT QUẢ"
+  date: '2026-11-30'
+  type: 'ADR-0030: triển khai theo ủy quyền và kiểm toán kinh nghiệm'
   done:
-    - "main 820ffb1. Từ 24/11 tới 28/11/2026 Owner đã gộp ADR-0020 (ghế phân tích và phiếu máy), ADR-0021 (khóa sổ, niêm phong), ADR-0022 (bảng chữ cho phép), ADR-0023 (bảng phơi nhiễm thời thế), ADR-0024 (năm năng lực kiểm chứng được) và ADR-0025 (nhìn ngược và loại trừ). Mốc «dựng xong» và «nghiệm thu» của ADR-0020 QĐ-H8 đã đạt."
-    - "Lệnh Owner 28/11/2026 (19:29 và 20:34): kiến trúc sư lập kế hoạch cải tổ, hội đồng AI phản biện trước khi xây tiếp, kiến trúc sư quyết sau phản biện. Hội đồng: ChatGPT (OpenAI), Gemini (Google), Grok (xAI), mỗi ghế hai tin, làm độc lập."
-    - "PR ADR-0026: chỉ sửa chữ. ADR-0026 (mới); BOOT.md viết lại; docs/QUY_TRINH_HO_SO_MA.md (mục 1, B5, B7 bước 5 và 7, B8 bước 3 và 5, mục 3, mục 5.1 tới 5.3, mục 5.5 và mục 6 mới); templates/hoso/LENH_MAU.md (mẫu B thêm câu hỏi bắt buộc thứ tư); templates/ky_luat/MAU_KY_LUAT_TRONG.md và templates/ky_luat/GIAI_THICH_MAU_KY_LUAT.md (mới); architecture/ARCHITECTURE.md; architecture/adr/README.md; tệp này và CHANGELOG.md. Không chạm tools/, tests/, governance/, ledger/, paper/, research/, engine/, data/, templates/hoso/vi_du/; phase và deployment_level không đổi."
-    - "Phản biện bản nháp của ADR-0026: vòng 1 ChatGPT (OpenAI), vòng 2 và vòng 3 Grok (xAI); sau vòng 3 Owner quyết sửa đúng ba lỗi chặn còn lại (C26–C28) theo cách ghế phản biện ghi, không có vòng thứ tư; kết quả từng vòng ghi ở đầu ADR-0026 và ở thân PR."
-  tests: "Kiểm của PR: CI «Test bat buoc (chan merge)» xanh tại HEAD được chấm và bản chấm L-09 của ghế khác nhà cung cấp trước khi Owner gộp."
-next_gap: "(1) Chấm L-09 và Owner gộp PR ADR-0026. (2) Tháng 12/2026: Issue «Forecast» của vòng đầu ADR-0024; phân định 16 dự báo cũ ngày 04/12, 11/12 và 20/12/2026 (QĐ-P12); niêm phong bản thử ngoài sách trước 31/12/2026 (NL-07 của ADR-0026). (3) Công cụ hậu kiểm, hạn gộp 15/01/2027. (4) Trước lần hậu kiểm đầu tiên: lập và niêm phong danh sách chấm của cổng ở Project. Hậu kiểm theo báo cáo quý IV/2026 của ba hồ sơ đã giao tới ngày 28/11/2026 (FPT bản 2, HPG bản 2, GAS bản 1 sửa 1); ghi sổ kết quả; một ghế khác hãng đối chiếu từng phán quyết và từng loại nguyên nhân. Cổng bằng chứng chỉ mở khi đủ cả năm điều ở ADR-0026 QĐ-B1 điểm 3. (5) Thước đo của ADR-0019 QĐ-P14 đã đạt, theo ADR-0024. Dòng «đã đọc» là tự khai của Owner, ghi cho hồ sơ giao sau ngày gộp ADR-0026. (6) Mốc vận hành của ADR-0024, chậm nhất 31/03/2027. (7) Lịch nghỉ lễ 2027 khi HOSE công bố. (8) Điều kiện hoàn tác của ADR-0026: tới hết 30/04/2027 cổng chưa mở thì kiến trúc sư báo Owner trong 7 ngày."
+  - Thiết kế mở năng lực quyết định có điều kiện và sửa luật trên nhánh, giữ lịch sử cũ.
+  - Kiểm toán 56 bài học NHỚ; không tự nâng nguồn sách hay học viện.
+  - Thêm các module ngoại tuyến và kiểm thử; không mở API trả phí hoặc giao dịch thật.
+  tests: Xem kết quả workflow Tests của commit đang review; kiểm thử kỹ thuật không xác nhận lợi thế đầu tư.
+next_gap: Hoàn tất review đúng commit; bổ sung dữ liệu và xác minh nguồn theo ca; nối macro và kinh nghiệm vào ca phân tích
+  thực có kiểm chứng; khóa rồi chạy đối chứng AI cùng ngân sách; theo dõi kết quả tương lai. Tiếp tục hậu kiểm hồ sơ/ledger
+  cũ đúng giao thức. Không hồi sinh thang vốn hoặc tự gán PROVEN.
+previous_current_focus_20261128: 'Ngày 28/11/2026, main 820ffb1: ADR-0019 tới ADR-0025 đã gộp. Dự án giúp Owner phân tích
+  một mã cổ phiếu và giữ kỷ luật đầu tư; Owner quyết định và tự đặt lệnh (ADR-0019). Hồ sơ mã do ghế phân tích làm theo docs/QUY_TRINH_HO_SO_MA.md
+  và phải có phiếu máy ĐẠT (ADR-0020); hồ sơ, tệp gốc và sổ số liệu nằm ngoài kho. Ba hồ sơ mã đã giao (FPT bản 2, HPG bản
+  2, GAS bản 1 sửa 1), mỗi hồ sơ có phiếu máy ĐẠT với sha256 ghi ở Project; chưa có lần hậu kiểm nào. Vòng dự báo đầu của
+  ADR-0024 đã khóa năm câu trên hai cụm. ADR-0026 (ACCEPTED 28/11/2026, có hiệu lực khi Owner gộp PR của ADR này): cổng bằng
+  chứng chỉ mở khi đủ cả năm điều ở ADR-0026 QĐ-B1 điểm 3, tính trên ba hồ sơ đã giao tới ngày 28/11/2026, bắt đầu từ lần
+  hậu kiểm theo báo cáo quý IV/2026; tới ngày cổng mở không thêm năng lực mới, không mở phép thử tay mới, không bắt đầu gói
+  Pha 2, chỉ làm các việc trong danh sách đóng ở QĐ-B1 điểm 2; ngừng phép so theo độ phủ và số đo theo nhãn lập luận của ADR-0024;
+  phép so A với B của ADR-0024 chạy như đã khóa; sổ kết quả hậu kiểm ở Project là thước chẩn đoán vận hành của phần phân tích.
+  L-02 áp cho mọi đầu ra: Mục 8 (định giá theo khoảng) chỉ viết sau khi Owner sửa L-02 (QĐ-P13). Vẫn ngừng theo QĐ-P11: máy
+  dò tín hiệu và lượt thử hằng tuần (research.trials_per_cycle = 0), FWD-001 và sổ bóng, phần phán quyết của SCN-001, thang
+  vốn 0–6, media, học viện A so với B. Thư viện SOURCED 1/40. deployment_level 0; không có mô hình ACTIVE; vốn thật vẫn khóa.'
+previous_session_20261128:
+  date: 2026-11-28
+  type: 'GÓI GIAO 23: ADR-0026 CỔNG BẰNG CHỨNG, THU GỌN PHẦN ĐO VÀ SỔ KẾT QUẢ'
+  done:
+  - main 820ffb1. Từ 24/11 tới 28/11/2026 Owner đã gộp ADR-0020 (ghế phân tích và phiếu máy), ADR-0021 (khóa sổ, niêm phong),
+    ADR-0022 (bảng chữ cho phép), ADR-0023 (bảng phơi nhiễm thời thế), ADR-0024 (năm năng lực kiểm chứng được) và ADR-0025
+    (nhìn ngược và loại trừ). Mốc «dựng xong» và «nghiệm thu» của ADR-0020 QĐ-H8 đã đạt.
+  - 'Lệnh Owner 28/11/2026 (19:29 và 20:34): kiến trúc sư lập kế hoạch cải tổ, hội đồng AI phản biện trước khi xây tiếp, kiến
+    trúc sư quyết sau phản biện. Hội đồng: ChatGPT (OpenAI), Gemini (Google), Grok (xAI), mỗi ghế hai tin, làm độc lập.'
+  - 'PR ADR-0026: chỉ sửa chữ. ADR-0026 (mới); BOOT.md viết lại; docs/QUY_TRINH_HO_SO_MA.md (mục 1, B5, B7 bước 5 và 7, B8
+    bước 3 và 5, mục 3, mục 5.1 tới 5.3, mục 5.5 và mục 6 mới); templates/hoso/LENH_MAU.md (mẫu B thêm câu hỏi bắt buộc thứ
+    tư); templates/ky_luat/MAU_KY_LUAT_TRONG.md và templates/ky_luat/GIAI_THICH_MAU_KY_LUAT.md (mới); architecture/ARCHITECTURE.md;
+    architecture/adr/README.md; tệp này và CHANGELOG.md. Không chạm tools/, tests/, governance/, ledger/, paper/, research/,
+    engine/, data/, templates/hoso/vi_du/; phase và deployment_level không đổi.'
+  - 'Phản biện bản nháp của ADR-0026: vòng 1 ChatGPT (OpenAI), vòng 2 và vòng 3 Grok (xAI); sau vòng 3 Owner quyết sửa đúng
+    ba lỗi chặn còn lại (C26–C28) theo cách ghế phản biện ghi, không có vòng thứ tư; kết quả từng vòng ghi ở đầu ADR-0026
+    và ở thân PR.'
+  tests: 'Kiểm của PR: CI «Test bat buoc (chan merge)» xanh tại HEAD được chấm và bản chấm L-09 của ghế khác nhà cung cấp
+    trước khi Owner gộp.'
+previous_next_gap_20261128: '(1) Chấm L-09 và Owner gộp PR ADR-0026. (2) Tháng 12/2026: Issue «Forecast» của vòng đầu ADR-0024;
+  phân định 16 dự báo cũ ngày 04/12, 11/12 và 20/12/2026 (QĐ-P12); niêm phong bản thử ngoài sách trước 31/12/2026 (NL-07 của
+  ADR-0026). (3) Công cụ hậu kiểm, hạn gộp 15/01/2027. (4) Trước lần hậu kiểm đầu tiên: lập và niêm phong danh sách chấm của
+  cổng ở Project. Hậu kiểm theo báo cáo quý IV/2026 của ba hồ sơ đã giao tới ngày 28/11/2026 (FPT bản 2, HPG bản 2, GAS bản
+  1 sửa 1); ghi sổ kết quả; một ghế khác hãng đối chiếu từng phán quyết và từng loại nguyên nhân. Cổng bằng chứng chỉ mở khi
+  đủ cả năm điều ở ADR-0026 QĐ-B1 điểm 3. (5) Thước đo của ADR-0019 QĐ-P14 đã đạt, theo ADR-0024. Dòng «đã đọc» là tự khai
+  của Owner, ghi cho hồ sơ giao sau ngày gộp ADR-0026. (6) Mốc vận hành của ADR-0024, chậm nhất 31/03/2027. (7) Lịch nghỉ
+  lễ 2027 khi HOSE công bố. (8) Điều kiện hoàn tác của ADR-0026: tới hết 30/04/2027 cổng chưa mở thì kiến trúc sư báo Owner
+  trong 7 ngày.'
+decision_support_lane:
+  status: IMPLEMENTED_NOT_VALIDATED
+  governance_status: PROPOSED_PENDING_EXTERNAL_REVIEW_AND_MERGE
+  policy: governance/DECISION_POLICY.yaml
+  capabilities: state/DECISION_CAPABILITIES.yaml
+  base_commit: c1b9b16f5afb3107760c02d95137cbbb3dfd4bee
+  economic_validation: NOT_RUN
+  book_audit: docs/KIEM_TOAN_KINH_NGHIEM_20261130.md
