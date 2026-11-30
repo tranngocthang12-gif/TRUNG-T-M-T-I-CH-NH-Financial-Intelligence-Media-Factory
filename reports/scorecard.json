@@ -1,17 +1,17 @@
 {
-  "as_of": "2026-11-27",
-  "total_predictions": 16,
+  "as_of": "2026-11-30",
+  "total_predictions": 26,
   "resolved": 0,
   "void_data_error": 0,
   "issue_forecasts": {
-    "total": 16,
+    "total": 26,
     "counts": {
-      "recorded": 16,
-      "timing_valid": 10,
+      "recorded": 26,
+      "timing_valid": 20,
       "resolved": 0,
       "resolved_timing_valid": 0,
       "by_timing_status": {
-        "eligible": 10,
+        "eligible": 20,
         "legacy_unproven": 6
       }
     },
@@ -19,27 +19,27 @@
     "timing_verification_source": "github_api",
     "by_seat": {
       "A": {
-        "n": 8,
+        "n": 13,
         "resolved": 0,
         "void": 0,
-        "pending": 8
+        "pending": 13
       },
       "B": {
-        "n": 8,
+        "n": 13,
         "resolved": 0,
         "void": 0,
-        "pending": 8
+        "pending": 13
       }
     },
     "scores": {},
     "ab": {
-      "pairs": 8,
+      "pairs": 13,
       "unpaired": 0,
       "not_same_day": 0,
-      "disagreements": 2,
+      "disagreements": 4,
       "disagreements_out_of_scope": 0,
-      "disagreements_all": 2,
-      "disagreement_rate": 0.25,
+      "disagreements_all": 4,
+      "disagreement_rate": 0.308,
       "disagreements_resolved": 0,
       "disagreements_void": 0,
       "inconsistent_outcomes": 0,
@@ -47,15 +47,15 @@
       "a_accuracy": null,
       "target_disagreements": 194,
       "fixed_sample": {
-        "n": 2,
+        "n": 4,
         "resolved": 0,
         "void": 0,
-        "open": 2,
+        "open": 4,
         "a_correct": 0,
         "p_value_void_as_a_wrong": null,
         "p_value_void_as_a_right": null
       },
-      "verdict": "CHƯA ĐỦ MẪU (0/194 cặp bất đồng đầu tiên đã phân định hoặc VOID; đã ghi 2 cặp)",
+      "verdict": "CHƯA ĐỦ MẪU (0/194 cặp bất đồng đầu tiên đã phân định hoặc VOID; đã ghi 4 cặp)",
       "timing": {
         "blocked_pairs": 1,
         "reasons": {
@@ -107,14 +107,14 @@
   },
   "procedures": {},
   "freshness": {
-    "report_as_of": "2026-11-27",
-    "generated_at": "2026-11-27T19:06:07Z",
-    "source_commit": "0e0d036d6777a1fe4777492814887901e853bed6",
-    "data_as_of": "2026-11-27",
+    "report_as_of": "2026-11-30",
+    "generated_at": "2026-11-30T22:45:29Z",
+    "source_commit": "6e1e46eccb180e296d9c85c6d19ddade00b790ef",
+    "data_as_of": "2026-11-30",
     "sources": {
       "ledger/predictions.jsonl": {
-        "rows": 16,
-        "sha256": "4770d6f743ca6a018892063bb5c262b07a456e3fa1e56bc1cc147c715616d067"
+        "rows": 26,
+        "sha256": "25fb91e457cbd4572ed9ec6e70448909ef27dbb65afcb5490093684e143604f0"
       },
       "ledger/resolutions.jsonl": {
         "rows": 0,
@@ -125,8 +125,8 @@
         "sha256": null
       },
       "governance/release_calendar.jsonl": {
-        "rows": 9,
-        "sha256": "fe4e6c6e7ff8d209876651e2cbf68ec63a0b5c3f99dde81c7e717a4a90d0b066"
+        "rows": 12,
+        "sha256": "7d4d2f9fae10df89bf9ec86227dd3c090fff450023a6ecd5317de63a9ee563be"
       }
     },
     "capability_scores_emitted": false,
