@@ -454,7 +454,7 @@ class HauKiemTests(unittest.TestCase):
     def test_bad_muc9_reasons_and_enum(self):
         for state, reason, msg in (
             ("KHONG_AP_DUNG", "", "Thiếu trường chữ"),
-            ("CO_DANH_SACH", "có lý do", "chuỗi rỗng"),
+            ("CO_DANH_SACH", "có lý do", "Mục 9 có danh sách thì lý do không áp dụng phải rỗng"),
             ("SAI", "", "Trạng thái Mục 9"),
         ):
             self.manifest.update(muc9=state, ly_do_muc9=reason)
