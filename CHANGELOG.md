@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 — ADR-0029: phiếu soát sự cố — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Lệnh Owner trong chat Project ngày 30/11/2026: 11:03, tìm cách đúng luật để Owner nhìn ra mã nào nên quan tâm, mã nào bỏ; 13:02 «Tiếp kế hoạch của bạn đề ra cho kiến trúc theo ý tôi đã bàn».
+- ADR-0029 (mới): tầng thứ nhất của kế hoạch phễu. Khi Owner ra lệnh `soát sự cố <MÃ 1> <MÃ 2> …` (tối đa mười mã), ghế phân tích lập phiếu liệt kê bảy loại sự cố khách quan đã công bố trong 36 tháng của từng mã, mỗi ô CÓ, KHÔNG THẤY hay CHƯA KIỂM ĐƯỢC; ô CÓ phải có văn bản gốc, đường dẫn và đúng chủ thể. Không điểm, không xếp hạng, không lời hành động. Phiếu ở Project và máy Owner; không vào kho, hồ sơ mã, bản phản biện, dự báo hay việc đo. Tệp mẫu mới: `templates/soat_su_co/MAU_PHIEU_SOAT_SU_CO.md`.
+- Tầng thẻ (điểm F, M, Z cho nhiều mã, chia nhóm) và phép so nhóm sau một năm chưa làm: vướng ADR-0026 QĐ-B1 điểm 1 và phép lọc 9, ADR-0025 QĐ-L2 điểm 4 và 6, và L-06. Trong 7 ngày sau ngày cổng mở, kiến trúc sư báo Owner.
+- Thêm NL-14 (lập phiếu theo lệnh Owner) vào danh sách đóng của ADR-0026 QĐ-B1 điểm 2. Không thêm năng lực cho hồ sơ mã hay việc đo; số ADR năng lực gộp trước ngày cổng mở vẫn là 0.
+- `BOOT.md`, `architecture/ARCHITECTURE.md` (dòng trạng thái, một đoạn), `architecture/adr/README.md` sửa theo. `docs/CHI_DAN_PROJECT.md` thêm một câu ở mục 2: mọi lệnh có trong bảng «Lệnh Owner đang dùng» của `BOOT.md` làm đúng ADR mà bảng dẫn; sau khi gộp Owner dán lại vào ô chỉ dẫn của Project.
+- PR chỉ sửa chữ, 7 tệp (5 sửa, 2 mới). Không chạm `governance/`, `docs/QUY_TRINH_HO_SO_MA.md`, `tools/`, `tests/`, `ledger/`, `paper/`, `research/`, `engine/`, `data/`, `library/`, `templates/hoso/`, `templates/ky_luat/`, `templates/y_kien_ben_ngoai/`.
+
 ## 2026-11-30 — ADR-0028: phiếu ý kiến bên ngoài; một câu thêm vào L-02 — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Lệnh Owner trong chat Project ngày 30/11/2026: 10:50 «Sửa luật về hướng ban đầu có khuyên mua. Bán. Giá mục tiêu khoảng giá trị. Khuyên đầy đủ nhất của chuyên gia cao cấp.»; 11:09 «Nếu anh sửa L-02 duyệt sửa để hỗ trợ tôi tốt nhất.»
