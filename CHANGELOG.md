@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — ADR-0029 sửa 1 sau bản chấm L-09 vòng 1 (Grok, xAI) — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
+
+- Vòng 1 (PR #146, HEAD `df41058`): CHƯA GỘP ĐƯỢC, ba nhóm lỗi chặn. Sửa cả ba:
+  - S1 tới S5: câu nói lấy từ ADR-0025 QĐ-L2 điểm 5 nay kê đủ chỗ thêm, chỉ cho phiếu: ở S1, kết luận soát xét khác chấp nhận toàn phần của báo cáo bán niên; ở S4, tạm ngừng giao dịch và hủy niêm yết bắt buộc. Bỏ «kiểm soát đặc biệt».
+  - S5: chỉ CÓ khi số sau kiểm toán hay soát xét thấp hơn số tự lập; bằng hay cao hơn thì không phải sự cố S5.
+  - ADR thuật B1 đủ chữ, kể cả mệnh đề «trừ khi Owner giao việc chọn bằng lời trong chat»; phiếu chỉ lập cho mã Owner nêu tên.
+- Nhận ba góp ý không chặn: đoạn «Từ ADR-0029» của `architecture/ARCHITECTURE.md` kê đủ S1 tới S7; câu cố định thứ hai của tệp mẫu và một câu điểm yếu của ADR bỏ chữ có thể đọc thành thang nặng nhẹ; S7 chỉ ghi «doanh nghiệp» hay «người nội bộ», không ghi tên hay chức danh, chỉ tính văn bản gốc nêu đúng tên doanh nghiệp của mã, và ghi kèm việc đình chỉ nếu thấy.
+- Hai chỗ chữ cho đúng nguồn: câu về phép lọc 9 của ADR-0026 ghi rõ phép lọc áp cho ý mới sau khi cổng mở; QĐ-S4 điểm 3 nhắc cả phiếu ý kiến bên ngoài của ADR-0028.
+- Vẫn 7 tệp; không chạm `governance/`, `docs/QUY_TRINH_HO_SO_MA.md`, `tools/`, `tests/`.
+
 ## 2026-11-30 — ADR-0029: phiếu soát sự cố — Claude Project TTC (Anthropic) soạn; Claude Code (Anthropic) chép
 
 - Lệnh Owner trong chat Project ngày 30/11/2026: 11:03, tìm cách đúng luật để Owner nhìn ra mã nào nên quan tâm, mã nào bỏ; 13:02 «Tiếp kế hoạch của bạn đề ra cho kiến trúc theo ý tôi đã bàn».
