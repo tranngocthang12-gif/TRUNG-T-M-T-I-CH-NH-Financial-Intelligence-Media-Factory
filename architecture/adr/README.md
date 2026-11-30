@@ -1,6 +1,6 @@
 # ADR — Bản ghi quyết định kiến trúc
 
-Theo L-07: chỉ `architecture/ARCHITECTURE.md` có hiệu lực; mọi thay đổi kiến trúc đi qua một ADR ở đây, không viết bản kiến trúc mới khi bản hiện hành chưa vận hành ≥ 30 ngày.
+Theo L-07: chỉ `architecture/ARCHITECTURE.md` là bản hợp nhất hiện hành; thay đổi kiến trúc đi qua ADR có phạm vi, bằng chứng, tiêu chí kiểm và điều kiện hoàn tác. Bản sửa ADR-0030 được Owner ủy quyền phát triển, còn PROPOSED cho tới review/chấp thuận/gộp; bỏ việc chờ đủ 30 ngày để phát triển làn mới, không bỏ cổng bằng chứng hiệu quả. Các ADR lịch sử không bị sửa ngược.
 
 Mẫu tệp `ADR-NNNN-<slug>.md`:
 
@@ -11,6 +11,8 @@ Mẫu tệp `ADR-NNNN-<slug>.md`:
 - Người đề xuất: <ghế>
 - Người chấm: <ghế khác nhà cung cấp>
 - Owner duyệt: <ngày, nơi ghi: PR/Issue>
+- Phạm vi ủy quyền phát triển: <lệnh đã giao; không thay review/merge>
+- Mức triển khai/kiểm chứng: <chưa có mã | IMPLEMENTED_NOT_VALIDATED | bằng chứng cụ thể>
 
 ## Quyết định
 ## Lý do (bằng chứng, số đo)
@@ -19,6 +21,9 @@ Mẫu tệp `ADR-NNNN-<slug>.md`:
 ```
 
 ## Danh mục
+
+ADR-0030 chỉ thay phạm vi được liệt kê cho làn `decision_support`; hồ sơ/sổ/giao thức đã khóa và khóa tiền/API được giữ nguyên. PROPOSED không phải ACCEPTED, dù đã có mã trên nhánh làm việc.
+
 | ADR | Tên | Trạng thái |
 |---|---|---|
 | ADR-0001 | Hợp nhất sáu bản kiến trúc thành ARCHITECTURE.md v3.0 | ACCEPTED 24/10/2026 (PR #3) |
@@ -50,3 +55,4 @@ Mẫu tệp `ADR-NNNN-<slug>.md`:
 | ADR-0027 | Sổ kinh nghiệm đầu tư: bài học của sách và của các vụ thất bại viết lại bằng lời của dự án, cấp nguồn NHỚ hay CÓ TRANG; kinh nghiệm là câu hỏi, không là bằng chứng; tài liệu đọc, chưa dùng trong hồ sơ mã hay việc đo tới khi cổng bằng chứng mở; nhóm KL để Owner đọc khi tự viết bản quy tắc riêng; thêm một câu vào L-04; thêm NL-12 vào danh sách đóng của ADR-0026; không sửa quy trình hồ sơ hay `tools/` | ACCEPTED 29/11/2026 (Owner), hiệu lực khi Owner gộp PR này |
 | ADR-0028 | Phiếu ý kiến bên ngoài: theo lệnh Owner, chép khuyến nghị và giá mục tiêu đã công bố của công ty chứng khoán có giấy phép, kèm tên công ty, ngày và đường dẫn; không phải ý kiến của dự án; không vào kho, hồ sơ mã, dự báo hay việc đo; thêm một câu vào L-02; dự án vẫn không tự khuyên, không tự định giá, Mục 8 vẫn chưa viết; thêm NL-13 vào danh sách đóng của ADR-0026; không sửa `tools/` | ACCEPTED 30/11/2026 (Owner), hiệu lực khi Owner gộp PR này |
 | ADR-0029 | Phiếu soát sự cố: theo lệnh Owner, tối đa mười mã, liệt kê bảy loại sự cố khách quan đã công bố trong 36 tháng, mỗi ô CÓ có văn bản gốc, đường dẫn và đúng chủ thể; không điểm, không xếp hạng, không lời hành động; không vào kho, hồ sơ mã, dự báo hay việc đo; tầng thẻ điểm cờ đỏ và phép so nhóm chờ cổng mở; thêm NL-14 vào danh sách đóng của ADR-0026; không sửa `governance/` hay `tools/` | ACCEPTED 30/11/2026 (Owner), hiệu lực khi Owner gộp PR này |
+| [ADR-0030](ADR-0030-nang-luc-quyet-dinh-dau-tu.md) | Năng lực hỗ trợ quyết định giấy có điều kiện; sửa L-02/L-05/L-07/L-09/L-10 theo ủy quyền; dữ kiện có kiểu, định giá, truyền dẫn, kinh nghiệm và đối chứng công bằng; giữ nguyên hồ sơ/Ledger đã khóa và khóa tiền/API | PROPOSED 30/11/2026 — phát triển đã được ủy quyền; IMPLEMENTED_NOT_VALIDATED; review khác nhà cung cấp và chấp thuận/gộp PENDING |

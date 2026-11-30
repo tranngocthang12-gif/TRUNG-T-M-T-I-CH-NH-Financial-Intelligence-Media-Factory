@@ -1,8 +1,8 @@
 name: Vong hoc hang tuan
 
 # QĐ-10 (ADR-0016): robot chay MOI PHIEN HOSE cho phan van hanh (tai gia, dinh gia so giay, cong rui ro, ghi quyet dinh);
-# buoc nghien cuu (dang ky va chay lan thu L-06, thang hang, theo doi suy giam) van chi o phien thu Sau, 6 lan thu, de so
-# lan thu khong phinh nguong Bonferroni (ARCHITECTURE v3.0 §4.3 + ADR-0003). Che do do DU LIEU quyet dinh, khong theo dong
+# Legacy research trial count is 0 (ADR-0019, ADR-0030); Friday auto still uses legacy research-mode housekeeping.
+# The earlier six-trial schedule is historical. Che do do DU LIEU quyet dinh, khong theo dong
 # ho may chay: luot theo lich goi vong hoc voi --mode auto, xet phien moi nhat co gia (thu Sau chua xu ly -> research,
 # ngay khac -> ops, da xu ly -> chi lam moi scorecard). Ngay nghi khong co gia moi nen roi vao nhanh "da xu ly".
 # Ba dong lich (16:30, 20:17, 23:47 gio VN): hai dong sau la du phong khi GitHub tre hoac bo luot; luot sau gap phien da xu
@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       trials:
-        description: "0 = van hanh (ops), 1 = nghien cuu 1 lan thu (research)"
+        description: "0 = van hanh (ops); nghien cuu legacy dang khoa theo ADR-0030"
         required: true
-        default: "1"
+        default: "0"
 
 permissions:
   contents: write
@@ -37,7 +37,7 @@ jobs:
     steps:
       # Fail closed BEFORE checkout, installs, ingestion, registry writes, or API use.
       # Scheduled runs pick the mode from data (--mode auto): Friday session -> research, 0 trials (research.trials_per_cycle, ADR-0019 QD-P11); other sessions -> ops.
-      # Manual runs: main only; trials 0 (ops) or 1 (research, 1 trial). Non-main refs fail before checkout, installs, writes.
+      # Manual runs: main only, trials 0 (ops). ADR-0030 keeps legacy research closed.
       - name: Xac nhan so lan thu truoc khi chay
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -52,8 +52,8 @@ jobs:
               echo "::error::Manual dispatch must use main; got ref '$EVENT_REF'."
               exit 1
             fi
-            if [ "$REQUESTED_TRIALS" != "0" ] && [ "$REQUESTED_TRIALS" != "1" ]; then
-              echo "::error::Manual dispatch chi duoc trials=0 (ops) hoac 1 (research); nhan '$REQUESTED_TRIALS'. Can Owner duyet va PR policy rieng neu muon doi."
+            if [ "$REQUESTED_TRIALS" != "0" ]; then
+              echo "::error::Manual dispatch chi duoc trials=0 (ops); legacy research dang khoa."
               exit 1
             fi
             echo "effective_trials=$REQUESTED_TRIALS (manual)"
@@ -92,8 +92,7 @@ jobs:
           else
             case "$TRIALS" in
               0) MODE=ops ;;
-              1) MODE=research ;;
-              *) echo "trials chi nhan 0 (ops) hoac 1 (research): '$TRIALS'"; exit 1 ;;
+              *) echo "trials chi nhan 0 (ops): '$TRIALS'"; exit 1 ;;
             esac
             python -m engine.run_cycle --source live --mode "$MODE" --trials "$TRIALS"
           fi

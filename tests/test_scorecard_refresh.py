@@ -109,7 +109,14 @@ class ScorecardRefreshTests(unittest.TestCase):
         self.assertIn("STALE", o)
         c, o = self._validate("--require-fresh-scorecard")
         self.assertNotEqual(c, 0, o)
+        # ADR-0030: a requested legacy trial is rejected before any refresh,
+        # even when the latest price has already been processed.
         c, o = self._run_cycle("--source", "store", "--no-llm", "--trials", "7")
+        self.assertNotEqual(c, 0, o)
+        self.assertIn("legacy_research", o)
+        self.assertEqual(self._snap(), frozen)
+        self.assertEqual(laws_checks.scorecard_freshness(self.repo)[0], "STALE")
+        c, o = self._run_cycle("--source", "store", "--no-llm", "--trials", "0")
         self.assertEqual(c, 0, o)
         self.assertIn("Bỏ qua nghiên cứu", o)
         self.assertNotIn("thử nghiệm:", o)

@@ -18,6 +18,7 @@ import numpy as np, pandas as pd
 from .config import CFG, ROOT, path, load_json, save_json
 from . import data, features, regime, research, meta, knowledge, paper, attribution, report, llm_review
 from . import ledger, experts, facts, knowledge_notes, fwd
+from decision_support.policy import PolicyError, require_legacy_research
 
 MODES = ("auto", "ops", "research")
 
@@ -68,6 +69,9 @@ def cycle(as_of=None, trials=None, write_report=True, use_llm=True, seed=None, l
         raise ValueError(f"cycle chỉ chạy chế độ ops hoặc research, không phải {mode!r}")
     if mode == "ops" and trials not in (None, 0):
         raise ValueError(f"chế độ ops chỉ nhận trials 0, không phải {trials!r}")
+    if mode == "research":
+        requested = CFG["research"]["trials_per_cycle"] if trials is None else trials
+        require_legacy_research(ROOT, requested)  # ADR-0030: before reads with side effects or registry writes
     ops = mode == "ops"
     prev_research_as_of = load_json("state/ENGINE_STATE.json", {}).get("research_as_of")
     mk = data.load_market(as_of)                    # GIÁ ĐIỀU CHỈNH point-in-time + cờ lỗi dữ liệu
@@ -263,6 +267,11 @@ def main():
     if a.scorecard_only:
         as_of = a.as_of or str(data.load_panel(None)[0].index[-1].date())
         raise SystemExit(refresh_scorecard_report(as_of))
+    try:
+        requested = (a.trials if a.trials is not None else CFG["research"]["trials_per_cycle"]) if a.mode != "ops" else 0
+        require_legacy_research(ROOT, requested)  # fail before price ingestion, API calls, or writes
+    except PolicyError as exc:
+        ap.error(str(exc))
     live = a.source in ("live", "vnstock")
     ing = None
     if live:
