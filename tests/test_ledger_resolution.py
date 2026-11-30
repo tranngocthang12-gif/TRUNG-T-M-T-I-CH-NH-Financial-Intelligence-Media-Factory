@@ -1156,6 +1156,7 @@ def _config_without_pin(dst):
     import yaml
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     cfg["research"].pop("legacy_pin", None)
+    cfg["research"]["trials_per_cycle"] = 1  # isolated synthetic registry tests explicitly enable their research lane
     pathlib.Path(dst).write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 

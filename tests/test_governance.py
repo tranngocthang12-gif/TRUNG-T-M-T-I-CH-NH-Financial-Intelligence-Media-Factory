@@ -663,8 +663,10 @@ class WorkflowLintTests(unittest.TestCase):
                          ["30 9 * * 1-5", "17 13 * * 1-5", "47 16 * * 1-5"])
 
     def test_manual_cycle_requires_main_before_checkout(self):
-        """L-06: manual từ nhánh phụ phải dừng trước checkout và trước mọi bước ghi sổ."""
+        """ADR-0030/L-06: chỉ manual main trials=0 qua cổng trước checkout/ghi sổ."""
         _, d = self.wf["daily_cycle.yml"]
+        on = d.get("on", d.get(True))
+        self.assertEqual(on["workflow_dispatch"]["inputs"]["trials"]["default"], "0")
         steps = d["jobs"]["cycle"]["steps"]
         guard = steps[0]
         self.assertNotIn("uses", guard)
@@ -675,8 +677,11 @@ class WorkflowLintTests(unittest.TestCase):
         self.assertEqual(steps[1]["uses"], "actions/checkout@v4")
         # Chạy đúng script trích từ YAML với env giả lập; không cần GitHub token/API.
         cases = [
-            ("workflow_dispatch", "refs/heads/main", "1", True),
+            ("workflow_dispatch", "refs/heads/main", "1", False),
             ("workflow_dispatch", "refs/heads/main", "0", True),
+            ("workflow_dispatch", "refs/heads/main", "00", False),
+            ("workflow_dispatch", "refs/heads/main", "-0", False),
+            ("workflow_dispatch", "refs/heads/main", " 0", False),
             ("workflow_dispatch", "refs/heads/feature", "1", False),
             ("workflow_dispatch", "refs/heads/feature", "0", False),
             ("workflow_dispatch", "refs/heads/feature", "6", False),
@@ -693,6 +698,8 @@ class WorkflowLintTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, allowed, result.stdout + result.stderr)
                 if not allowed:
                     self.assertNotIn("effective_trials=", result.stdout)
+                elif event == "workflow_dispatch":
+                    self.assertEqual(result.stdout.strip(), "effective_trials=0 (manual)")
 
     def test_review_gate_uses_base_branch_code_and_api(self):
         text, d = self.wf["review_gate.yml"]

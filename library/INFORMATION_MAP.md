@@ -20,5 +20,5 @@ Trạng thái: ✅ đã có · 🟡 một phần · ⬜ chưa có. Cập nhật 
 | 12 | **Chuỗi giá trị — đầu ra** | Sức mua, doanh số bán lẻ, khuyến mãi/chiến tranh giá, thị phần, chuyển kênh, sức mạnh định giá, đơn hàng xuất khẩu | Tổng cục Thống kê, hiệp hội ngành, BCTC đối thủ, quan sát Owner | Tháng / sự kiện | ⬜ |
 | 13 | **Chuỗi giá trị — đầu vào** | Giá nguyên liệu chính theo ngành, cước vận tải, tỷ trọng trong giá vốn, độ trễ, phòng ngừa | Sàn hàng hóa quốc tế, thuyết minh BCTC | Ngày / quý | ⬜ |
 | 14 | **Quan sát thực địa Owner** | Hành vi người tiêu dùng, cạnh tranh tại điểm bán | `library/owner_observations/` | Khi có | ⬜ |
-| 15 | **Đồng thuận AI (nhóm B)** | Điều AI thông thường đang nghĩ = điều đã vào giá | Nhóm đối chứng | Theo dự báo | ⬜ |
+| 15 | **Đối chứng AI (nhóm B)** | Cách AI đối chứng trả lời cùng câu hỏi; KHÔNG đồng nghĩa điều đã vào giá. Kỳ vọng hàm ý trong giá phải suy ra có điều kiện từ giá và mô hình, đối chiếu nhiều giả định (ADR-0030). | Nhóm đối chứng và dữ liệu thị trường tách biệt | Theo dự báo | ⬜ |
 

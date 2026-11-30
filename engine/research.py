@@ -9,6 +9,7 @@ import numpy as np, pandas as pd
 from sklearn.linear_model import Ridge
 from sklearn.ensemble import HistGradientBoostingRegressor
 from .config import CFG, ROOT, REPO, ROUNDTRIP, path
+from decision_support.policy import require_legacy_research
 
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
@@ -243,6 +244,7 @@ def append_trial_results(new_rows):
 
 def register_trial(trial_id, cycle_date, method, spec, thr):
     """Đăng ký một lần thử TRƯỚC khi chạy walk-forward (L-06). Trả về hash dòng đăng ký."""
+    require_legacy_research(ROOT, 1)  # ADR-0030: direct calls cannot bypass the disabled research lane
     old = _registry_rows()
     if any(r.get("trial_id") == trial_id for r in old):
         raise RuntimeError(f"L-06: {trial_id} đã có trong sổ đăng ký — không chạy lại cùng mã thử")

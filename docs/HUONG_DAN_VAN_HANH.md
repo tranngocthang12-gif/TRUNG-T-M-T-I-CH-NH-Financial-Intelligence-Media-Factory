@@ -1,34 +1,55 @@
 # Hướng dẫn vận hành
 
-## 1. Bật quyền ghi cho GitHub Actions (bắt buộc)
-Settings → Actions → General → *Workflow permissions* → chọn **Read and write permissions** → Save.
+## 1. Phạm vi hiện tại và trạng thái đề xuất
 
-## 2. (Tùy chọn) Bật LLM phản biện
-Settings → Secrets and variables → Actions → New repository secret
-- Name: `ANTHROPIC_API_KEY`
-- Value: API key từ console.anthropic.com
-Không có key thì bước phản biện tự bỏ qua; engine vẫn chạy.
+Đọc `BOOT.md` và ADR-0030 trước khi chạy. Làn mới `decision_support` đang ở mức **IMPLEMENTED_NOT_VALIDATED**; sửa đổi quản trị còn PROPOSED cho tới chấp thuận/gộp theo L-09/L-10. Được phát triển và kiểm thử theo ủy quyền đã giao, nhưng không tự chứng nhận hiệu quả hoặc reviewer khác nhà cung cấp.
 
-## 3. Chạy lần đầu
-Tab **Actions** → *Vong hoc hang tuan* → **Run workflow** → trials = `16`. Lịch tự chạy: thứ Sáu hằng tuần, 16:30 giờ Việt Nam (ARCHITECTURE §4.3).
-Lần đầu tải dữ liệu từ 2016 cho 30 mã, có thể mất 10–30 phút.
+`governance/DECISION_POLICY.yaml` chỉ mở phân tích, áp dụng kinh nghiệm và quyết định giấy. Giao dịch thật, tự chi tiền/API, khuyến nghị công khai và nghiên cứu giá legacy vẫn đóng. Không thêm khóa API trả phí để chạy gói này; không bật quyền ghi Actions hoặc thay ruleset cho nhu cầu của CLI giấy. Các quyền robot sổ hiện có giữ theo giao thức đã gộp.
 
-## 4. Đọc kết quả
-- `reports/cycle_<ngày>.md` — báo cáo từng vòng
-- `state/ENGINE_STATE.json` — trạng thái tóm tắt
-- `state/model_registry.json` — mô hình và lịch sử trạng thái
-- `knowledge/candidates/` — phát hiện đã qua kiểm định
-- `paper/` — giao dịch giấy, NAV, quyết định
-- `reports/attribution_latest.json` — tách beta / alpha
+## 2. Chạy ví dụ giấy
 
-## 5. Chạy thử trên máy (không cần mạng)
+Từ thư mục gốc repo:
+
 ```bash
-pip install -r requirements.txt
-TTC_HOME=/tmp/ttc_demo python -m tests.demo_synthetic init
-TTC_HOME=/tmp/ttc_demo python -m tests.demo_synthetic run 1051 1540
+python -m decision_support --demo
 ```
 
-## 6. Ghi một cặp dự báo A/B (Owner làm tay — ARCHITECTURE §4.1–4.2)
+Đây là dữ liệu tổng hợp, không phải nhận định về mã thật và không phải kết quả đầu tư. CLI trả kết quả ra stdout; không đặt lệnh, không gọi model API, không ghi Ledger.
+
+Mẫu đầu vào: `examples/decision_case.synthetic.json`. Với một trường hợp riêng đã chuẩn bị đúng quyền và nguồn:
+
+```bash
+python -m decision_support --case /PRIVATE/case.json
+```
+
+Có thể thêm `--evaluated-at` với dấu thời gian có múi giờ để tái hiện kiểm thời hạn. Khi kiểm một quyết định tại thời điểm thật, phải dùng đúng thời điểm đánh giá; không lùi đồng hồ để làm dữ liệu cũ trông còn hạn. Không chuyển đầu ra của mã thật vào thư mục công khai hoặc commit dữ liệu riêng.
+
+## 3. Đọc kết quả và giới hạn
+
+Đọc trạng thái/mức kiểm chứng, ngày dữ liệu và hạn dùng trước hành động có điều kiện. Kiểm nguồn, chủ thể, chỉ tiêu, kỳ, đơn vị và phạm vi báo cáo. Giá trị tính từ giả định không phải giá chắc chắn. Nếu cổng rủi ro chặn, điều kiện chưa đủ hoặc dữ liệu lỗi thì giải quyết lý do đó, không dùng kịch bản đẹp để bỏ qua cổng.
+
+Mã kiểm cấu trúc đầu vào và tính toán; người khai dữ kiện vẫn có thể khai sai nội dung nguồn. Mô-đun truyền dẫn và kinh nghiệm là công cụ nghiên cứu có điều kiện, chưa có kho dữ liệu theo thời điểm được kiểm định, bộ sách đã kiểm toàn văn hay benchmark tiến chứng minh khả năng đầu tư. Chạy demo hoặc unit test không tạo thành tích.
+
+## 4. Kiểm thử và báo lỗi
+
+Ví dụ kiểm thử cho phần quyết định mới:
+
+```bash
+python -m unittest tests.test_decision_support
+python tools/validate.py
+```
+
+Chạy thêm các test liên quan đúng phạm vi PR theo CI; báo rõ commit, lệnh đã chạy và phần chưa chạy. `validate.py` vẫn kiểm các hợp đồng legacy và có thể cảnh báo scorecard cũ. Nó không xác nhận nội dung mọi hồ sơ riêng hay hiệu quả đầu tư của làn mới.
+
+Không chạy `engine.run_cycle` chế độ research để thử làn mới. Hướng dẫn cũ bật `ANTHROPIC_API_KEY` và chạy workflow với `trials = 16` đã bị thay bởi mục 1–4 này. Nghiên cứu legacy phải giữ `trials_per_cycle = 0`; tham số tay 1 hay 16 không phải quyền vượt khóa. Robot ops giữ kho giá theo scope đã có, không tạo quyền đưa dự báo engine vào Ledger.
+
+## 5. Giữ nguyên hồ sơ và phép đo cũ
+
+Hồ sơ theo `tools/hoso/` vẫn phải qua `docs/QUY_TRINH_HO_SO_MA.md`, giữ Mục 8 cũ và niêm phong. Phiếu ý kiến bên ngoài/soát sự cố tiếp tục theo ADR-0028/0029; chúng không tự trở thành quyết định của làn mới.
+
+Mục 6–10 dưới đây giữ hướng dẫn thao tác Ledger/review theo giao thức đã gộp. Chỉ mở câu hỏi trong phạm vi hiện được ADR-0024 cho phép, với các ghế, lịch và cách chấm đã khóa; không dùng hướng dẫn thao tác chung để mở một benchmark đầu tư khác. Benchmark mới phải có giao thức riêng khóa trước theo ADR-0030/L-05/L-06. L-09 vẫn cần review thật khác nhà cung cấp đúng SHA; review nội bộ cùng hãng không thay cổng.
+
+## 6. Ghi một cặp dự báo A/B (giao thức Ledger hiện có)
 1. Ghế A (Claude trong Project) soạn câu hỏi có/không, nguồn phân định, ngày phân định, xác suất.
 2. Ghế B: mở một chat Claude **mới**, không Project, không tệp, tắt tìm web; dán nguyên khối prompt trong `governance/CONTROL_B_PROMPT.md` rồi dán câu hỏi; chép ba dòng trả lời.
 0. **Trước** khi mở Issue dự báo, ghim lịch công bố: Tab **Issues** → **New issue** → mẫu **Calendar**. Điền `calendar_id` mới (ví dụ `CAL-NSO-CPI-2026-12`), tên miền nguồn (`nso.gov.vn`), `info_lock_at` = ngày lịch chính thức nói số liệu ra, đường dẫn trang lịch, câu trích nguyên văn, và `recorder` = **Owner** hoặc một nhà cung cấp khác người viết dự báo. Chờ robot bình luận ✅ (kèm dòng `ledger-attest: calendars …`) **rồi mới** mở Issue dự báo — dự báo mở trước dấu nhận của lịch sẽ không bao giờ được tính là năng lực. Không sửa, không xóa bình luận ✅ đó. Lịch sai ngày thì ghim mã mới, không sửa mã cũ.
@@ -80,7 +101,7 @@ Không bật required status checks trong hướng dẫn này. `ledger_intake.ym
 - "Test bat buoc (chan merge)" đỏ: không gộp; đọc dòng `LỖI:` trong log và giao ghế viết sửa.
 - "L-09 nguoi cham" đỏ: thiếu người chấm hoặc thiếu bình luận bản chấm đúng commit — xem mục 8.
 - Vòng học đỏ ở bước "Kiem lai sau khi chay": kết quả vòng đó trái luật nên không được ghi; chụp log gửi kiến trúc sư.
-- Vòng học đỏ với dòng `LỖI L-06` (không đẩy được đăng ký thử lên `main`): backtest chưa chạy, không mất gì; bấm **Re-run all jobs**. Lần thử đã đăng ký mà không có kết quả vẫn nằm trong sổ và vẫn được đếm — đó là chủ ý.
+- Vòng legacy đỏ với dòng `LỖI L-06`: không tự chạy lại nghiên cứu. Giữ log, kiểm đường gọi có vi phạm khóa nghiên cứu hay không và sửa lỗi qua PR. Lần thử đã đăng ký vẫn được giữ trong sổ; không xóa để làm đẹp kết quả.
 - "Kiem toan so sau khi ghi" đỏ: đây là việc kiểm tự chạy sau mỗi lần robot ghi sổ, sau vòng học và mỗi sáng. Nó đã tự chờ và đọc lại dấu nhận khoảng 2,5 phút trước khi báo đỏ, nên đỏ là có việc phải làm: đọc dòng `LỖI:` trong log và xem các mục dưới đây.
 - Bình luận ❌ ghi "Lỗi hệ thống: ghi … sẽ làm sổ không qua kiểm lại luật … nên KHÔNG ghi": robot tự phát hiện luật ghi và luật kiểm lệch nhau và đã dừng trước khi ghi. Sổ không bị đụng tới. Chụp bình luận gửi kiến trúc sư; sau khi sửa mã, mở Issue mới.
 - Log có `L-06: Pull Request thêm … kết quả` hoặc `kết quả … đã bị sửa`: có người đưa kết quả thử vào kho không qua vòng học, hoặc sửa kết quả cũ. Không gộp PR đó.

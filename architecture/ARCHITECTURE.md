@@ -1,4 +1,54 @@
-# TRUNG TÂM TÀI CHÍNH — ARCHITECTURE v3.0 (bản hợp nhất, duy nhất có hiệu lực)
+# TRUNG TÂM TÀI CHÍNH — ARCHITECTURE (bản hợp nhất duy nhất)
+
+## A. Trạng thái và thứ tự áp dụng
+
+**Sửa đổi 30/11/2026 theo ADR-0030:** Owner đã ủy quyền xây năng lực hỗ trợ quyết định đầu tư và soạn sửa luật liên quan. Phần sửa này còn **PROPOSED**, được thi công trên nhánh để review; có hiệu lực quản trị trên `main` khi được chấp thuận/gộp theo L-09/L-10. Chưa có reviewer khác nhà cung cấp cho commit mới thì phải ghi PENDING, không nhận là đã chấm. Phần đã triển khai của làn mới có mức **IMPLEMENTED_NOT_VALIDATED**.
+
+Tệp này là bản kiến trúc hợp nhất duy nhất. Phần B mô tả làn mới và ranh giới triển khai; phần C giữ lịch sử v3.0 và phạm vi ADR-0019–0029. Khi ADR-0030 được chấp thuận/gộp, phạm vi thay thế ghi ở ADR-0030 §3 có ưu tiên **chỉ đối với làn `decision_support`**. Phần lịch sử không tự mở lại engine, vốn, Media hay quyền API. Hồ sơ đã niêm phong và giao thức/sổ đo lường đã khóa tiếp tục theo quy tắc cũ.
+
+Mục tiêu là kiểm chứng liệu hệ thống giúp quyết định tốt hơn một AI độc lập có ngân sách và dữ kiện tương xứng. Chưa có kết quả chứng minh ưu thế đầu tư, chưa có quyền gọi hệ thống là vượt mọi con người, không có tuyên bố lợi nhuận bảo đảm hoặc tính mới toàn cầu. Phản biện đa tác tử là công cụ tìm lỗi; số tác tử và khác biệt thương hiệu không đo được kỹ năng đầu tư.
+
+## B. Làn hỗ trợ quyết định theo ADR-0030
+
+### B.1. Thành phần và mức hoàn thành
+
+| Thành phần | Vị trí | Có thể kiểm trong lần triển khai này | Chưa được suy ra |
+|---|---|---|---|
+| Chính sách paper | `governance/DECISION_POLICY.yaml`, `decision_support/policy.py` | Quyền phân tích/áp dụng sách/quyết định giấy; các quyền giao dịch thật, chi tiền, công khai khuyến nghị, nghiên cứu legacy đóng | Không thay `SAFETY_STATE.yaml`, ruleset hay sự chấp thuận của người chấm |
+| Dữ kiện có kiểu | `decision_support/facts.py` | Ràng buộc chủ thể, chỉ tiêu, kỳ, đơn vị, tiền tệ, phạm vi, nguồn và thời điểm trong đầu vào | Chưa có kho dữ liệu thị trường theo thời điểm được kiểm định; nhãn nguồn do người khai không tự xác minh ý nghĩa trong tài liệu gốc |
+| Giá trị/kỳ vọng hàm ý | `decision_support/valuation.py` | DCF FCFF, tăng trưởng hàm ý và độ nhạy dưới bộ giả định cho trước | Chưa biết mô hình phù hợp mọi ngành; giá hàm ý không có một lời giải kinh tế duy nhất; không là dự báo giá chắc chắn |
+| Truyền dẫn kinh tế | `decision_support/scenarios.py` | Mô phỏng tuyến tính có điều kiện với hệ số, đơn vị, độ trễ và nguồn/giả định khai báo | Không tự nhận dạng nhân quả hay ước lượng hệ số từ dữ liệu; chưa là mô hình vĩ mô thị trường đã kiểm định |
+| Áp dụng bài học | `decision_support/experience.py` và sổ kinh nghiệm | Kiểm cấu trúc nguồn, điều kiện áp dụng, ngoại lệ, xung đột và liên hệ dữ kiện | Chưa đọc/xác nhận toàn văn mọi sách; kiểm khai báo không tự xác thực trang sách hay chứng minh hiệu quả |
+| Quyết định giấy | `decision_support/decision.py`, `decision_support/__main__.py` | Tính kịch bản từ đầu vào có kiểu, ngưỡng có điều kiện, thời hạn và phủ quyết rủi ro; CLI offline | Chưa có broker, vốn thật, đối chứng tiến hoặc track record đầu tư; các mô-đun riêng không mặc nhiên tạo một hệ thống tự thu thập và quyết định đầu cuối |
+| Phép đo công bằng | ADR-0030 §6 | Đặc tả nhóm đối chứng, khóa trước và phép bỏ từng thành phần | **Chưa chạy/chưa kiểm chứng**; phép so A/B cũ không bị thay để tạo thành tích mới |
+
+Các dòng có mã mang nhãn IMPLEMENTED_NOT_VALIDATED. Phải dẫn log kiểm thử đúng commit khi báo kỹ thuật đã qua; tên module hay một ví dụ chạy được không chứng minh toàn bộ hợp đồng nguồn và vận hành đã được kiểm. Số tính bằng mã, giả định kinh tế do người/model khai phải xuất rõ và có thể bị bác bỏ.
+
+### B.2. Dữ liệu và đầu ra
+
+Đầu vào là trường hợp có dữ kiện định danh, thời điểm dữ liệu, giả định và giới hạn danh nghĩa. Không nhận vốn thật/vị thế riêng vào kho công khai. Trường hợp thực nằm ngoài repo; ví dụ công khai phải ghi rõ tổng hợp. Dữ liệu trễ, sai kỳ/đơn vị hoặc thiếu nguồn trọng yếu không được ngầm thay bằng kiến thức mô hình rồi phát hành kết luận đủ điều kiện.
+
+Đầu ra là thẻ quyết định nghiên cứu trên giấy: có hành động có điều kiện hoặc lý do không hành động, khoảng giá trị theo giả định, dữ liệu dùng, hạn dùng và kết quả kiểm rủi ro. Mua/bán/chờ không phải ba kết luận phải ép ra cho mọi đầu vào. Cổng rủi ro có thể phủ quyết dù mô hình định giá cho kết quả hấp dẫn. Không xuất lệnh thật, không tự gửi cho người khác, không công khai khuyến nghị cho mã thật.
+
+`python -m decision_support --demo` chạy ví dụ tổng hợp; `python -m decision_support --case /PRIVATE/case.json` đọc trường hợp riêng và trả stdout. Có thể cố định thời điểm kiểm bằng `--evaluated-at` với múi giờ. Mẫu: `examples/decision_case.synthetic.json`. Các lệnh này không ghi Ledger hoặc đặt lệnh. Kết quả demo chỉ có nghĩa kiểm tra phần mềm trên giả định của demo.
+
+### B.3. Tiến bộ cần chứng minh
+
+Bốn hướng được triển khai/thiết kế là: truyền dẫn kinh tế có cơ chế; đối chiếu giả định với kỳ vọng hàm ý từ giá; dùng kinh nghiệm sách theo bối cảnh và phản ví dụ; đối chứng AI cùng dữ kiện/ngân sách. Đây là các hướng cải thiện có thể kiểm, không phải lời tuyên bố mới toàn cầu.
+
+Không huấn luyện lại mô hình nền để học các khái niệm đầu tư đã biết trong gói này. Giá trị bổ sung phải đến từ dữ kiện riêng đã kiểm, công cụ tính, bộ nhớ quyết định đúng thời điểm, kỷ luật từ chối và học từ sai lầm có bằng chứng. Khi tăng số tác tử, phải so với một AI được cấp cùng tổng ngân sách tự kiểm nhiều lượt; nếu không, chưa biết cải thiện đến từ kiến trúc hay chỉ từ thêm tài nguyên.
+
+### B.4. Quyền, kiểm chứng và hoàn tác
+
+L-02 cho phép quyết định nghiên cứu có điều kiện trong làn mới; L-05 tách kiểm thử quá khứ khỏi bằng chứng dự báo tiến; L-07 bỏ đóng băng phát triển theo số ngày; L-09 cho phép review nội bộ nhưng giữ gate khác nhà cung cấp trước merge; L-10 ghi quyền phát triển đã được giao. Toàn bộ sửa đổi, ranh giới ADR cũ, cổng và điều kiện hoàn tác ở ADR-0030.
+
+Không sửa `SAFETY_STATE.yaml`, gate review, ruleset, schema/niêm phong hồ sơ cũ hoặc các sổ đã ghi để làm làn mới chạy. `research.trials_per_cycle = 0`, `ledger.engine_forecasts = closed`; không gọi engine cũ bằng tham số thủ công để vượt khóa. Nếu chính sách không đọc được hoặc không hợp lệ, phải đóng quyền. Cổng ADR-0026 cho các hồ sơ cũ giữ nguyên; nó không là lệnh cấm phát triển làn mới.
+
+Nếu lộ đường đặt lệnh/chi tiền/công bố trái chính sách, dừng đường gọi và khóa/hoàn tác triển khai, giữ lịch sử. Nếu benchmark không hơn đối chứng, báo không có ưu thế trong phạm vi đã đo. Không sửa đề, câu trả lời hoặc ngưỡng sau khi thấy kết quả.
+
+## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
+
+Phần dưới bảo tồn quyết định và lý do trước ADR-0030. Các câu như “không định giá”, “chỉ Claude/Grok”, “không thêm năng lực” hoặc mục tiêu/đường vốn trong v3.0 không được dùng ngoài phạm vi lịch sử đã ghi. Với làn mới, áp dụng A/B và bảng thay thế ADR-0030; với hồ sơ/đo lường đã khóa, áp dụng các giao thức cũ còn hiệu lực. Không coi phần này là một kiến trúc hiện hành thứ hai.
 
 Ngày: 22/10/2026 · Kiến trúc sư trưởng: Claude · Owner: Trần Ngọc Thắng · Trạng thái: ACCEPTED (Owner gộp PR #3 ngày 24/10/2026); sửa đổi bởi ADR-0002, ADR-0003 và ADR-0004 (ACCEPTED 17/11/2026), ADR-0005, ADR-0006 và ADR-0007 (ACCEPTED 17/11/2026), ADR-0008 (ACCEPTED 18/11/2026, căn cứ Owner gộp PR #31), ADR-0009 (ACCEPTED 18/11/2026, PR #32 đã L-09; điều 7 chưa đổi engine), ADR-0019 (ACCEPTED 23/11/2026, đổi phạm vi), ADR-0020 (ACCEPTED 24/11/2026, ghế phân tích và phiếu máy), ADR-0021 (ACCEPTED 27/11/2026, số SUY LUẬN gắn khóa sổ, lớp định nghĩa, trạng thái kiểm), ADR-0022 (ACCEPTED 27/11/2026, bảng chữ cho phép của hồ sơ mã), ADR-0023 (ACCEPTED 27/11/2026, bảng phơi nhiễm thời thế ở Mục 9), ADR-0024 (ACCEPTED 28/11/2026, năm năng lực kiểm chứng được), ADR-0025 (ACCEPTED 28/11/2026, nhìn ngược và loại trừ trong hồ sơ mã), ADR-0026 (ACCEPTED 28/11/2026, cổng bằng chứng, thu gọn phần đo, sổ kết quả), ADR-0027 (ACCEPTED 29/11/2026, sổ kinh nghiệm đầu tư; thêm một câu vào L-04), ADR-0028 (ACCEPTED 30/11/2026, phiếu ý kiến bên ngoài; thêm một câu vào L-02), ADR-0029 (ACCEPTED 30/11/2026, phiếu soát sự cố). Ghế thi công: Grok (xAI), Owner lập 18/11/2026 (ADR-0010, hiệu lực khi Owner gộp). Do Claude soạn một mình theo lệnh Owner 22/10/2026 (giai đoạn xây kiến trúc); chưa có phản biện độc lập cho bản gốc — xem `governance/ARCHITECT_HANDOFF_20261022.md` mục 4.
 Bản này **thay thế** v0.1, v0.2, v1.0, v2.0, v2.1, v2.2. Các bản cũ giữ nguyên chỗ nhưng được liệt kê là SUPERSEDED trong `architecture/ARCHIVE.md`, không xóa (luật INVALIDATED không xóa); `tools/validate.py` từ chối bất kỳ `ARCHITECTURE_v*.md` nào không có trong danh sách đó. Từ đây chỉ một tệp kiến trúc có hiệu lực; thay đổi đi qua ADR (`architecture/adr/`), mỗi ADR có điều kiện hoàn tác (L-07).
@@ -7,7 +57,7 @@ Bản này **thay thế** v0.1, v0.2, v1.0, v2.0, v2.1, v2.2. Các bản cũ gi�
 
 ---
 
-## Phạm vi hiệu lực từ ADR-0019 (23/11/2026)
+### Phạm vi hiệu lực từ ADR-0019 (23/11/2026)
 
 ADR-0019 đổi mục đích của dự án: giúp Owner phân tích một mã cổ phiếu và giữ kỷ luật đầu tư. Owner quyết định và tự đặt lệnh. Dự án không còn tìm cách chứng minh thắng thị trường hay hơn AI ngoài dự án. Chỗ nào các mục dưới đây khác ADR-0019 thì ADR-0019 có hiệu lực. Chữ của §0–§10 được giữ nguyên để tra cứu.
 
@@ -46,16 +96,16 @@ ADR-0019 đổi mục đích của dự án: giúp Owner phân tích một mã c
 
 **Từ ADR-0029 (30/11/2026).** Phiếu soát sự cố: khi Owner ra lệnh `soát sự cố <MÃ 1> <MÃ 2> …` (tối đa mười mã), ghế phân tích liệt kê bảy loại sự cố khách quan đã công bố trong 36 tháng của từng mã (S1 tới S7: ý kiến kiểm toán năm hay kết luận soát xét bán niên khác chấp nhận toàn phần; điều chỉnh hồi tố; chậm trả gốc hay lãi; diện cảnh báo, kiểm soát hay hạn chế giao dịch, tạm ngừng giao dịch, hủy niêm yết bắt buộc; lợi nhuận sau kiểm toán hay soát xét thấp hơn số tự lập; xử phạt của Ủy ban Chứng khoán Nhà nước; khởi tố doanh nghiệp hay người nội bộ), theo tệp mẫu `templates/soat_su_co/MAU_PHIEU_SOAT_SU_CO.md`. Mỗi ô CÓ phải có văn bản gốc, đường dẫn và đúng chủ thể. Phiếu không chấm điểm, không xếp hạng, không cân loại, không lời hành động; nó giúp Owner thấy mã đã có sự cố trước khi nêu mã ở B1, và không chọn mã thay Owner. Phiếu ở Project và máy Owner; không vào kho, hồ sơ mã, bản phản biện, dự báo hay việc đo. Tầng thẻ điểm cờ đỏ cho nhiều mã và phép so nhóm chưa làm, chờ cổng mở. Thêm NL-14 (lập phiếu theo lệnh Owner) vào danh sách đóng; không thêm năng lực cho hồ sơ mã hay việc đo, số ADR năng lực gộp trước ngày cổng mở vẫn là 0. `governance/` và `tools/` không đổi. Chi tiết ở `architecture/adr/ADR-0029-phieu-soat-su-co.md`.
 
-## 0. Điều gì đổi so với v2.2, và vì sao
+### 0. Điều gì đổi so với v2.2, và vì sao
 
 Rà soát 21–22/10/2026 (bản hiểu tại commit `3c9f69d` + nghiên cứu bằng chứng) kết luận: kiến trúc vượt xa vận hành (6 bản trong một ngày, 0 dự báo, thư viện rỗng); engine định lượng chạy đúng và trung thực báo "không tìm thấy gì"; thứ quyết định kết quả đầu tư theo bằng chứng là kỷ luật, chi phí và kế toán, không phải dự báo vĩ mô. v3.0 làm ba việc: gộp thành một bản; mở đường ghi dự báo không cần API; đặt tầng học hiểu vào Thư viện/Học viện (khuôn học có gốc từ MINH TRÍ; ghế làm việc không phải MINH TRÍ — ADR-0003, ADR-0010) với miền hẹp đầu tiên là kế toán ngân hàng.
 
-## 1. Ba tinh hoa giữ nguyên, hai tinh hoa thêm
+### 1. Ba tinh hoa giữ nguyên, hai tinh hoa thêm
 
 Giữ (từ v1.0–v2.2): (1) mọi nhận định có ảnh hưởng phải thành dự báo chấm được; (2) mọi tri thức có địa chỉ nguồn, trích nguyên văn, máy kiểm, thang OBSERVATION→UNVERIFIED→WEAK→SUPPORTED→STRONG, INVALIDATED không xóa; (3) lợi thế = khác biệt đã được chứng minh so với nhóm đối chứng B (Claude trần không thư viện); chỉ số chính là **độ đúng của A khi bất đồng với B**.
 Thêm (từ nghiên cứu 2025–2026): (4) **thời điểm**: mọi kiểm định LLM chỉ dùng câu hỏi giải sau ngày cắt dữ liệu của mô hình và được ghi trước ngày giải; cấm backtest bằng LLM (L-05); (5) **sổ thử**: mọi lần thử chiến lược hay giả thuyết được đăng ký trước, ngưỡng ý nghĩa tính theo tổng số lần thử, bổ sung Deflated Sharpe (L-06).
 
-## 2. Kiến trúc tổng thể: ba nửa, một sổ
+### 2. Kiến trúc tổng thể: ba nửa, một sổ
 
 ```text
                  OWNER (ký MISSION, gộp main, ba cổng tay người)
@@ -74,7 +124,7 @@ Thêm (từ nghiên cứu 2025–2026): (4) **thời điểm**: mọi kiểm đ�
 - Nửa CHỨNG MINH trả lời "tổ chức có giỏi hơn Claude trần không". Nửa HỌC tạo tri thức có địa chỉ để nửa CHỨNG MINH đo. Nửa QUẢN TRỊ giữ ranh giới tiền, pháp lý, dữ liệu cá nhân.
 - Không có Orchestrator trong 6 tháng đầu: Owner + GitHub Actions + ghế thi công theo lệnh là đủ.
 
-## 3. Vai và kênh
+### 3. Vai và kênh
 
 | Ghế | Vai | Không được |
 |---|---|---|
@@ -88,33 +138,33 @@ Kênh, ba lớp đã có, không đặt lớp mới (ADR-0010 quyết định 6)
 
 ChatGPT (OpenAI) có thể soạn chữ một PR khi được giao. Đó là người viết, không phải ghế thi công và không có quyền trên Owner. Ghế thi công là Grok (xAI) theo ADR-0010 quyết định 1. Phản biện độc lập phải là nhà cung cấp khác người viết (L-09). Không lập ghế nào đứng trên Owner (ADR-0013).
 
-## 4. Nửa CHỨNG MINH
+### 4. Nửa CHỨNG MINH
 
-### 4.1 Prediction Ledger không cần API
+#### 4.1 Prediction Ledger không cần API
 1. Ghế chat (A) xuất mỗi dự báo thành khối YAML theo `contracts/prediction.schema.json` mở rộng: `id, question, resolution_source, resolution_rule, resolve_at, p (0.05–0.95), base_rate, invalidation_conditions, author_seat, library_refs`.
 2. Owner dán vào GitHub Issue mẫu **Forecast**; trường `seat` = `A` hoặc `B`. Chỉ Issue do Owner mở, nhận lúc mở; mỗi ghế một dự báo cho một câu hỏi; ghế B kèm `prompt_hash` của prompt chuẩn (ADR-0003).
 3. GitHub Actions kiểm schema, chép vào `ledger/predictions.jsonl` kèm `issue_created_at` (giờ máy chủ GitHub), `sha256` của nội dung và hash chuỗi (mỗi dòng chứa hash dòng trước). Dự báo mới phải khai `info_lock_at` — ngày thông tin phân định có thể được công bố — trùng ngày của một lịch công bố `calendar_id` do robot ghim từ Issue `[Calendar]` mở trước Issue dự báo, và bị loại nếu ghi từ ngày đó trở đi, hoặc nếu câu hỏi đã có bằng chứng công bố, dù chưa tới `resolve_at` (ADR-0011). Dự báo thiếu nguồn giải quyết hoặc ghi sau `resolve_at` bị loại tự động; câu hỏi đã có kết quả trong sổ thì không nhận thêm dự báo. Workflow đăng hash của dòng vừa ghi thành bình luận của `github-actions[bot]` trên Issue (dấu nhận); CI đối chiếu từng dòng sổ với dấu nhận đó và chạy lại luật nhận trên mọi dòng (ADR-0003 mục 7). F-37–F-42 ghi trước hạn khóa, giữ nguyên, và không đưa vào phép kiểm định hợp lệ khi chưa chứng minh được giờ ghi đứng trước lúc công bố.
 4. Phân định (ADR-0003): tới `resolve_at`, Owner hoặc ghế khác nhà cung cấp đọc nguồn và mở Issue mẫu **Resolution** (mã dự báo, YES/NO/VOID, nguồn, trích nguyên văn, người phân định); `resolution_intake.yml` kiểm (đúng hạn, một câu hỏi một sự thật, không phân định lại, người phân định khác ghế với mọi người viết, mọi đường dẫn nguồn có máy chủ thuộc tên miền đã hứa) và ghi `ledger/resolutions.jsonl`; một Issue phân định chỉ ghi kết quả cho dự báo mở trước nó; VOID (hủy câu hỏi) cũng chỉ ghi được khi tới hạn. Sổ chỉ nhận dòng từ Issue: đường để engine tự ghi và tự chấm dự báo giá (`excess_return_positive`, mã `P-…`) đóng cho tới khi có ADR kèm cơ chế bằng chứng xuất xứ (ADR-0003 quyết định 11).
 5. Scorecard theo ghế: Brier, hiệu chuẩn theo nhóm, n; **tập bất đồng A–B** và độ đúng của A trên tập đó; tỷ lệ bất đồng (dưới 10% nghĩa là bộ máy TTC chưa khác Claude trần; không đo riêng Thư viện — ADR-0002, ADR-0013).
 
-### 4.2 Nhóm đối chứng B
+#### 4.2 Nhóm đối chứng B
 Cùng ngày, cùng câu hỏi; phiên Claude mới không dự án, không tệp; prompt chuẩn trong `governance/CONTROL_B_PROMPT.md` (có hash, đổi phải qua ADR; các phiên bản đã có hiệu lực ghim theo ngày trong `governance/control_b_prompts.jsonl`). Mục tiêu cỡ mẫu: ~194 bất đồng đã chấm để phát hiện A đúng 60% so với 50% (độ mạnh 80%, α 0,05 hai phía; phán quyết chốt trên đúng 194 cặp bất đồng đầu tiên theo số Issue hoàn tất cặp, chỉ ra khi cả 194 cặp đã phân định hoặc VOID, không xem lại trên mẫu lớn dần; cặp VOID tính theo hướng bất lợi cho kết luận đang xét — ADR-0003 quyết định 3, ADR-0004; câu hỏi `event_before_date` không vào phép thử vì ghế A được tìm web — ADR-0002); với tỷ lệ bất đồng ~25% cần ~800 câu, nên câu hỏi phải nhỏ, giải nhanh (tháng/quý), lấy từ BCTC và dữ liệu NHNN.
 
 Phép thử đang chạy đo cả bộ TTC so với Claude trần, không đo riêng Thư viện: ghế A là Claude trong Project (quy trình, tìm web, và thư viện khi có); ghế B là Claude trần (ADR-0002, ADR-0013). Báo cáo sau này được phép đếm thêm một lớp theo `library_refs` của dòng ghế A (có dẫn thư viện hay không). Không có trường đó thì ghi "không khai mức dùng thư viện"; không được suy mức dùng thư viện từ tên ghế. Lớp đếm này không đổi mẫu 194 cặp trong `engine/ledger.py`.
 
 Báo cáo tương lai tách hai lớp ghế B: câu trả lời của ghế B, và phần biểu mẫu do người khác hoàn thiện khi dán Issue. Không viết lại Ledger. F-38, F-40 và F-42 đã có câu trong `invalidation_conditions`: phần hoàn thiện biểu mẫu theo lệnh G0 của Owner, không phải lời trả lời nguyên văn của ghế B. Báo cáo dẫn câu đó.
 
-### 4.3 Engine định lượng = đối chứng âm
+#### 4.3 Engine định lượng = đối chứng âm
 Giữ nguyên mã; chạy hằng tuần thay vì hằng ngày (thứ Sáu, từ v3.0.2); đóng băng không gian giả thuyết (13 feature × 3 mô hình × VN30); thêm Deflated Sharpe và sổ đăng ký thử `research/trial_registry.jsonl` (đã làm v3.0.2: mỗi lần thử đăng ký có hash chuỗi và được đẩy lên `main` trước khi chạy, lần thử bỏ dở vẫn được đếm, kết quả chỉ-ghi-thêm có neo lịch sử, CI đối chiếu); giả thuyết mới chỉ chạy khi đã đăng ký trước. Kho dữ liệu đổi sang ghi tăng dần (append) để git không phình (C2 — đã làm, ADR-0006: kho cũ đóng băng, dòng mới nối vào tệp tháng, kiểm toán bắt mọi lần viết lại). Benchmark ghi rõ là "bình quân đều VN30 hiện tại", không gọi là VN-Index (C6).
 ADR-0008: báo cáo gắn nhãn thiên lệch sống sót khi danh sách là VN30 hiện tại; giấy không khớp ở phiên khóa trần/sàn; báo cáo có sụt giảm lớn nhất (backtest và NAV giấy).
 ADR-0009: bản giá dẫn xuất có phiên bản, nguồn gốc và cách hoàn tác; không sửa kho giá gốc của ADR-0006. Điều 7 chưa cho đổi `engine/adjust.py`, `data.sources`, và chưa bật SSI/DNSE.
 ADR-0016 (ACCEPTED 21–22/11/2026) là đường từ dữ liệu tới vốn: đầu vào nghiên cứu đã kiểm và cửa sổ cách ly (QĐ-1…QĐ-4); mô hình chỉ ACTIVE khi Owner duyệt (QĐ-6); cổng rủi ro trước khi mua R1a và ngắt khi sụt giảm R1b (QĐ-5, QĐ-5a); robot chạy mỗi phiên HOSE cho phần vận hành, bước nghiên cứu vẫn chỉ ở phiên thứ Sáu (QĐ-10); giao thức phép thử tiến FWD-001 (QĐ-11, QĐ-11a). Từ QĐ-10, chữ "chạy hằng tuần" ở đoạn trên chỉ còn đúng với bước nghiên cứu.
 
-### 4.4 Sổ chấm nhanh SCN-001
+#### 4.4 Sổ chấm nhanh SCN-001
 
 ADR-0017 (ACCEPTED 21/11/2026): phép thử SCN-001 dự báo chỉ tiêu và sự kiện doanh nghiệp từ văn bản công bố thông tin, sổ riêng trong `experiments/SCN-001/`, không dùng Ledger, không tính vào mẫu 194 cặp.
 
-## 5. Nửa HỌC (Thư viện + Học viện) — ghế thi công, không phải MINH TRÍ
+### 5. Nửa HỌC (Thư viện + Học viện) — ghế thi công, không phải MINH TRÍ
 
 Chi tiết ở `docs/TTC_TANG_HOC_HIEU_v0.2.md`; tóm tắt luật:
 - Nguồn: chỉ tài liệu gốc công khai, ghim sha256 + ngày phát hành + ngày truy cập + trạng thái pháp lý + **trạng thái hiệu lực** (`effective_from`, `superseded_by`) (L-01, L-08). Mọi dòng manifest phải ghim riêng `original_sha256`, `original_bytes`, `original_path` của tệp gốc và `text_sha256`, `text_bytes` của `text.md`; bỏ các trường đó không còn là đường vòng. `SOURCED` và ghi chú `CITED` cần hash cả trang (gồm bảng) cộng `pdf_check` của một ghế đã đối chiếu PDF; hash tự sinh từ `text.md` không đủ (ADR-0012). Luật Kế toán 88/2015 đã `SOURCED`: PDF `88.signed.pdf` ghim đúng SHA-256 đã công bố, 35 trang, có `pdf_check`. Ghi chú `KN-T2-luat-ke-toan-88-2015-goc` vẫn `DRAFT` vì ghế đối chiếu PDF trùng ghế đọc. BCTC thêm `period_end` và `published_on` — số liệu chỉ dùng từ ngày công bố (ADR-0008, `knowledge_notes.usable_on`). Thứ cấp chỉ là CROSS_TEXT_SYNTHESIS.
@@ -125,14 +175,14 @@ Chi tiết ở `docs/TTC_TANG_HOC_HIEU_v0.2.md`; tóm tắt luật:
 - Miền hẹp đầu tiên: kế toán và BCTC ngân hàng VN30 (Luật Kế toán 2015, **TT 99/2025** thay TT 200 từ 01/01/2026, VAS, chế độ kế toán TCTD), Luật CK 2019 + Luật 56/2024, NĐ 155/2020 + **NĐ 245/2025**, TT 96/2020, văn bản NHNN hiện hành về phân loại nợ và an toàn vốn (kiểm hiệu lực TT 41/2016), BCTC kiểm toán 10 ngân hàng VN30. Thứ tự học: kỷ luật và chi phí → kế toán → thống kê → luật thị trường → định giá và ngành → vĩ mô truyền dẫn → địa chính trị ở mức bản đồ phơi nhiễm.
 - THẺ ĐỌC của SCN-001 (ADR-0017, QĐ-S4) là đầu vào dự báo của phép thử đó, không phải KNOWLEDGE_NOTE; thẻ không nâng hạng tri thức, không làm căn cứ cho CITED hay mệnh đề.
 
-## 6. Nửa QUẢN TRỊ
+### 6. Nửa QUẢN TRỊ
 
 - `governance/LAWS.md` (L-01…L-10) là luật vận hành; `GATES.md`, `SAFETY_STATE.yaml`, thang vốn 0–6 giữ nguyên; mọi công tắc tiền/API vẫn `false`.
 - Kho công khai: không commit vốn thật, mức lỗ chịu được, nhu cầu rút tiền, vị thế thật, định danh (L-03). OWNER_MISSION chỉ ghi phạm vi, khung thời gian, nguyên tắc.
 - Không khuyến nghị mua/bán mã cụ thể; chỉ dự báo xác suất về sự kiện và chỉ tiêu (L-02). Media OS: “sau sáu tháng” là mốc xem xét, không phải cam kết đạt 194 bất đồng. Chỉ cân nhắc mở sau ý kiến luật sư và khi Ledger có ≥ 194 bất đồng đã chấm. PR này không sửa `governance/SAFETY_STATE.yaml`.
 - Firewall Media/Investment giữ như v1.0, và `tools/validate.py` phải kiểm thật (B6).
 
-## 7. Runtime và chi phí
+### 7. Runtime và chi phí
 
 | Việc | Chạy ở đâu | Chi phí |
 |---|---|---|
@@ -143,7 +193,7 @@ Chi tiết ở `docs/TTC_TANG_HOC_HIEU_v0.2.md`; tóm tắt luật:
 | Nhóm B | Phiên Claude trần | gói thuê bao |
 | API trả phí | **không mở** cho tới mốc xem xét sau 6 tháng | 0 |
 
-## 8. Lộ trình có điều kiện thoát
+### 8. Lộ trình có điều kiện thoát
 
 | GĐ | Sản phẩm | Thoát khi | Dừng/đảo khi |
 |---|---|---|---|
@@ -159,7 +209,7 @@ ADR-0018 (ACCEPTED 22/11/2026): Owner không áp cột "quá 3 tuần → chỉ 
 
 Không có trong lộ trình: tiền thật; cấp vốn 4+ chỉ xét khi G3 cho alpha có ý nghĩa và Owner quyết.
 
-## 9. Chế độ hỏng và phòng thủ (bổ sung v1.0 IX)
+### 9. Chế độ hỏng và phòng thủ (bổ sung v1.0 IX)
 
 | Hỏng | Phòng |
 |---|---|
@@ -172,7 +222,7 @@ Không có trong lộ trình: tiền thật; cấp vốn 4+ chỉ xét khi G3 ch
 | Chạm quy định tư vấn đầu tư | L-02; Media OS hoãn; luật sư trước khi bật |
 | Overfitting backtest | L-06; DSR; sổ thử |
 
-## 10. Đối chiếu bản cũ → v3.0
+### 10. Đối chiếu bản cũ → v3.0
 
 | Bản cũ | Số phận trong v3.0 |
 |---|---|

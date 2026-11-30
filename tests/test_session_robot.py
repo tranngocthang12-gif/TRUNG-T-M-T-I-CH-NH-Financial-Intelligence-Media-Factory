@@ -275,7 +275,7 @@ class WorkflowTests(unittest.TestCase):
         cases = [
             ("schedule", "refs/heads/main", "", "effective_trials=auto"),
             ("workflow_dispatch", "refs/heads/main", "0", "effective_trials=0"),
-            ("workflow_dispatch", "refs/heads/main", "1", "effective_trials=1"),
+            ("workflow_dispatch", "refs/heads/main", "1", None),
             ("workflow_dispatch", "refs/heads/main", "6", None),
             ("workflow_dispatch", "refs/heads/main", "", None),
             ("workflow_dispatch", "refs/heads/main", "01", None),
@@ -301,7 +301,7 @@ class WorkflowTests(unittest.TestCase):
         cases = [
             ("schedule", "", "-m engine.run_cycle --source live --mode auto"),
             ("workflow_dispatch", "0", "-m engine.run_cycle --source live --mode ops --trials 0"),
-            ("workflow_dispatch", "1", "-m engine.run_cycle --source live --mode research --trials 1"),
+            ("workflow_dispatch", "1", None),
             ("workflow_dispatch", "6", None),
             ("workflow_dispatch", "", None),
         ]
@@ -451,6 +451,7 @@ class SessionRobotEngineTests(unittest.TestCase):
         default, explicit, unmarked = self._home("fri"), self._home("fri"), self._home("fri")
         for home, spec in ((default, {"argv": args}), (explicit, {"argv": [*args, "--mode", "research"]}),
                            (unmarked, {"argv": args, "no_mark": True})):
+            _set_trials_per_cycle(home, 2)  # explicit permission in this isolated synthetic fixture only
             code, out, calls = _drive(home, spec)
             self.assertEqual(code, 0, out)
             self.assertEqual(calls.get("register_trial"), 2)

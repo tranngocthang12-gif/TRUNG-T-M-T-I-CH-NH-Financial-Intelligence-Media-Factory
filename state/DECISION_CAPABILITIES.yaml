@@ -1,0 +1,38 @@
+schema_version: 1
+as_of: '2026-11-30'
+economic_edge: NOT_VALIDATED
+external_review: PENDING
+items:
+- name: typed_financial_facts
+  status: IMPLEMENTED_FUNCTIONAL_TESTS
+  path: decision_support/facts.py
+  limit: Source semantic review remains declared input.
+- name: conditional_dcf_and_expectations
+  status: IMPLEMENTED_FUNCTIONAL_TESTS
+  path: decision_support/valuation.py
+  limit: Narrow annual FCFF model; no guarantee of price convergence.
+- name: macro_transmission
+  status: IMPLEMENTED_FUNCTIONAL_TESTS
+  path: decision_support/scenarios.py
+  limit: Linear assumed coefficients; no causal estimation or automated valuation link.
+- name: book_inventory
+  status: IMPLEMENTED_FUNCTIONAL_TESTS
+  path: tools/experience_audit.py
+  limit: 56 remembered lessons, no verified book pages.
+- name: experience_applicability
+  status: IMPLEMENTED_FUNCTIONAL_TESTS
+  path: decision_support/experience.py
+  limit: Structural research-question checks; not a learned or proven strategy.
+- name: conditional_decisions
+  status: IMPLEMENTED_FUNCTIONAL_TESTS
+  path: decision_support/decision.py
+  limit: Basic concentration/liquidity/cash rules; no full portfolio factor model or fills.
+- name: pit_market_and_fundamental_pipeline
+  status: NOT_IMPLEMENTED_FOR_NEW_LANE
+- name: matched_budget_ai_benchmark
+  status: DESIGNED_NOT_RUN
+  path: docs/DOI_CHUNG_AI_VA_GIA_THUYET_KIEN_TRUC.md
+- name: prospective_investment_edge
+  status: NOT_MEASURED
+- name: live_orders
+  status: DISABLED_NOT_IMPLEMENTED
