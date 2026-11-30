@@ -1,45 +1,73 @@
-# V23 / NL-08 — Công cụ hậu kiểm chỉ đọc
+# V23 / NL-08 — Hậu kiểm chỉ đọc, vòng sửa C01–C04
 
-Phạm vi: ADR-0021 QĐ-K5; ADR-0024 QĐ-N4, QĐ-N7 (V23); ADR-0026 NL-08. Chỉ giúp in danh sách điều kiện đã chạm, chưa chạm, chưa chấm được; không tự chấm, không tính điểm năng lực, không sửa bản đã giao, không tự mở cổng.
+Phạm vi: ADR-0021 QĐ-K5, ADR-0024 QĐ-N4/QĐ-N7 (V23), ADR-0026 QĐ-B1 và QĐ-B4 điểm 1–3, 6. Công cụ in các trường của sổ kết quả do ghế phân tích nhập, không tự chấm nghĩa, không ghi sổ, không tính điểm/cổng. Không thay B8/5.4/5.5. Chưa có bản phát hành; lược đồ bản Draft c3c354d được thay bằng lược đồ này để đủ ADR.
 
-## Quy trình ở máy/Project riêng
+## 1. Làm việc ngoài kho công khai
 
-1. Lấy đúng tệp hồ sơ đã giao và SHA-256 từ phiếu máy ĐẠT **đã ghi tại Project lúc giao**, không dùng SHA tự tính của bản đang mở làm chứng cứ niêm phong.
-2. Chạy `python -m tools.hoso.hau_kiem trich --ho-so HO_SO.md --sha256 <SHA_BAN_DA_GIAO>`. Nếu lệch SHA hoặc không nhận diện duy nhất hai mục theo tiêu đề cấp hai Mục 9/Mục 11, dừng. Không sửa hồ sơ để máy đọc được. Với khuôn khác, hậu kiểm thủ công.
-3. Ghế phân tích mở cả hai mục, lập JSON danh sách, gồm nguyên văn từng điều kiện, mã điều kiện (thêm số thứ tự nếu một giả thuyết nhiều điều kiện), kỳ theo chữ gốc, số dòng đầu/cuối (tính từ 1). Không tách bỏ chữ phủ định, không thêm ngưỡng hay kỳ mới. Nếu điều kiện không chấm được, giữ nguyên và ghi lý do trong kết quả. Mục 9 cũ không có bảng ADR-0023 thì khai KHONG_AP_DUNG và ghi lý do; máy không tự xác minh. Ghế khác hãng kiểm danh sách đủ và đúng chữ theo QĐ-B1/QĐ-B4; niêm phong danh sách ở Project trước hậu kiểm đầu tiên của tập cổng.
-4. Sau công bố, thực hiện B8 bước 5 bằng báo cáo mới, ghế phân tích nhập JSON kết quả. Mỗi khóa phải có một dòng (kể cả CHƯA CHẤM ĐƯỢC), với trạng thái chạm, lý do, mã tệp và trang căn cứ. Trạng thái chạm của điều kiện không thay phán quyết ĐÚNG/SAI/CHƯA RÕ của giả thuyết hay ĐỔI/ĐỔI MỘT PHẦN/GIỮ NGUYÊN của dòng Mục 9.
-5. Chạy `python -m tools.hoso.hau_kiem lap --ho-so HO_SO.md --sha256 <SHA_BAN_DA_GIAO> --danh-sach DANH_SACH.json --sha256-danh-sach <SHA_DANH_SACH_DA_NIEM_PHONG> --ket-qua KET_QUA.json`. JSON ra stdout, có ngữ cảnh nguyên văn dòng, nhóm và căn cứ, hash của ba tệp. Đối chiếu với báo cáo mới, ghi sổ kết quả và gửi danh sách theo quy trình 5.4/5.5. Lỗi trả mã thoát 1; không ra danh sách một phần.
+Chạy từ gốc kho, dùng đường dẫn tuyệt đối tới thư mục riêng, ví dụ trên Windows:
 
-Tất cả tệp/hashes/đầu ra của hồ sơ thật chỉ giữ ngoài kho công khai. Không redirect vào thư mục repo, không ghi lên GitHub Actions/Issue, không đưa vị thế/vốn thật vào đầu vào. Không gọi workflow chạy công cụ trên hồ sơ thật. Các tệp JSON dưới đây chỉ là **ví dụ cấu trúc tổng hợp**, chưa chạy.
+```
+python -B -m tools.hoso.hau_kiem trich --ho-so "C:\TTC_RIENG\HO_SO.md" --sha256 <SHA_BAN_DA_GIAO>
+python -B -m tools.hoso.hau_kiem lap --ho-so "C:\TTC_RIENG\HO_SO.md" --sha256 <SHA_BAN_DA_GIAO> --danh-sach "C:\TTC_RIENG\DANH_SACH.json" --sha256-danh-sach <SHA_DANH_SACH_DA_NIEM_PHONG> --ket-qua "C:\TTC_RIENG\KET_QUA.json"
+```
 
-Danh sách:
+SHA phải lấy từ phiếu máy và danh sách đã niêm phong tại Project, không tự băm bản đang mở rồi gọi đó là bản đã giao. Trích nguyên văn cả Mục 9/11, người phân tích lập danh sách đủ mọi điều kiện; không sửa hồ sơ cho hợp máy. Tập cổng ba hồ sơ phải có danh sách đầy đủ, đối chiếu khác Anthropic, khóa trước hậu kiểm đầu tiên. Mỗi JSON danh sách là một phần của danh sách cổng, có mã, bản và SHA riêng; ghế phân tích giữ liên kết/niêm phong toàn bộ tập ở Project.
+
+Mọi hồ sơ, SHA thật, báo cáo, danh sách, kết quả và stdout giữ ngoài repo, không chạy Actions trên dữ liệu riêng. Công cụ ghi stdout UTF-8 bằng byte; nếu lưu dùng đường dẫn riêng, kiểm mã thoát và đọc lại JSON; shell có thể tự đổi bảng mã khi chuyển hướng (kiểm thực tế trên máy). Lỗi đọc/kiểm trả 1, lỗi ghi đầu ra trả 1 và báo bỏ đầu ra dở, lỗi cú pháp CLI của argparse trả 2. Không coi đầu ra dở là hợp lệ.
+
+## 2. Lược đồ danh sách (ví dụ tổng hợp)
+
 ```json
 {
-  "sha256_ho_so": "<64 hex từ bản niêm phong>",
-  "muc9": "KHONG_AP_DUNG",
-  "ly_do_muc9": "Hồ sơ cũ không có bảng phơi nhiễm",
+  "ma_ck": "SYNTH", "ban": "bản giả", "sha256_ho_so": "<SHA từ Project>",
+  "muc9": "KHONG_AP_DUNG", "ly_do_muc9": "Hồ sơ cũ không có bảng",
   "dieu_kien": [
     {"muc": 11, "ma": "H1-1", "ky": "2027Q1", "dong_dau": 7, "dong_cuoi": 7,
      "nguyen_van": "Dòng tiền không thấp hơn lợi nhuận."}
   ]
 }
 ```
-Kết quả:
+
+Mỗi khóa điều kiện/kỳ đúng chữ gốc, thêm số thứ tự nếu nhiều điều kiện, tách kỳ khi gốc có nhiều kỳ. Mục 9 có bảng: CO_DANH_SACH, lý do rỗng. KHONG_AP_DUNG do người đọc khai, không tự chứng nhận. Mã/kỳ/mã tệp/nhãn định danh phải NFC, không khoảng trắng đầu/cuối hoặc lặp, không ký tự điều khiển/vô hình thuộc các nhóm C, Zl, Zp hoặc khoảng trắng khác dấu cách thường. Không tự chuẩn hóa chữ hồ sơ. Chặn cùng đoạn (mục, khoảng dòng, nguyên văn, kỳ) dưới nhiều mã; trường hợp có lý do ngoại lệ phải xử lý thủ công. Không đảm bảo nhận ra các từ đồng nghĩa hoặc chữ nhìn giống nhau thuộc bảng chữ khác.
+
+## 3. Lược đồ kết quả B8 và thời điểm hậu kiểm (ví dụ tổng hợp)
+
 ```json
 {
-  "sha256_ho_so": "<64 hex từ bản niêm phong>",
-  "sha256_danh_sach": "<64 hex từ danh sách niêm phong>",
+  "sha256_ho_so": "<SHA từ Project>",
+  "sha256_danh_sach": "<SHA danh sách từ Project>",
+  "lan_hau_kiem": {
+    "ma_bao_cao": "R1", "ky_bao_cao": "2027Q1", "hinh_thuc": "THEO SỰ KIỆN",
+    "ngay_cong_bo": "2027-05-01", "ngay_phat_hien": "2027-05-02", "ngay_gui": null
+  },
   "ket_qua": [
-    {"muc": 11, "ma": "H1-1", "ky": "2027Q1", "trang_thai": "CHƯA CHẤM ĐƯỢC",
-     "can_cu": [], "ly_do": "Chưa có tài liệu kỳ ghi trong điều kiện"}
+    {"muc": 11, "ma": "H1-1", "ky": "2027Q1",
+     "trang_thai": "CHƯA CHẤM ĐƯỢC", "can_cu": [],
+     "ly_do": "Chưa đủ tài liệu kỳ ghi trong điều kiện",
+     "ngay_cham": "2027-05-02", "phan_quyet": "CHƯA RÕ",
+     "tai_lieu_con_thieu": ["Thuyết minh dòng tiền"],
+     "nguyen_nhan": null,
+     "doi_chieu": {"trang_thai": "CHƯA KIỂM", "nha_cung_cap": null, "ghe": null,
+                   "ngay": null, "pham_vi": null, "y_phan_tich": null, "y_doi_chieu": null}}
   ]
 }
 ```
-Khi ĐÃ CHẠM hoặc CHƯA CHẠM, cần ít nhất một căn cứ dạng `{"ma_tep":"D3","trang":2}`; khi Mục 9 có điều kiện dùng CO_DANH_SACH, lý do không áp dụng là chuỗi rỗng.
 
-## Giới hạn và kiểm thử
+- `ma_bao_cao` giữ cùng mã báo cáo gốc khi chạy lại định kỳ hoặc theo sự kiện; `ky_bao_cao` là kỳ báo cáo thực tế, không nhất thiết đồng nhất với kỳ điều kiện. Ngày dạng YYYY-MM-DD, ngày công bố ≤ phát hiện ≤ gửi nếu đã gửi. `ngay_gui: null` khi chưa gửi; sau khi gửi ghi ngày thật ở Project. Ngày chấm không trước phát hiện; ngày đối chiếu không trước chấm, có thể sau gửi. Hình thức ĐỊNH KỲ hoặc THEO SỰ KIỆN. Cờ phát hiện muộn >14 ngày, gửi >7 ngày chỉ tính từ ngày khai, không xác thực ngày.
+- Mỗi khóa có đúng một kết quả, kể cả CHƯA CHẤM ĐƯỢC. Mục 11 nhận ĐÚNG/SAI/CHƯA RÕ; Mục 9 nhận ĐỔI/ĐỔI MỘT PHẦN/GIỮ NGUYÊN/CHƯA CHẤM ĐƯỢC. Trạng thái chạm riêng với phán quyết; không tự suy ra một từ trường kia. Khi đã/chưa chạm hoặc phán quyết đã rõ cần căn cứ tệp/trang. Khi chưa rõ/chưa chấm được ghi lý do và tài liệu còn thiếu (nếu bản gốc không chấm được dù có thêm tài liệu, ghi rõ điều đó, không bịa tài liệu).
+- Chỉ với phán quyết SAI, `nguyen_nhan` là object thay vì null:
+```json
+{"loai":"LỖI DỮ KIỆN","nguon_truoc":[{"ma_tep":"D1","trang":1}],
+ "nguon_sau":[{"ma_tep":"D2","trang":2}],"ly_do":"Giải trình liên quan",
+ "loi_phu":[],"thieu_nguon":""}
+```
+  Sáu nhãn nguyên nhân đúng QĐ-B4 điểm 2. Nếu thiếu nguồn trước/sau, khai rõ trong thieu_nguon, không bịa mã/trang; ghế đối chiếu quyết định loại có đứng hay không. Lý do, lỗi phụ, hai ý kiến giữ nguyên chữ, không tự suy ra nguyên nhân hay lỗi liên quan.
+- Đối chiếu CHƯA KIỂM: mọi trường còn lại null. ĐỒNG Ý: khai nhà cung cấp (OpenAI, Google hoặc xAI), tên ghế, ngày, các trường bất đồng null. KHÔNG ĐỒNG Ý: thêm phạm vi PHÁN QUYẾT, NGUYÊN NHÂN hoặc CẢ HAI, nguyên văn cả hai ý. Chỉ SAI có bất đồng nguyên nhân. Nhà cung cấp là tự khai, máy không xác thực danh tính. Ghế khác ngoài ba ghế trên xử lý thủ công.
+- Công cụ in nguyên phán quyết/nguồn/ý kiến và trường `trang_thai_theo_doi_chieu` cho chính dòng đó: bất đồng phán quyết => CHƯA RÕ/CHƯA CHẤM ĐƯỢC, không tính như kết quả rõ; chỉ bất đồng nguyên nhân của SAI => giữ SAI, loại CHƯA RÕ. Nhóm danh sách dùng trạng thái chạm sau quy tắc bất đồng. CHƯA KIỂM vẫn mang nhãn CHƯA KIỂM, không tự nâng kết quả. Khi giải quyết bất đồng, ghi dòng lịch sử mới tại Project, không xóa dòng cũ.
+- Output có khóa sổ bốn phần [mã, SHA hồ sơ, mã điều kiện, kỳ] và định danh lần hậu kiểm [mã, SHA hồ sơ, mã báo cáo, kỳ báo cáo], không phụ thuộc hình thức. Mã báo cáo ổn định do ghế giữ; máy không nhận biết hai mã thực ra là một báo cáo. Mỗi dòng có ngữ cảnh, ngày chấm, căn cứ, phán quyết, nguyên nhân, đối chiếu. Người giữ sổ xác định trạng thái hiện hành theo lịch sử và quy trình 5.4/5.5, giữ phán quyết đã đủ nguồn đúng kỳ; công cụ chỉ in, không đọc lịch sử, không đếm lũy kế, không xác nhận cổng, không thay các trường riêng ADR-0023/0025.
 
-- Máy kiểm hash trên byte thực, chữ nguyên văn tại dòng chỉ định, khóa trùng/thiếu/thừa và dạng căn cứ. Máy **không chứng minh** hash do Project ghi đúng thời điểm, đoạn trích đã bao quát đủ điều kiện hay không bị cắt ý, mã/kỳ đúng nghĩa, nguồn đã được ghim/mở thật, hoặc phán quyết đúng. Ngữ cảnh cả dòng và bản trích cả mục giúp người phản biện phát hiện thiếu/sai. Trạng thái KHONG_AP_DUNG là khai báo người đọc, không phải máy chứng nhận. Cần đối chiếu độc lập theo ADR-0026.
-- Khuôn có tiêu đề mơ hồ, khối mã hoặc mã hóa không hỗ trợ: dừng và xử lý thủ công, không sửa lại bản niêm phong. Không đọc PDF, không phân tích kế toán, không thay công cụ phiếu máy, không cập nhật sổ, không xác nhận cổng bằng chứng.
-- `python -m pytest -q tests/test_hau_kiem.py` chạy ca tổng hợp; kiểm CI chung. Chưa sử dụng hồ sơ FPT/HPG/GAS thật vì các tệp không có trong repo.
-- Hoàn tác: bỏ sử dụng V23; B8, sổ kết quả và quy trình thủ công không đổi. Không cần sửa/xóa dữ liệu lịch sử.
+## 4. Giới hạn, kiểm thử và hoàn tác
+
+Máy chỉ kiểm byte/hash, lược đồ, dạng ngày/khóa/nguồn, ranh giới mục theo khuôn Markdown cấp hai LF/CRLF, trích đoạn duy nhất trong phạm vi dòng, đủ khóa so với danh sách và quy tắc bất đồng khai báo. Tiêu đề dạng Mục 11.5, xuống dòng Unicode, khối mã, chú thích HTML, tiêu đề cấp hai thụt lề bị từ chối; khuôn khác hoặc phức tạp dùng thủ công. Không chứng minh danh sách đủ điều kiện, trích hết vế nghĩa, mã/kỳ đúng, danh tính/ngày/nguồn khai đúng, tính đúng của B8, đã xử lý bất đồng hay hiệu quả đầu tư. Cần đối chiếu nguyên tác và người chấm khác hãng. Ngữ cảnh cả dòng giúp phát hiện trích thiếu chữ. Không sửa hồ sơ đã niêm phong.
+
+Chạy `python -B -m pytest -q tests/test_hau_kiem.py` trên dữ liệu tổng hợp. Ca Windows chỉ mô phỏng PYTHONIOENCODING, chưa kiểm máy Windows thật; chưa kiểm ba hồ sơ FPT/HPG/GAS thật. Hoàn tác: bỏ dùng V23; B8 và sổ kết quả thủ công giữ nguyên.
