@@ -17,6 +17,28 @@ class PolicyError(ValueError):
     pass
 
 
+class _UniquePolicyLoader(yaml.SafeLoader):
+    """Reject ambiguous duplicate keys, including YAML merge overrides."""
+
+
+def _unique_mapping(loader, node):
+    loader.flatten_mapping(node)
+    result = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node)
+        try:
+            if key in result:
+                raise PolicyError("Duplicate policy key")
+            result[key] = loader.construct_object(value_node)
+        except TypeError as exc:
+            raise PolicyError("Unhashable policy key") from exc
+    return result
+
+
+_UniquePolicyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _unique_mapping)
+
+
 @dataclass(frozen=True)
 class Policy:
     version: int
@@ -44,8 +66,9 @@ class Policy:
 
 def load_policy(root: Path = ROOT) -> Policy:
     try:
-        obj = yaml.safe_load((Path(root) / "governance/DECISION_POLICY.yaml").read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        obj = yaml.load((Path(root) / "governance/DECISION_POLICY.yaml").read_text(encoding="utf-8"),
+                        Loader=_UniquePolicyLoader)
+    except (OSError, UnicodeError, yaml.YAMLError, RecursionError) as exc:
         raise PolicyError("Missing or unreadable DECISION_POLICY.yaml") from exc
     if not isinstance(obj, dict) or set(obj) != {"version", "mode", "capabilities"}:
         raise PolicyError("Policy must contain version, mode, capabilities only")
@@ -60,25 +83,17 @@ def load_policy(root: Path = ROOT) -> Policy:
 
 
 def require_legacy_research(root: Path, requested_trials: int) -> None:
-    """Close CLI and direct-registration paths before writes; preserve isolated historical fixtures.
+    """Positive trials require explicit permission from code root AND data root.
 
-    Before ADR-0030, an explicit positive trials_per_cycle was the research permission.
-    Where the new policy exists it is authoritative. Without it, a positive legacy
-    configuration is required; --trials cannot override a zero/missing configuration.
-    This migration rule does not create permissions for the new decision lane.
+    TTC_HOME is not a source of authority. No config fallback. Isolated tests
+    may patch ROOT in their own test process and supply an explicit test policy.
     """
     if type(requested_trials) is not int or requested_trials < 0:
         raise PolicyError("requested_trials must be a nonnegative integer")
     if requested_trials == 0:
         return
-    root = Path(root)
-    if (root / "governance/DECISION_POLICY.yaml").exists():
-        load_policy(root).require("legacy_research")
-        return
-    try:
-        cfg = yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
-        allowed = cfg["research"]["trials_per_cycle"]
-    except (OSError, yaml.YAMLError, TypeError, KeyError) as exc:
-        raise PolicyError("Legacy research has no explicit policy") from exc
-    if type(allowed) is not int or allowed <= 0:
-        raise PolicyError("Legacy research is disabled; --trials cannot reopen it")
+    code_root = Path(ROOT).resolve()
+    data_root = Path(root).resolve()
+    load_policy(code_root).require("legacy_research")
+    if data_root != code_root:
+        load_policy(data_root).require("legacy_research")

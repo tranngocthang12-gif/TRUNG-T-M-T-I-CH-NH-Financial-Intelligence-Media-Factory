@@ -53,11 +53,11 @@ def demo() -> dict:
         case = deepcopy(template)
         case["case_id"] = f"SYNTH_{label}"
         case["thesis"]["status"] = thesis
-        case["portfolio"]["current_quantity"] = quantity
-        case["portfolio"]["sector_exposure_value"] = quantity * price
+        values = {"price": price, "current_quantity": quantity,
+                  "sector_exposure_value": quantity * price}
         for fact in case["facts"]:
-            if fact["metric"] == "last_price":
-                fact["value"] = price
+            if fact["fact_id"] in values:
+                fact["value"] = values[fact["fact_id"]]
         evaluated = "2026-12-10T00:00:00+00:00" if expiry else case["as_of"]
         cards.append(evaluate_case(case, policy, evaluated_at=evaluated))
     macro = propagate({"fx_change": {"value": 0.05, "unit": "fraction"}}, [

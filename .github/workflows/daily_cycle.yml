@@ -1,8 +1,8 @@
 name: Vong hoc hang tuan
 
 # QĐ-10 (ADR-0016): robot chay MOI PHIEN HOSE cho phan van hanh (tai gia, dinh gia so giay, cong rui ro, ghi quyet dinh);
-# buoc nghien cuu (dang ky va chay lan thu L-06, thang hang, theo doi suy giam) van chi o phien thu Sau, 6 lan thu, de so
-# lan thu khong phinh nguong Bonferroni (ARCHITECTURE v3.0 §4.3 + ADR-0003). Che do do DU LIEU quyet dinh, khong theo dong
+# Legacy research trial count is 0 (ADR-0019, ADR-0030); Friday auto still uses legacy research-mode housekeeping.
+# The earlier six-trial schedule is historical. Che do do DU LIEU quyet dinh, khong theo dong
 # ho may chay: luot theo lich goi vong hoc voi --mode auto, xet phien moi nhat co gia (thu Sau chua xu ly -> research,
 # ngay khac -> ops, da xu ly -> chi lam moi scorecard). Ngay nghi khong co gia moi nen roi vao nhanh "da xu ly".
 # Ba dong lich (16:30, 20:17, 23:47 gio VN): hai dong sau la du phong khi GitHub tre hoac bo luot; luot sau gap phien da xu

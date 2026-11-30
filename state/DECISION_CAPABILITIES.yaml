@@ -10,7 +10,7 @@ items:
 - name: conditional_dcf_and_expectations
   status: IMPLEMENTED_FUNCTIONAL_TESTS
   path: decision_support/valuation.py
-  limit: Narrow annual FCFF model; no guarantee of price convergence.
+  limit: Narrow annual FCFF model; provisional stability guardrails; no guarantee of price convergence.
 - name: macro_transmission
   status: IMPLEMENTED_FUNCTIONAL_TESTS
   path: decision_support/scenarios.py
@@ -26,7 +26,7 @@ items:
 - name: conditional_decisions
   status: IMPLEMENTED_FUNCTIONAL_TESTS
   path: decision_support/decision.py
-  limit: Basic concentration/liquidity/cash rules; no full portfolio factor model or fills.
+  limit: Typed declared risk facts and validity cap; no verified PIT portfolio adapter, full portfolio factor model or fills.
 - name: pit_market_and_fundamental_pipeline
   status: NOT_IMPLEMENTED_FOR_NEW_LANE
 - name: matched_budget_ai_benchmark

@@ -77,6 +77,8 @@ capabilities:
   public_recommendations: false
 ```
 
+Quy tắc vòng phản biện: yêu cầu legacy trial dương phải có chính sách tường minh tại gốc mã và gốc dữ liệu nếu khác; không fallback sang config, không có cờ môi trường mở quyền. Case v2 dùng Fact cho toàn bộ đầu vào rủi ro/định giá và buộc evidence_ids phủ chúng; hạn phiếu lấy min của mọi hạn dữ liệu. Cổng ổn định DCF cho quyết định giấy tạm dùng spread tối thiểu 0,01 và tỷ trọng PV terminal tối đa 0,99; ngưỡng này chưa hiệu chỉnh và không thay công thức DCF thuần. Phiếu bị chặn không dùng để hành động. Các xác nhận nghĩa, thời điểm công bố và danh mục đầy đủ vẫn cần kiểm chứng nguồn.
+
 Đây là quyền nghiên cứu trong làn mới, không phải thay thế `SAFETY_STATE.yaml`. Khi không nạp được chính sách, thiếu khóa bắt buộc, sai kiểu hoặc có xung đột với khóa an toàn thì không được tự mở quyền. Chỉ đổi YAML không đủ để hợp thức hóa việc chi tiền, đặt lệnh hay công bố. Lần triển khai này không gọi mô hình trả phí hay kết nối broker.
 
 ## 5. Sách và tri thức nền: dùng đúng, không học lại hình thức

@@ -42,7 +42,7 @@ Không huấn luyện lại mô hình nền để học các khái niệm đầu
 
 L-02 cho phép quyết định nghiên cứu có điều kiện trong làn mới; L-05 tách kiểm thử quá khứ khỏi bằng chứng dự báo tiến; L-07 bỏ đóng băng phát triển theo số ngày; L-09 cho phép review nội bộ nhưng giữ gate khác nhà cung cấp trước merge; L-10 ghi quyền phát triển đã được giao. Toàn bộ sửa đổi, ranh giới ADR cũ, cổng và điều kiện hoàn tác ở ADR-0030.
 
-Không sửa `SAFETY_STATE.yaml`, gate review, ruleset, schema/niêm phong hồ sơ cũ hoặc các sổ đã ghi để làm làn mới chạy. `research.trials_per_cycle = 0`, `ledger.engine_forecasts = closed`; không gọi engine cũ bằng tham số thủ công để vượt khóa. Nếu chính sách không đọc được hoặc không hợp lệ, phải đóng quyền. Cổng ADR-0026 cho các hồ sơ cũ giữ nguyên; nó không là lệnh cấm phát triển làn mới.
+Không sửa `SAFETY_STATE.yaml`, gate review, ruleset, schema/niêm phong hồ sơ cũ hoặc các sổ đã ghi để làm làn mới chạy. `research.trials_per_cycle = 0`, `ledger.engine_forecasts = closed`; không gọi engine cũ bằng tham số thủ công để vượt khóa. Nếu chính sách không đọc được hoặc không hợp lệ, phải đóng quyền. Lượt thử dương cần chính sách tường minh tại gốc mã và gốc dữ liệu nếu khác; config không cấp quyền. Cổng ADR-0026 cho các hồ sơ cũ giữ nguyên; nó không là lệnh cấm phát triển làn mới.
 
 Nếu lộ đường đặt lệnh/chi tiền/công bố trái chính sách, dừng đường gọi và khóa/hoàn tác triển khai, giữ lịch sử. Nếu benchmark không hơn đối chứng, báo không có ưu thế trong phạm vi đã đo. Không sửa đề, câu trả lời hoặc ngưỡng sau khi thấy kết quả.
 

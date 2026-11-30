@@ -23,13 +23,17 @@ class DecisionSupportTests(unittest.TestCase):
         case = self.case if case is None else case
         return evaluate_case(case, self.policy, evaluated_at=evaluated_at or case["as_of"])
 
+    def fact(self, name):
+        fid = self.case["fact_bindings"][name]
+        return next(f for f in self.case["facts"] if f["fact_id"] == fid)
+
     def set_price(self, price):
-        next(f for f in self.case["facts"] if f["metric"] == "last_price")["value"] = price
+        self.fact("price")["value"] = price
 
     def hold(self, quantity, price):
         self.set_price(price)
-        self.case["portfolio"]["current_quantity"] = quantity
-        self.case["portfolio"]["sector_exposure_value"] = quantity * price
+        self.fact("current_quantity")["value"] = quantity
+        self.fact("sector_exposure_value")["value"] = quantity * price
 
     def test_synthetic_buy_has_risk_limits_and_no_live_rights(self):
         card = self.evaluate()
@@ -82,9 +86,9 @@ class DecisionSupportTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.setUp()
                 if field == "cash":
-                    self.case["portfolio"]["available_cash"] = 0
+                    self.fact("available_cash")["value"] = 0
                 elif field == "sector":
-                    self.case["portfolio"]["sector_exposure_value"] = self.case["portfolio"]["nav"] * .4
+                    self.fact("sector_exposure_value")["value"] = self.fact("nav")["value"] * .4
                 else:
                     self.case["facts"][4]["value"] = 0
                 self.assertEqual(self.evaluate()["action"], "WAIT")
@@ -92,7 +96,7 @@ class DecisionSupportTests(unittest.TestCase):
 
     def test_concentration_forces_reduce_even_when_price_is_cheap(self):
         self.hold(50000, 5000)
-        self.case["portfolio"]["available_cash"] = 100000000
+        self.fact("available_cash")["value"] = 100000000
         self.assertEqual(self.evaluate()["action"], "REDUCE")
         self.case["thesis"]["status"] = "UNCERTAIN"
         card = self.evaluate()
@@ -103,7 +107,7 @@ class DecisionSupportTests(unittest.TestCase):
     def test_nontradable_exit_preserves_intent_without_claiming_fill(self):
         self.hold(1000, 10000)
         self.case["thesis"]["status"] = "INVALID"
-        self.case["market_tradable"] = False
+        self.fact("market_tradable")["value"] = 0
         card = self.evaluate()
         self.assertEqual(card["action"], "EXIT")
         self.assertFalse(card["execution_available"])
@@ -211,7 +215,7 @@ class DecisionSupportTests(unittest.TestCase):
         self.assertEqual(card["risk_gate"], "BLOCKED")
 
     def test_unlevered_cash_and_sector_reconcile(self):
-        self.case["portfolio"]["sector_exposure_value"] = 800000000
+        self.fact("sector_exposure_value")["value"] = 800000000
         self.case["rules"]["max_sector_weight"] = .9
         self.assertEqual(self.evaluate()["action"], "NEEDS_REVIEW")
 
@@ -261,6 +265,128 @@ class DecisionSupportTests(unittest.TestCase):
         self.assertNotEqual(card["action"], "NEEDS_REVIEW", card["reasons"])
         statuses = [cell["status"] for cell in card["implied_expectations"]]
         self.assertIn("INVALID_ASSUMPTION_COMBINATION", statuses)
+
+    def test_missing_policy_and_external_data_policy_cannot_open_legacy(self):
+        from decision_support import policy
+        obj = yaml.safe_load((ROOT / "governance/DECISION_POLICY.yaml").read_text())
+        obj["capabilities"]["legacy_research"] = True
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            root, data = Path(tmp), Path(other)
+            for path in (root, data):
+                (path / "config.yaml").write_text("research:\n  trials_per_cycle: 6\n")
+            with self.assertRaisesRegex(PolicyError, "not enabled: legacy_research"):
+                require_legacy_research(data, 1)
+            for path in (root, data):
+                (path / "governance").mkdir()
+            (data / "governance/DECISION_POLICY.yaml").write_text(yaml.safe_dump(obj))
+            with self.assertRaisesRegex(PolicyError, "not enabled: legacy_research"):
+                require_legacy_research(data, 1)
+            with mock.patch.object(policy, "ROOT", root):
+                with self.assertRaisesRegex(PolicyError, "Missing or unreadable"):
+                    require_legacy_research(data, 1)
+                (root / "governance/DECISION_POLICY.yaml").write_text(yaml.safe_dump(obj))
+                require_legacy_research(data, 1)
+                (data / "governance/DECISION_POLICY.yaml").unlink()
+                with self.assertRaisesRegex(PolicyError, "Missing or unreadable"):
+                    require_legacy_research(data, 1)
+
+    def test_policy_ambiguous_duplicate_and_bad_encoding_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "governance").mkdir()
+            path = root / "governance/DECISION_POLICY.yaml"
+            original = (ROOT / "governance/DECISION_POLICY.yaml").read_text()
+            path.write_text(original + "\nversion: 1\n")
+            with self.assertRaisesRegex(PolicyError, "Duplicate"):
+                load_policy(root)
+            path.write_bytes(b"\xff")
+            with self.assertRaisesRegex(PolicyError, "Missing or unreadable"):
+                load_policy(root)
+
+    def test_singular_dcf_is_math_but_not_a_qualified_decision(self):
+        math_only = dcf(100, .2, 10, .0500001, .05, 0, 1)
+        self.assertGreater(math_only["value_per_share"], 1e9)
+        self.assertGreater(math_only["pv_terminal_fraction"], .999)
+        self.case["valuation_scenarios"] = [
+            dict(name=name, growth=.2, years=10, discount_rate=.0500001, terminal_growth=.05)
+            for name in ("base", "bear")
+        ]
+        for quantity in (0, 1000):
+            self.hold(quantity, 5000)
+            card = self.evaluate()
+            self.assertEqual(card["action"], "NEEDS_REVIEW")
+            self.assertEqual(card["risk_gate"], "BLOCKED")
+            self.assertEqual(card["proposed_quantity"], 0)
+            self.assertIn("spread below", card["reasons"][0])
+            self.assertNotIn("valuation", card)
+
+    def test_terminal_dominance_guard_and_nonpositive_equity_label(self):
+        self.case["valuation_scenarios"] = [
+            dict(name=name, growth=2, years=1, discount_rate=.06, terminal_growth=.05)
+            for name in ("base", "bear")
+        ]
+        card = self.evaluate()
+        self.assertEqual(card["action"], "NEEDS_REVIEW")
+        self.assertIn("terminal value dominance", card["reasons"][0])
+        self.assertTrue(dcf(100, 0, 1, .1, 0, 1e9, 10)["equity_nonpositive"])
+
+    def test_validity_clamped_by_quotes_and_risk_and_report_age(self):
+        from decision_support.facts import instant
+        self.case["valid_until"] = "2027-11-30T09:00:00Z"
+        self.case["rules"]["max_quote_age_hours"] = 1
+        for name in ("price", "adv", "nav", "available_cash", "current_quantity",
+                     "sector_exposure_value", "market_tradable"):
+            self.fact(name)["available_at"] = "2026-11-30T08:30:00Z"
+        card = self.evaluate()
+        self.assertEqual(card["action"], "BUY", card)
+        self.assertEqual(instant(card["valid_until"]), instant("2026-11-30T09:30:00Z"))
+        self.assertEqual(card["wait_conditions"]["review_on"], card["valid_until"])
+        stale = self.evaluate(evaluated_at="2026-11-30T11:00:00Z")
+        self.assertEqual(stale["action"], "NEEDS_REVIEW")
+        self.assertIsNone(stale["valid_until"])
+        self.case["rules"]["max_quote_age_hours"] = 72
+        self.case["rules"]["max_market_age_days"] = 0
+        card = self.evaluate()
+        self.assertEqual(instant(card["valid_until"]), instant("2026-11-30T16:59:59.999999Z"))
+        self.case["rules"]["max_market_age_days"] = 4
+        self.case["rules"]["max_financial_age_days"] = 334
+        card = self.evaluate()
+        self.assertEqual(instant(card["valid_until"]), instant("2026-11-30T16:59:59.999999Z"))
+
+    def test_risk_inputs_are_typed_bound_and_cited(self):
+        original = deepcopy(self.case)
+        for name in ("nav", "available_cash", "current_quantity", "sector_exposure_value", "market_tradable", "adv"):
+            with self.subTest(name=name):
+                self.case = deepcopy(original)
+                del self.case["fact_bindings"][name]
+                self.assertEqual(self.evaluate()["risk_gate"], "BLOCKED")
+                self.case = deepcopy(original)
+                self.fact(name)["source_sha256"] = ""
+                self.assertEqual(self.evaluate()["risk_gate"], "BLOCKED")
+                self.case = deepcopy(original)
+                self.case["thesis"]["evidence_ids"].remove(self.case["fact_bindings"][name])
+                self.assertEqual(self.evaluate()["risk_gate"], "BLOCKED")
+        self.case = deepcopy(original)
+        self.case["thesis"]["evidence_ids"] = ["price"]
+        self.assertIn("does not cover", self.evaluate()["reasons"][0])
+        self.case = deepcopy(original)
+        self.fact("sector_exposure_value")["entity"] = "OTHER_SECTOR"
+        self.assertEqual(self.evaluate()["risk_gate"], "BLOCKED")
+        self.case = deepcopy(original)
+        self.fact("nav")["available_at"] = "2026-12-01T08:00:00Z"
+        self.assertEqual(self.evaluate()["risk_gate"], "BLOCKED")
+        self.case = deepcopy(original)
+        self.case["portfolio"]["nav"] = 1
+        self.assertEqual(self.evaluate()["risk_gate"], "BLOCKED")
+
+    def test_blocked_card_diagnostics_are_not_actionable(self):
+        self.fact("sector_exposure_value")["value"] = 800000000
+        self.case["rules"]["max_sector_weight"] = .9
+        card = self.evaluate()
+        self.assertEqual(card["action"], "NEEDS_REVIEW")
+        self.assertTrue(card["valuation"]["diagnostic_only"])
+        self.assertIsNone(card["valid_until"])
+        self.assertNotIn("wait_conditions", card)
 
 
 if __name__ == "__main__":

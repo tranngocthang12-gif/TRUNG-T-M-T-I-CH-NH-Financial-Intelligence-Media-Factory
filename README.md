@@ -37,7 +37,9 @@ python -m decision_support --case /PRIVATE/case.json
 
 Đầu vào thật không được mang namespace giả định. `REVIEWED` là xác nhận do người chuẩn bị dữ liệu khai; mã kiểm kiểu, kỳ, thời gian, đơn vị và liên kết, chưa tự mở tài liệu để xác minh ý nghĩa. Không đưa case/vị thế/vốn thật lên kho công khai. `--evaluated-at` dành cho replay có dấu thời gian rõ; kết quả replay không được dùng như lệnh hiện tại.
 
-Định giá đang dùng FCFF hằng năm đã chuẩn hóa, số dư nợ và số cổ phiếu theo ngày riêng, WACC và các giả định nhất quán do người phân tích cung cấp. Chưa hỗ trợ tự động ngân hàng, doanh nghiệp có FCFF nền âm, định giá các tài sản ngoài hoạt động phức tạp hay toàn bộ cấu trúc quyền lợi cổ đông.
+Schema case v2 (thay bản draft v1): mọi dữ kiện định giá, NAV, tiền khả dụng, số cổ phiếu đang giữ, phơi nhiễm ngành, thanh khoản và cờ giao dịch phải là Fact có khóa chủ thể/phạm vi/nguồn/thời điểm. `portfolio` chỉ chứa `portfolio_id`, `sector_id`; `market_tradable` là Fact số nguyên 0/1. `thesis.evidence_ids` phải phủ toàn bộ Fact được dùng. Độ đúng nghĩa, tính đầy đủ danh mục/sector mapping và thời điểm công bố vẫn do nguồn và người đối chiếu xác nhận; pipeline PIT chưa hoàn thành. Hạn dùng thực tế là min của hạn khai, hạn tuổi quan sát tài chính/thị trường theo lịch địa phương và tuổi mọi snapshot giá/rủi ro theo timestamp khả dụng. Không dùng phiếu BLOCKED làm hành động; số định giá còn in là diagnostic_only.
+
+Định giá đang dùng FCFF hằng năm đã chuẩn hóa, số dư nợ và số cổ phiếu theo ngày riêng, WACC và các giả định nhất quán do người phân tích cung cấp. Cổng quyết định giấy tạm dùng khoảng WACC − tăng trưởng cuối tối thiểu 1 điểm phần trăm và PV terminal tối đa 99% EV; đây là rào chắn kỹ thuật thận trọng, không phải quy luật kinh tế hay tham số đã kiểm định. DCF thuần vẫn tính công thức hợp lệ; kịch bản không ổn định không sinh BUY/HOLD/REDUCE từ giá trị. Equity không dương được ghi riêng dù giá/cổ phần sàn 0. Chưa hỗ trợ tự động ngân hàng, doanh nghiệp có FCFF nền âm, định giá các tài sản ngoài hoạt động phức tạp hay toàn bộ cấu trúc quyền lợi cổ đông.
 
 `proposed_quantity` là ý định thay đổi vị thế. `daily_executable_quantity` chỉ là lượng vượt được giới hạn lô/thanh khoản đang mô hình hóa, **không phải số lượng chắc chắn được khớp**. Không có broker/order API trong package.
 
@@ -48,7 +50,7 @@ python tools/validate.py
 python -m pytest -q tests/test_decision_support.py tests/test_macro_scenarios.py tests/test_experience_audit.py
 ```
 
-Các test mới được liệt kê trong workflow Tests cùng bộ kiểm hiện hữu. `governance/DECISION_POLICY.yaml` là chính sách làn mới và khóa bổ sung trước khi engine cũ ghi lượt thử. Các giao thức Ledger, sổ đã niêm phong, `SAFETY_STATE.yaml` và review gate được giữ nguyên.
+Các test mới được liệt kê trong workflow Tests cùng bộ kiểm hiện hữu. `governance/DECISION_POLICY.yaml` là chính sách làn mới và khóa bổ sung trước khi engine cũ ghi lượt thử. Lượt thử dương cần chính sách hợp lệ cho phép tại gốc mã và, nếu khác, gốc dữ liệu; thiếu một tệp hoặc config dương không mở khóa. Fixture tổng hợp chỉ mở bằng policy tường minh và mock gốc mã trong tiến trình test. Các giao thức Ledger, sổ đã niêm phong, `SAFETY_STATE.yaml` và review gate được giữ nguyên.
 
 ## Đọc thiết kế và bằng chứng
 

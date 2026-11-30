@@ -6,13 +6,13 @@ DCF gaps are NOT forecasts of realized returns. Source meaning still requires re
 import hashlib
 import json
 import math
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import __version__
 from .facts import Fact, FactBook, instant, number
 from .policy import Policy
-from .valuation import dcf, expectation_surface
+from .valuation import dcf, expectation_surface, decision_spread_ok, MAX_TERMINAL_FRACTION
 
 
 def _text(value, name):
@@ -27,6 +27,13 @@ def _integer(value, name, minimum=0):
     return value
 
 
+def _observation_expiry(period, max_days, tz):
+    # Age checks use local calendar dates and integer elapsed days.
+    boundary = date.fromisoformat(period) + timedelta(days=math.floor(max_days) + 1)
+    return (datetime.combine(boundary, time.min, tzinfo=tz).astimezone(timezone.utc)
+            - timedelta(microseconds=1))
+
+
 def evaluate_case(case: dict, policy: Policy, *, evaluated_at: str) -> dict:
     """Produce a paper decision or NEEDS_REVIEW; never writes a ledger or submits an order."""
     policy.require("conditional_decisions")
@@ -34,8 +41,9 @@ def evaluate_case(case: dict, policy: Policy, *, evaluated_at: str) -> dict:
         raise ValueError("Case must be an object")
     # Non-standard JSON (NaN, Infinity) is refused, including in otherwise unused fields.
     serialized = json.dumps(case, sort_keys=True, ensure_ascii=False, allow_nan=False)
-    card = {"schema_version": 1, "case_id": case.get("case_id"), "ticker": case.get("ticker"),
-            "as_of": case.get("as_of"), "evaluated_at": evaluated_at, "valid_until": case.get("valid_until"),
+    card = {"schema_version": 2, "case_id": case.get("case_id"), "ticker": case.get("ticker"),
+            "as_of": case.get("as_of"), "evaluated_at": evaluated_at, "valid_until": None,
+            "requested_valid_until": case.get("valid_until"),
             "mode": "paper", "software_version": __version__, "economic_validation": "NOT_VALIDATED",
             "input_sha256": hashlib.sha256(serialized.encode()).hexdigest(),
             "action": "NEEDS_REVIEW", "reasons": [], "proposed_quantity": 0,
@@ -49,12 +57,17 @@ def evaluate_case(case: dict, policy: Policy, *, evaluated_at: str) -> dict:
         _evaluate(case, policy, evaluated_at, card)
     except (ValueError, TypeError, KeyError, ArithmeticError) as exc:
         card.update(action="NEEDS_REVIEW", proposed_quantity=0, risk_gate="BLOCKED",
-                    daily_executable_quantity=0, execution_available=False, reasons=[f"INPUT_REVIEW_REQUIRED: {exc}"])
+                    daily_executable_quantity=0, execution_available=False, valid_until=None,
+                    reasons=[f"INPUT_REVIEW_REQUIRED: {exc}"])
+    if "valuation" in card:
+        card["valuation"]["diagnostic_only"] = card["risk_gate"] != "PASS" or card["action"] == "NEEDS_REVIEW"
+    if card["risk_gate"] != "PASS" or card["action"] == "NEEDS_REVIEW":
+        card.pop("wait_conditions", None)
     return card
 
 
 def _evaluate(case, policy, evaluated_at, card):
-    if type(case.get("schema_version")) is not int or case["schema_version"] != 1:
+    if type(case.get("schema_version")) is not int or case["schema_version"] != 2:
         raise ValueError("Unsupported case schema")
     _text(case["case_id"], "case_id")
     ticker = _text(case["ticker"], "ticker")
@@ -71,14 +84,20 @@ def _evaluate(case, policy, evaluated_at, card):
     currency = _text(case["currency"], "currency")
     scope = _text(case["scope"], "scope")
     calendar_timezone = _text(case["calendar_timezone"], "calendar_timezone")
-    calendar_now = now.astimezone(ZoneInfo(calendar_timezone)).date()
+    tz = ZoneInfo(calendar_timezone)
+    calendar_now = now.astimezone(tz).date()
     facts = [Fact(**row) for row in case["facts"]]
     book = FactBook(facts, case["as_of"], synthetic, calendar_timezone)
     bindings = case["fact_bindings"]
 
-    def require(name, metric, period, unit, basis, ccy=currency):
-        return book.require(bindings[name], entity=ticker, metric=metric, period_end=period,
-                            scope=scope, unit=unit, currency=ccy, period_basis=basis)
+    used = set()
+
+    def require(name, metric, period, unit, basis, ccy=currency, *, entity=ticker, fact_scope=scope):
+        fid = bindings[name]
+        value = book.require(fid, entity=entity, metric=metric, period_end=period,
+                             scope=fact_scope, unit=unit, currency=ccy, period_basis=basis)
+        used.add(fid)
+        return value
 
     periods, market_period = case["financial_periods"], case["market_period"]
     base_fcff = require("base_fcff", "normalized_fcff", periods["base_fcff"], "currency", "ANNUAL_NORMALIZED")
@@ -86,30 +105,63 @@ def _evaluate(case, policy, evaluated_at, card):
     shares = require("shares", "diluted_shares", periods["shares"], "shares", "INSTANT", "NONE")
     price = number(require("price", "last_price", market_period, "currency_per_share", "INSTANT"), "price", minimum=1e-12)
     adv = number(require("adv", "average_daily_traded_value", market_period, "currency", "TRAILING_AVERAGE"), "adv", minimum=0)
+    portfolio = case["portfolio"]
+    if not isinstance(portfolio, dict) or set(portfolio) != {"portfolio_id", "sector_id"} or "market_tradable" in case:
+        raise ValueError("Schema v2 requires typed risk facts, not raw portfolio values or a raw tradability flag")
+    portfolio_id = _text(portfolio["portfolio_id"], "portfolio_id")
+    sector_id = _text(portfolio["sector_id"], "sector_id")
+    nav = number(require("nav", "portfolio_nav", market_period, "currency", "INSTANT",
+                         entity=portfolio_id, fact_scope=portfolio_id), "nav", minimum=1e-12)
+    cash = number(require("available_cash", "available_cash", market_period, "currency", "INSTANT",
+                          entity=portfolio_id, fact_scope=portfolio_id), "available_cash", minimum=0, maximum=nav)
+    require("current_quantity", "position_quantity", market_period, "shares", "INSTANT", "NONE",
+            fact_scope=portfolio_id)
+    quantity = _integer(book.facts[bindings["current_quantity"]].value, "current_quantity")
+    current = number(quantity * price, "position_value", minimum=0)
+    sector = number(require("sector_exposure_value", "sector_exposure_value", market_period, "currency", "INSTANT",
+                            entity=sector_id, fact_scope=portfolio_id),
+                    "sector_exposure_value", minimum=current, maximum=nav)
+    require("market_tradable", "market_tradable", market_period, "flag", "INSTANT", "NONE")
+    tradable_raw = book.facts[bindings["market_tradable"]].value
+    if type(tradable_raw) is not int or tradable_raw not in (0, 1):
+        raise ValueError("market_tradable fact must be integer 0 or 1")
+    tradable = bool(tradable_raw)
     rules = case["rules"]
     max_flow_age = number(rules["max_financial_age_days"], "max_financial_age_days", minimum=1, maximum=730)
     max_balance_age = number(rules["max_balance_age_days"], "max_balance_age_days", minimum=1, maximum=370)
     max_market_age = number(rules["max_market_age_days"], "max_market_age_days", minimum=0, maximum=10)
+    expiries = {"case": until}
     for name in ("base_fcff", "net_debt", "shares"):
         maximum = max_flow_age if name == "base_fcff" else max_balance_age
         if (calendar_now - date.fromisoformat(periods[name])).days > maximum:
             raise ValueError(f"{name} observation period is stale")
+        expiries[name + "_period"] = _observation_expiry(periods[name], maximum, tz)
     if (calendar_now - date.fromisoformat(market_period)).days > max_market_age:
         raise ValueError("Market observation period is stale even if recently received")
+    expiries["market_period"] = _observation_expiry(market_period, max_market_age, tz)
     max_age = number(rules["max_quote_age_hours"], "max_quote_age_hours", minimum=0, maximum=168)
-    for name in ("price", "adv"):
+    for name in ("price", "adv", "nav", "available_cash", "current_quantity", "sector_exposure_value", "market_tradable"):
         fact = book.facts[bindings[name]]
-        age = (now - instant(fact.available_at)).total_seconds() / 3600
-        if age > max_age:
-            raise ValueError(f"{name} quote is stale")
+        expiry = instant(fact.available_at) + timedelta(hours=max_age)
+        if now > expiry:
+            raise ValueError(f"{name} quote or risk snapshot is stale")
+        expiries[name + "_availability"] = expiry
+    effective_until = min(expiries.values())
+    if now > effective_until:
+        raise ValueError("Effective evidence validity has expired")
+    card["valid_until"] = effective_until.isoformat()
+    card["validity_limits"] = {key: value.isoformat() for key, value in expiries.items()}
     thesis = case["thesis"]
     if thesis["status"] not in {"VALID", "INVALID", "UNCERTAIN"}:
         raise ValueError("Unknown thesis status")
     for key in ("reasons", "invalidation_conditions", "evidence_ids"):
         if not isinstance(thesis[key], list) or not thesis[key] or not all(isinstance(v, str) and v.strip() for v in thesis[key]):
             raise ValueError(f"thesis.{key} must be a nonempty string list")
-    if set(thesis["evidence_ids"]) - set(book.facts):
+    cited = set(thesis["evidence_ids"])
+    if cited - set(book.facts):
         raise ValueError("Thesis references a missing fact")
+    if not used <= cited:
+        raise ValueError("Thesis evidence does not cover all valuation and risk facts: " + ", ".join(sorted(used - cited)))
     scenarios = case["valuation_scenarios"]
     if not isinstance(scenarios, list) or not 2 <= len(scenarios) <= 10:
         raise ValueError("Use 2 to 10 named valuation scenarios")
@@ -119,8 +171,13 @@ def _evaluate(case, policy, evaluated_at, card):
         if name in names:
             raise ValueError("Duplicate valuation scenario")
         names.add(name)
-        values.append({"name": name, **dcf(base_fcff, scenario["growth"], scenario["years"],
-                        scenario["discount_rate"], scenario["terminal_growth"], debt, shares)})
+        if not decision_spread_ok(scenario["discount_rate"], scenario["terminal_growth"]):
+            raise ValueError(f"{name}: DCF discount/terminal spread below paper decision floor")
+        value = dcf(base_fcff, scenario["growth"], scenario["years"],
+                    scenario["discount_rate"], scenario["terminal_growth"], debt, shares)
+        if value["pv_terminal_fraction"] > MAX_TERMINAL_FRACTION:
+            raise ValueError(f"{name}: terminal value dominance exceeds paper decision ceiling")
+        values.append({"name": name, **value})
     if "base" not in names:
         raise ValueError("A named base scenario is required")
     conservative = min(v["value_per_share"] for v in values)
@@ -136,18 +193,13 @@ def _evaluate(case, policy, evaluated_at, card):
     valuation_gap = number(base["value_per_share"] / price - 1 - cost, "valuation_gap")
     card.update(valuation={"scenarios": values, "value_range": [conservative, optimistic],
                           "entry_ceiling": entry_ceiling, "valuation_gap_after_cost": valuation_gap,
-                          "gap_is_return_forecast": False},
-                source_fact_ids=sorted(book.facts), thesis=thesis,
+                          "gap_is_return_forecast": False, "diagnostic_only": True},
+                source_fact_ids=sorted(used), thesis=thesis,
                 implied_expectations=expectation_surface(price, base_fcff=base_fcff,
                     years=base["assumptions"]["years"], net_debt=debt, shares=shares,
                     discount_rates=sorted(set(v["assumptions"]["discount_rate"] for v in values)),
-                    terminal_growths=sorted(set(v["assumptions"]["terminal_growth"] for v in values))))
-    portfolio = case["portfolio"]
-    nav = number(portfolio["nav"], "nav", minimum=1e-12)
-    cash = number(portfolio["available_cash"], "available_cash", minimum=0, maximum=nav)
-    quantity = _integer(portfolio["current_quantity"], "current_quantity")
-    current = quantity * price
-    sector = number(portfolio["sector_exposure_value"], "sector_exposure_value", minimum=current, maximum=nav)
+                    terminal_growths=sorted(set(v["assumptions"]["terminal_growth"] for v in values)),
+                    decision_screen=True))
     if sector + cash > nav * (1 + 1e-10):
         raise ValueError("Cash and sector holdings exceed unlevered portfolio NAV")
     max_position = number(rules["max_position_weight"], "max_position_weight", minimum=0, maximum=1) * nav
@@ -155,9 +207,6 @@ def _evaluate(case, policy, evaluated_at, card):
     target = number(rules["target_weight"], "target_weight", minimum=0, maximum=1) * nav
     participation = number(rules["max_adv_participation"], "max_adv_participation", minimum=0, maximum=1)
     lot = _integer(rules["lot_size"], "lot_size", 1)
-    tradable = case["market_tradable"]
-    if type(tradable) is not bool:
-        raise ValueError("market_tradable must be boolean")
     card["market_tradable"] = tradable
     card["risk_limits"] = {"max_position_value": max_position, "max_sector_value": max_sector,
                            "max_daily_trade_value": adv * participation}
@@ -203,5 +252,5 @@ def _evaluate(case, policy, evaluated_at, card):
         if card["proposed_quantity"] % lot:
             card["reasons"].append("ODD_LOT_RESIDUAL_REQUIRES_SEPARATE_EXECUTION_POLICY")
     card["wait_conditions"] = {"price_at_or_below": entry_ceiling,
-                               "review_on": case["valid_until"],
+                               "review_on": card["valid_until"],
                                "invalidate_on": list(thesis["invalidation_conditions"])}
