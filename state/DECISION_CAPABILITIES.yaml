@@ -28,7 +28,11 @@ items:
 - name: conditional_decisions
   status: IMPLEMENTED_FUNCTIONAL_TESTS
   path: decision_support/decision.py
-  limit: Typed declared risk facts and validity cap; no verified PIT portfolio adapter, full portfolio factor model or fills.
+  limit: Synthetic decision cards only until a verified PIT adapter exists; no verified portfolio, full factor model or fills.
+- name: market_evidence_diagnostics_and_candidate_vintages
+  status: IMPLEMENTED_FIXTURE_TESTS
+  path: decision_support/market_evidence.py
+  limit: Retrospective raw diagnosis and declared candidate revision integrity only; no verified source rights, venue calendar, availability or decision-grade data.
 - name: pit_market_and_fundamental_pipeline
   status: NOT_IMPLEMENTED_FOR_NEW_LANE
 - name: matched_budget_ai_benchmark

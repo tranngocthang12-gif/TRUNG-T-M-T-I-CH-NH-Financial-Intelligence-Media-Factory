@@ -81,6 +81,12 @@ def _evaluate(case, policy, evaluated_at, card):
     if horizon > 3650:
         raise ValueError("horizon_days exceeds supported range")
     card.update(synthetic=synthetic, horizon_days=horizon)
+    # Q05-A: no verified market/portfolio source adapter exists yet.
+    # Do not accept caller-asserted REVIEWED/positive-volume flags as PIT proof.
+    card["market_evidence"] = {"status": "SYNTHETIC_ONLY" if synthetic else "PIT_ADAPTER_NOT_READY",
+                               "real_case_authorized": False}
+    if not synthetic:
+        raise ValueError("REAL_CASE_PIT_ADAPTER_NOT_READY: verified market and portfolio inputs required")
     currency = _text(case["currency"], "currency")
     scope = _text(case["scope"], "scope")
     calendar_timezone = _text(case["calendar_timezone"], "calendar_timezone")
