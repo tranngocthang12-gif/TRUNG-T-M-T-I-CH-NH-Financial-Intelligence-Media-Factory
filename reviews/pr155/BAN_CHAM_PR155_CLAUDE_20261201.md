@@ -37,7 +37,7 @@
 
 **Điều đúng, đã kiểm:**
 
-- Cổng chặn case thật không do PR này tạo ra. Nó nằm ở `decision.py:92-94`: lệnh `raise` chạy trước khi dựng `FactBook`, và PR chỉ dời chỗ gán `status`. Kết quả 26/26 case thật (kể cả case tự khai `market_evidence.real_case_authorized=true`, `verified`, `volume>0`) đều ra `NEEDS_REVIEW/BLOCKED` với status `PIT_ADAPTER_NOT_READY`.
+- Cổng chặn case thật không do PR này tạo ra. Nó nằm ở `decision.py:92-94`: lệnh `raise` chạy trước khi dựng `FactBook`, và PR chỉ dời chỗ gán `status`. Kết quả 26/26 case thật đều ra `NEEDS_REVIEW/BLOCKED` với status `PIT_ADAPTER_NOT_READY`, kể cả 13 case tự khai `market_evidence = {status: VERIFIED, real_case_authorized: true}`. Test có sẵn `test_actual_case_has_no_qualified_action_until_pit_adapter` cũng phủ ca tự khai `verified/volume>0`.
 - Guard portfolio/sector mới (`decision.py:124`) không phụ thuộc cờ `synthetic`, nên thực tế là **hàng rào thứ hai** cho case thật. Đột biến M19 xóa `raise` ở dòng 94, nhưng không case thật nào ra hành động, vì guard này chặn. Nên ghi chú trong mã để không ai "dọn" guard này vì tưởng thừa.
 - Các trường đầu ra mới không thể làm đầu vào để vượt cổng. `market_tradable` ở gốc case bị từ chối. `market_evidence` tự khai trong case bị bỏ qua. Không có consumer nào trong kho đọc phiếu: đã grep toàn kho, chỉ có CLI và test.
 - Logic quyết định được bảo toàn. Tôi so vi sai main (0.1.0) với PR (0.1.1) trên cùng đầu vào. Với 2252 ca cả hai bản cùng ra hành động, các trường `action`, `proposed_quantity`, `risk_gate`, `reasons`, `valid_until`, `valuation`, `risk_limits` giống hệt nhau. `simulated_daily_eligible_quantity` (PR) bằng `daily_executable_quantity` (main), và `simulated_market_tradable` (PR) bằng `market_tradable` (main). 0 ca nới lỏng. 428 ca bị chặn thêm, và mỗi ca đều thực sự vi phạm namespace nghiêm ngặt (0 ca chặn nhầm).
@@ -305,7 +305,7 @@ Commit Git lại băm toàn bộ byte của mọi tệp. Ba ràng buộc độc 
 **Độ phủ:**
 
 - API activity hiện phủ toàn bộ 191 sự kiện của main, từ lần push đầu ngày 26/09/2026. Chính sách lưu giữ của GitHub **chưa được xác minh**.
-- Trong 100 push của bot, có 18 push ghi số vòng chạy trong thông điệp commit. Trong 18 push đó, 17 ràng buộc khớp đủ ba điều kiện và 1 ca lệch `head_sha` (cần điều tra; có thể là vòng chạy đẩy hai commit).
+- Trong 100 push của bot, có 18 push ghi số vòng chạy trong thông điệp commit. Trong 18 push đó, 17 ràng buộc khớp đủ ba điều kiện. Ca còn lại lệch `head_sha`, đã điều tra: vòng 46054181199 checkout `0e0d036d`; Owner gộp PR #123 lúc 19:05:43Z, khi vòng còn đang chạy; vòng kéo main mới và đẩy lúc 19:06:13Z với `before=4e87ec2f`. Ca này hợp lệ, nhưng luật phải nới thành: "`head_sha` là tổ tiên của `before`, và mọi sự kiện xen giữa đều nằm trong cửa sổ job".
 - 82 push còn lại (ops đời đầu, ledger intake) cần ràng buộc theo cửa sổ thời gian thay vì đọc thông điệp commit. Kết quả kiểm tổng quát: xem phụ lục A.
 
 ### 9.3 K3 — neo thời gian: đơn giản hơn chuỗi vintage tự khai
@@ -396,7 +396,7 @@ Phép kiểm đọc-only `harness/bracket_audit2.py` xét 100 push của `github
 - **Cận trên** (thời điểm push) không cần ràng buộc vòng chạy, nên phủ đủ 100/100 push.
 - **Cận dưới** cần ràng buộc. Ở các ca mơ hồ, lấy `min(started_at)` của các ứng viên vẫn cho một cận dưới hợp lệ, chỉ là lỏng hơn.
 - Có **ít nhất 1 ràng buộc nghi sai**: một push gắn vào workflow `Tests`, vốn không push. Đây là bằng chứng rằng luật "duy nhất một ứng viên" chưa đủ. Cần thêm hai điều kiện: (a) chỉ xét các workflow có quyền `contents: write`; (b) đối chiếu SHA đã đẩy in trong log của job, khi log còn được lưu.
-- Với dữ liệu giá, ràng buộc chính xác bằng cả số vòng chạy trong thông điệp commit lẫn ba điều kiện của mục 9.2 đạt 17/18 push. Ca còn lại lệch `head_sha` và chưa được điều tra.
+- Với dữ liệu giá, ràng buộc chính xác bằng cả số vòng chạy trong thông điệp commit lẫn ba điều kiện của mục 9.2 đạt 17/18 push. Ca thứ 18 hợp lệ khi dùng luật tổ tiên (mục 9.2).
 
 Phương pháp vì vậy **khả thi nhưng chưa được kiểm định đủ để thi công**. Phép thử (1) ở mục 9.7 là điều kiện tiên quyết.
 
