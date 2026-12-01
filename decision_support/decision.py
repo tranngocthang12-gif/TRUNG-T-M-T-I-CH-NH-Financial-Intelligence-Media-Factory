@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import __version__
-from .facts import Fact, FactBook, instant, number
+from .facts import Fact, FactBook, instant, number, synthetic_id
 from .policy import Policy
 from .valuation import dcf, expectation_surface, decision_spread_ok, MAX_TERMINAL_FRACTION
 
@@ -47,8 +47,10 @@ def evaluate_case(case: dict, policy: Policy, *, evaluated_at: str) -> dict:
             "mode": "paper", "software_version": __version__, "economic_validation": "NOT_VALIDATED",
             "input_sha256": hashlib.sha256(serialized.encode()).hexdigest(),
             "action": "NEEDS_REVIEW", "reasons": [], "proposed_quantity": 0,
-            "daily_executable_quantity": 0,
+            "daily_executable_quantity": 0, "simulated_daily_eligible_quantity": 0,
             "execution_available": False, "live_order_authorized": False,
+            "market_tradable": False, "simulated_market_tradable": None,
+            "market_evidence": {"status": "UNVALIDATED", "real_case_authorized": False},
             "risk_gate": "BLOCKED", "limitations": [
                 "Source review is declared input; this module does not prove the cited table's meaning",
                 "DCF and macro assumptions are conditional, not calibrated return probabilities",
@@ -57,7 +59,9 @@ def evaluate_case(case: dict, policy: Policy, *, evaluated_at: str) -> dict:
         _evaluate(case, policy, evaluated_at, card)
     except (ValueError, TypeError, KeyError, ArithmeticError) as exc:
         card.update(action="NEEDS_REVIEW", proposed_quantity=0, risk_gate="BLOCKED",
-                    daily_executable_quantity=0, execution_available=False, valid_until=None,
+                    daily_executable_quantity=0, simulated_daily_eligible_quantity=0,
+                    execution_available=False, market_tradable=False, simulated_market_tradable=None,
+                    valid_until=None,
                     reasons=[f"INPUT_REVIEW_REQUIRED: {exc}"])
     if "valuation" in card:
         card["valuation"]["diagnostic_only"] = card["risk_gate"] != "PASS" or card["action"] == "NEEDS_REVIEW"
@@ -69,11 +73,13 @@ def evaluate_case(case: dict, policy: Policy, *, evaluated_at: str) -> dict:
 def _evaluate(case, policy, evaluated_at, card):
     if type(case.get("schema_version")) is not int or case["schema_version"] != 2:
         raise ValueError("Unsupported case schema")
-    _text(case["case_id"], "case_id")
+    case_id = _text(case["case_id"], "case_id")
     ticker = _text(case["ticker"], "ticker")
     synthetic = case["synthetic"]
     if type(synthetic) is not bool or synthetic != ticker.startswith("SYNTH_"):
         raise ValueError("Synthetic cases require an explicit boolean and a SYNTH_ ticker")
+    if synthetic and not (synthetic_id(ticker) and synthetic_id(case_id)):
+        raise ValueError("Synthetic case_id and ticker require valid SYNTH_ namespaces")
     now, as_of, until = instant(evaluated_at), instant(case["as_of"]), instant(case["valid_until"])
     if not as_of <= now <= until:
         raise ValueError("Case is future-dated or expired")
@@ -83,9 +89,8 @@ def _evaluate(case, policy, evaluated_at, card):
     card.update(synthetic=synthetic, horizon_days=horizon)
     # Q05-A: no verified market/portfolio source adapter exists yet.
     # Do not accept caller-asserted REVIEWED/positive-volume flags as PIT proof.
-    card["market_evidence"] = {"status": "SYNTHETIC_ONLY" if synthetic else "PIT_ADAPTER_NOT_READY",
-                               "real_case_authorized": False}
     if not synthetic:
+        card["market_evidence"]["status"] = "PIT_ADAPTER_NOT_READY"
         raise ValueError("REAL_CASE_PIT_ADAPTER_NOT_READY: verified market and portfolio inputs required")
     currency = _text(case["currency"], "currency")
     scope = _text(case["scope"], "scope")
@@ -116,6 +121,9 @@ def _evaluate(case, policy, evaluated_at, card):
         raise ValueError("Schema v2 requires typed risk facts, not raw portfolio values or a raw tradability flag")
     portfolio_id = _text(portfolio["portfolio_id"], "portfolio_id")
     sector_id = _text(portfolio["sector_id"], "sector_id")
+    if not (synthetic_id(portfolio_id) and synthetic_id(sector_id)):
+        raise ValueError("Synthetic portfolio and sector require valid SYNTH_ namespaces")
+    card["market_evidence"]["status"] = "SYNTHETIC_ONLY"
     nav = number(require("nav", "portfolio_nav", market_period, "currency", "INSTANT",
                          entity=portfolio_id, fact_scope=portfolio_id), "nav", minimum=1e-12)
     cash = number(require("available_cash", "available_cash", market_period, "currency", "INSTANT",
@@ -213,7 +221,8 @@ def _evaluate(case, policy, evaluated_at, card):
     target = number(rules["target_weight"], "target_weight", minimum=0, maximum=1) * nav
     participation = number(rules["max_adv_participation"], "max_adv_participation", minimum=0, maximum=1)
     lot = _integer(rules["lot_size"], "lot_size", 1)
-    card["market_tradable"] = tradable
+    # This is a fixture assumption, never evidence that the market is executable.
+    card["simulated_market_tradable"] = tradable
     card["risk_limits"] = {"max_position_value": max_position, "max_sector_value": max_sector,
                            "max_daily_trade_value": adv * participation}
     max_buy_value = max(0.0, min(target - current, max_position - current, max_sector - sector,
@@ -248,8 +257,9 @@ def _evaluate(case, policy, evaluated_at, card):
     if card["action"] in {"BUY", "REDUCE", "EXIT"}:
         daily_cap = math.floor(adv * participation / price / lot) * lot if tradable else 0
         eligible = math.floor(min(card["proposed_quantity"], daily_cap) / lot) * lot
-        card["daily_executable_quantity"] = eligible
-        card["execution_available"] = eligible > 0
+        card["simulated_daily_eligible_quantity"] = eligible
+        # No simulated capacity may be represented as actual executable quantity.
+        # Both daily_executable_quantity and execution_available remain fail-closed.
         if eligible == 0:
             card["risk_gate"] = "BLOCKED"
             card["reasons"].append("NO_DAILY_EXECUTION_CAPACITY_INTENT_ONLY")

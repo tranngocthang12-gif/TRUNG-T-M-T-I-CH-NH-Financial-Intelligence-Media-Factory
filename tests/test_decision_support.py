@@ -40,6 +40,13 @@ class DecisionSupportTests(unittest.TestCase):
         self.assertEqual(card["action"], "BUY", card)
         self.assertLessEqual(card["proposed_quantity"] * 5000, card["risk_limits"]["max_position_value"])
         self.assertFalse(card["live_order_authorized"])
+        self.assertFalse(card["market_evidence"]["real_case_authorized"])
+        self.assertFalse(card["execution_available"])
+        self.assertFalse(card["market_tradable"])
+        self.assertTrue(card["simulated_market_tradable"])
+        self.assertEqual(card["daily_executable_quantity"], 0)
+        self.assertGreater(card["simulated_daily_eligible_quantity"], 0)
+        self.assertLessEqual(card["simulated_daily_eligible_quantity"], card["proposed_quantity"])
         self.assertFalse(card["valuation"]["gap_is_return_forecast"])
         self.assertEqual(card["economic_validation"], "NOT_VALIDATED")
 
@@ -116,6 +123,69 @@ class DecisionSupportTests(unittest.TestCase):
     def test_mixed_real_and_synthetic_facts_fail(self):
         self.case["facts"][0]["review_status"] = "REVIEWED"
         self.assertEqual(self.evaluate()["action"], "NEEDS_REVIEW")
+
+    def test_synthetic_source_and_identity_namespaces_cannot_be_mixed(self):
+        original = deepcopy(self.case)
+        mutations = (
+            ("source_id", "HOSE"), ("source_id", "SYNTHETIC_"),
+            ("source_id", "SYNTHETICITY"), ("source_id", " synthetic_FIXTURE"),
+            ("source_locator", "https://example.invalid/row"), ("source_locator", "synthetic:"),
+            ("source_locator", "synthetic: row"), ("entity", "AAA"),
+            ("review_status", "REVIEWED"),
+        )
+        for key, value in mutations:
+            with self.subTest(key=key, value=value):
+                case = deepcopy(original)
+                case["facts"][0][key] = value
+                card = self.evaluate(case)
+                self.assertEqual(card["action"], "NEEDS_REVIEW")
+                self.assertEqual(card["risk_gate"], "BLOCKED")
+                self.assertFalse(card["market_evidence"]["real_case_authorized"])
+                self.assertFalse(card["execution_available"])
+                self.assertEqual(card["daily_executable_quantity"], 0)
+                self.assertEqual(card["simulated_daily_eligible_quantity"], 0)
+        for key, value in (("ticker", "AAA"), ("ticker", "SYNTH_"),
+                           ("case_id", "AAA"), ("case_id", "SYNTH_"),
+                           ("synthetic", False), ("synthetic", 1)):
+            with self.subTest(key=key, value=value):
+                case = deepcopy(original)
+                case[key] = value
+                card = self.evaluate(case)
+                self.assertEqual(card["action"], "NEEDS_REVIEW")
+                self.assertFalse(card["market_evidence"]["real_case_authorized"])
+                self.assertFalse(card["execution_available"])
+        for key in ("portfolio_id", "sector_id"):
+            with self.subTest(key=key):
+                case = deepcopy(original)
+                previous = case["portfolio"][key]
+                case["portfolio"][key] = "REAL_ID"
+                for fact in case["facts"]:
+                    for field in ("scope", "entity"):
+                        if fact[field] == previous:
+                            fact[field] = "REAL_ID"
+                card = self.evaluate(case)
+                self.assertEqual(card["action"], "NEEDS_REVIEW")
+                self.assertFalse(card["execution_available"])
+
+    def test_cli_json_distinguishes_simulation_from_executable_quantity(self):
+        import subprocess
+        import sys
+        commands = [["--demo"],
+                    ["--case", str(ROOT / "examples/decision_case.synthetic.json"),
+                     "--evaluated-at", self.case["as_of"]]]
+        for args in commands:
+            with self.subTest(args=args[0]):
+                proc = subprocess.run([sys.executable, "-B", "-m", "decision_support", *args],
+                                      cwd=ROOT, check=True, capture_output=True, text=True)
+                payload = json.loads(proc.stdout)
+                cards = payload["decisions"] if args[0] == "--demo" else [payload]
+                self.assertTrue(any(c["simulated_daily_eligible_quantity"] > 0 for c in cards))
+                for card in cards:
+                    self.assertFalse(card["market_evidence"]["real_case_authorized"])
+                    self.assertFalse(card["live_order_authorized"])
+                    self.assertFalse(card["execution_available"])
+                    self.assertFalse(card["market_tradable"])
+                    self.assertEqual(card["daily_executable_quantity"], 0)
 
     def test_nonfinite_or_boolean_financial_inputs_are_rejected(self):
         self.case["facts"][0]["value"] = True

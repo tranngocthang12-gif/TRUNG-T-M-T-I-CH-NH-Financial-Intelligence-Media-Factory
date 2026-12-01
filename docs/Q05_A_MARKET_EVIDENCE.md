@@ -47,6 +47,12 @@ Ca 30/11: prefix 32525 byte của data/store/prices/2026-11.csv tại e9c825d, S
 
 Chọn thận trọng: `evaluate_case` chặn mọi case không tổng hợp cho đến khi có adapter xác minh thực sự, kể cả Fact REVIEWED tự khai, market_evidence tự gắn hoặc giá trị volume dương. Không thêm cờ YAML để lách. Hàm DCF/mô phỏng thuần vẫn được dùng chẩn đoán điều kiện giả định; không biến thành hành động đủ điều kiện cho mã thật. Q05-B/Q06 cần nguồn được phép lưu, byte/hash/định vị, lịch và rổ đúng thời điểm, bằng chứng nhận và sửa, kiểm toàn bộ cửa sổ ADV, quyền/cổ tức, liên kết đúng Fact và danh mục, sau đó mới xem xét mở phiếu thật có điều kiện qua PR và kiểm chứng riêng.
 
+### Bổ sung Q05-B1/K4 — cách ly phiếu tổng hợp
+
+Không đổi dữ liệu, schema đầu vào v2 hay điều kiện chặn case thật. Từ phiên bản phần mềm 0.1.1, case_id, ticker, portfolio_id, sector_id và entity của mọi Fact tổng hợp phải thuộc namespace SYNTH_ (hậu tố ASCII không rỗng); source_id thuộc SYNTHETIC_, source_locator bắt đầu synthetic: và có hậu tố không rỗng/không khoảng trắng; review_status là SYNTHETIC. Thiếu hoặc lẫn namespace thì NEEDS_REVIEW/BLOCKED. Đây là kiểm cấu trúc, không chứng minh dữ liệu gốc là giả lập; người gọi vẫn phải chỉ cung cấp số liệu tổng hợp hợp lệ.
+
+Phiếu giữ phép tính ý định và giới hạn lô/thanh khoản giả định trong proposed_quantity, simulated_daily_eligible_quantity và simulated_market_tradable. Không dùng chúng làm khả năng khớp thật. Các trường daily_executable_quantity=0, market_tradable=false, execution_available=false, live_order_authorized=false và market_evidence.real_case_authorized=false trên mọi phiếu, kể cả lỗi trước bước xác minh. Không mở adapter PIT. risk_gate PASS chỉ là kết quả giả định trên fixture; không đổi phiếu cũ. Kiểm các namespace, relabel, CLI JSON, ca sạch và ca lỗi. Q05-B phần K1/K2/K3/K5 và Q06 tiếp tục mở; không kết luận đã khôi phục giá hoặc quyền dữ liệu thật.
+
 ## 4. Kiểm thử, giới hạn và hoàn tác
 
 `python -B -m pytest -q tests/test_market_evidence.py tests/test_decision_support.py`. Ca tổng hợp: ngày nghỉ, phiên thiếu, 30/11 lặp đồng loạt, 23/11 kiểu một vài mã zero-volume, OHLC phẳng giao dịch dương, rổ thiếu, dữ liệu sai, hash/prefix, fork, cutoff/offset, bản sửa volume 0, không thay byte đầu vào, case thật tự khai. Test prefix kho thật là phép kiểm dữ liệu/kiến trúc, không phải backtest LLM. Không chứng minh nguồn đã kiểm hoặc lợi thế đầu tư; PIT-001 lịch sử vẫn NOT_READY. Hoàn tác module và gate qua PR có review; không xóa raw, không sửa ledger. Không được mở quyền chỉ vì rollback.
