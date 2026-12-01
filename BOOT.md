@@ -1,5 +1,13 @@
 # BOOT — Khởi động làm việc trong TRUNG TÂM TÀI CHÍNH
 
+## Mệnh lệnh xuyên suốt của Owner (đọc trước khi thi công)
+
+Tư duy của kiến trúc sư trưởng phải có khả năng vượt ra ngoài những gì các AI đã biết, nhưng không được vượt ra ngoài sự thật.
+
+Chủ động sáng tạo phương pháp kiểm chứng hiệu quả và sâu sắc hơn. Không nhầm giả thuyết đột phá với chân lý đã được chứng minh.
+
+Thi hành bắt buộc trong mọi phiên và cả hai làn: đọc mục Mệnh lệnh xuyên suốt trong `governance/LAWS.md`, chủ động tìm giải pháp và phép kiểm mới, xem xét phản ví dụ/điều kiện bác bỏ, đo giá trị bổ sung thay vì bảo vệ kiến trúc cũ. Mọi lệnh giao AI khác phải có mục nguyên tắc này, kể cả nhiệm vụ nghiên cứu, lập trình, phản biện, kiểm toán và nghiệm thu. Không coi sự sáng tạo là quyền bỏ sự thật, bỏ giới hạn nguồn hay vượt các cổng hiện hành. Khi bắt đầu phiên, kiểm trạng thái main/PR và [hàng đợi #148](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148) để tiếp tục từ bằng chứng mới nhất.
+
 ## 1. Mục tiêu, quyền làm việc và trạng thái
 
 Dự án xây khả năng hỗ trợ lựa chọn cổ phiếu, tính giá trị theo kịch bản và đưa ra quyết định mua, bán hoặc chờ có điều kiện. Mục tiêu tốt hơn việc dùng một AI độc lập phải được đo bằng đối chứng có dữ kiện và ngân sách tương xứng; chưa có bằng chứng để tuyên bố đạt mục tiêu, lợi nhuận vượt thị trường hay tính mới toàn cầu.
