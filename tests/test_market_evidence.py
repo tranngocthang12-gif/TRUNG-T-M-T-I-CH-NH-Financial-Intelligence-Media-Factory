@@ -464,5 +464,155 @@ class MarketSnapshotTests(unittest.TestCase):
         two = self.inspect_snapshot(m, dict(reversed(list(f.items()))), c)
         self.assertEqual(one, two)
 
+
+class AnchoredRevisionTests(unittest.TestCase):
+    """K3 receipt-bound selection; all receipt identities/times are fixtures."""
+
+    def setUp(self):
+        self.a = seal_revision(candidate(volume=100))
+        self.b = seal_revision(candidate(self.a["revision_id"], volume=0,
+                                         stamp="2026-12-01T03:00:00Z"))
+        self.one, self.two = lines(self.a), lines(self.a, self.b)
+        self.cutoff = "2026-12-01T04:00:00Z"
+
+    def receipt(self, prefix, rid="R1", stamp="2026-12-01T02:30:00Z", **kw):
+        r = dict(receipt_id=rid, witness_id="SYNTH_WITNESS", receipt_ref="fixture:receipt",
+                 witnessed_at=stamp, log_id="SYNTH_LOG", byte_count=len(prefix),
+                 prefix_sha256=sha256(prefix))
+        r.update(kw)
+        return r
+
+    def catalog(self, *receipts, **kw):
+        body = dict(schema_version=1, log_id="SYNTH_LOG", receipts=list(receipts))
+        body.update(kw)
+        return json.dumps(body, sort_keys=True).encode("utf-8")
+
+    def at(self, raw, *receipts, cutoff=None, catalog_bytes=None, pin=None, **kw):
+        from decision_support.market_temporal import audit_anchored_revision_as_of
+        blob = self.catalog(*receipts) if catalog_bytes is None else catalog_bytes
+        args = dict(log_id="SYNTH_LOG", venue="HOSE", ticker="AAA",
+                    session="2026-11-30", as_of=cutoff or self.cutoff,
+                    receipt_catalog_bytes=blob,
+                    expected_catalog_sha256=sha256(blob) if pin is None else pin)
+        args.update(kw)
+        return audit_anchored_revision_as_of(raw, **args)
+
+    def test_clean_candidate_stays_unverified(self):
+        out = self.at(self.one, self.receipt(self.one))
+        self.assertEqual(out["candidate"], self.a)
+        self.assertEqual(out["status"], "PREFIX_BOUND_CANDIDATE_ONLY")
+        self.assertEqual(out["temporal_evidence"], "UNKNOWN")
+        self.assertEqual(out["witness_verification"], "NOT_PERFORMED")
+        self.assertEqual(out["source_verification"], "NOT_PERFORMED")
+        self.assertFalse(out["real_case_authorized"])
+        self.assertEqual(out["uses"]["pit_decision"], "BLOCKED")
+        self.assertEqual(out["uses"]["trade_price"], "BLOCKED")
+
+    def test_backdated_suffix_cannot_change_cutoff(self):
+        r = self.receipt(self.one)
+        self.assertEqual(at(self.two, self.cutoff, sealed_prefix=(len(self.one), sha256(self.one)))["candidate"], self.b)
+        self.assertEqual(self.at(self.one, r), self.at(self.two, r))
+        self.assertEqual(self.at(self.two, r)["candidate"], self.a)
+
+    def test_unreadable_suffix_and_future_receipt_do_not_affect_result(self):
+        r = self.receipt(self.one)
+        future = self.receipt(self.two, "R2", "2026-12-01T05:00:00Z")
+        self.assertEqual(self.at(self.one, r), self.at(self.two + b"\xff{broken", r, future))
+        self.assertEqual(self.at(self.one, r), self.at(self.one, r, future))
+
+    def test_no_receipt_or_future_only_is_unknown(self):
+        future = self.receipt(self.two, stamp="2026-12-01T05:00:00Z")
+        for receipts in ((), (future,)):
+            out = self.at(b"not json", *receipts)
+            self.assertEqual(out["status"], "NO_ELIGIBLE_PREFIX")
+            self.assertIsNone(out["candidate"])
+            self.assertEqual(out["temporal_evidence"], "UNKNOWN")
+
+    def test_cutoff_boundary_and_later_zero_volume(self):
+        r1 = self.receipt(self.one)
+        r2 = self.receipt(self.two, "R2", "2026-12-01T11:00:00+07:00")
+        early = self.at(self.two, r1, r2, cutoff="2026-12-01T03:59:59Z")
+        exact = self.at(self.two, r1, r2)
+        self.assertEqual(early["candidate"], self.a)
+        self.assertEqual(exact["candidate"], self.b)
+        self.assertEqual(exact["status"], "ZERO_VOLUME_CANDIDATE_ONLY")
+        self.assertEqual(exact["uses"]["traded_volume"], "BLOCKED")
+
+    def test_all_eligible_receipts_checked_no_shorter_fallback(self):
+        r1 = self.receipt(self.one)
+        bad = self.receipt(self.two, "R2", self.cutoff, prefix_sha256="0"*64)
+        with self.assertRaises(ValueError):
+            self.at(self.two, r1, bad)
+        bad_early = self.receipt(self.one, prefix_sha256="0"*64)
+        r2 = self.receipt(self.two, "R2", self.cutoff)
+        with self.assertRaises(ValueError):
+            self.at(self.two, bad_early, r2)
+
+    def test_wrong_catalog_pin_and_log_rejected(self):
+        r = self.receipt(self.one)
+        with self.assertRaises(ValueError):
+            self.at(self.one, r, pin="0"*64)
+        with self.assertRaises(ValueError):
+            self.at(self.one, r, log_id="OTHER_LOG")
+        with self.assertRaises(ValueError):
+            self.at(self.one, dict(r, log_id="OTHER_LOG"))
+
+    def test_receipt_size_boundary_and_truncation(self):
+        for r in (self.receipt(self.one[:-1]), self.receipt(self.two, stamp=self.cutoff),
+                  self.receipt(self.one, byte_count=True),
+                  self.receipt(self.one, byte_count=-1)):
+            with self.subTest(receipt=r), self.assertRaises(ValueError):
+                self.at(self.one, r)
+
+    def test_receipt_cannot_predate_recording(self):
+        with self.assertRaises(ValueError):
+            self.at(self.one, self.receipt(self.one, stamp="2026-12-01T01:59:59Z"))
+        with self.assertRaises(ValueError):
+            self.at(self.two, self.receipt(self.one, stamp="2026-12-01T01:59:59Z"),
+                    self.receipt(self.two, "R2", self.cutoff))
+
+    def test_pinned_hash_does_not_excuse_invalid_chain(self):
+        fork = seal_revision(candidate(volume=2, stamp="2026-12-01T03:00:00Z"))
+        bad = lines(self.a, fork)
+        with self.assertRaises(ValueError):
+            self.at(bad, self.receipt(bad, stamp=self.cutoff))
+
+    def test_duplicate_or_malformed_catalog_rejected(self):
+        r = self.receipt(self.one)
+        for blob in (self.catalog(r, r), self.catalog(r, schema_version=True),
+                     b'{"schema_version":1,"log_id":"SYNTH_LOG","receipts":[],"receipts":[]}',
+                     self.catalog(dict(r, witnessed_at="2026-12-01T02:30:00")),
+                     self.catalog(dict(r, verified=True)),
+                     self.catalog(dict(r, prefix_sha256="X"*64))):
+            with self.subTest(blob=blob), self.assertRaises(ValueError):
+                self.at(self.one, catalog_bytes=blob)
+
+    def test_empty_prefix_and_unseen_ticker_are_distinct_from_no_receipt(self):
+        out = self.at(self.two, self.receipt(b""))
+        self.assertEqual(out["status"], "NO_CANDIDATE_IN_PREFIX")
+        self.assertEqual(out["selected_receipt"]["byte_count"], 0)
+        out = self.at(self.one, self.receipt(self.one), ticker="BBB")
+        self.assertIsNone(out["candidate"])
+        self.assertEqual(out["status"], "NO_CANDIDATE_IN_PREFIX")
+
+    def test_receipt_order_and_tie_deterministic(self):
+        a = self.receipt(self.one, "Z", "2026-12-01T02:15:00Z")
+        b = self.receipt(self.one, "A", "2026-12-01T02:30:00Z")
+        c = self.receipt(self.one, "B", "2026-12-01T09:15:00+07:00")
+        first = self.at(self.one, a, b, c)
+        self.assertEqual(first, self.at(self.one, c, a, b))
+        self.assertEqual(first["selected_receipt"]["receipt_id"], "B")
+
+    def test_witness_name_and_forged_pin_never_grant_pit(self):
+        r = self.receipt(self.two, stamp=self.cutoff, witness_id="OfficialExchange",
+                         receipt_ref="claimed independent verification")
+        out = self.at(self.two, r)
+        self.assertEqual(out["candidate"], self.b)
+        self.assertEqual(out["temporal_evidence"], "UNKNOWN")
+        self.assertEqual(out["rights"], "UNKNOWN")
+        self.assertEqual(out["witness_verification"], "NOT_PERFORMED")
+        self.assertFalse(out["real_case_authorized"])
+        self.assertEqual(out["uses"]["realized_return"], "BLOCKED")
+
 if __name__ == "__main__":
     unittest.main()
