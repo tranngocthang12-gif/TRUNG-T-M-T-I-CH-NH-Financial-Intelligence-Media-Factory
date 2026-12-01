@@ -117,7 +117,11 @@ class DecisionSupportTests(unittest.TestCase):
         self.fact("market_tradable")["value"] = 0
         card = self.evaluate()
         self.assertEqual(card["action"], "EXIT")
+        self.assertEqual(card["proposed_quantity"], 1000)
         self.assertFalse(card["execution_available"])
+        self.assertIs(card["simulated_market_tradable"], False)
+        self.assertEqual(card["simulated_daily_eligible_quantity"], 0)
+        self.assertEqual(card["risk_gate"], "BLOCKED")
         self.assertIn("EXIT_INTENT_ONLY_MARKET_NOT_TRADABLE", card["reasons"])
 
     def test_mixed_real_and_synthetic_facts_fail(self):
@@ -166,6 +170,58 @@ class DecisionSupportTests(unittest.TestCase):
                 card = self.evaluate(case)
                 self.assertEqual(card["action"], "NEEDS_REVIEW")
                 self.assertFalse(card["execution_available"])
+
+    def test_unbound_fact_entity_namespace_is_checked_independent_of_bindings(self):
+        # A bound fact's wrong entity is already rejected by FactBook.require.
+        # Use an extra fact to isolate the new guard; keep a clean positive control.
+        for cited in (True, False):
+            with self.subTest(cited=cited):
+                self.setUp()
+                extra = deepcopy(self.fact("price"))
+                extra.update(fact_id="extra_entity", entity="SYNTH_OTHER")
+                self.case["facts"].append(extra)
+                if cited:
+                    self.case["thesis"]["evidence_ids"].append("extra_entity")
+                clean = self.evaluate()
+                self.assertEqual((clean["action"], clean["risk_gate"]), ("BUY", "PASS"))
+                self.assertEqual(clean["market_evidence"]["status"], "SYNTHETIC_ONLY")
+                # Only the extra entity changes; neither binding nor citation changes.
+                extra["entity"] = "REALCO"
+                card = self.evaluate()
+                self.assertEqual((card["action"], card["risk_gate"]), ("NEEDS_REVIEW", "BLOCKED"))
+                self.assertIn("extra_entity: synthetic entity, source and locator namespaces required",
+                              card["reasons"][0])
+                self.assertEqual(card["market_evidence"]["status"], "UNVALIDATED")
+                self.assertFalse(card["market_evidence"]["real_case_authorized"])
+                self.assertEqual(card["simulated_daily_eligible_quantity"], 0)
+                self.assertFalse(card["execution_available"])
+
+    def test_exit_simulation_capacity_matches_independent_lot_boundaries(self):
+        # Integer arithmetic is a separate oracle for the chosen exact participation 1/4.
+        # Cover zero, sub-lot, exact lot, liquidity-capped and fully eligible exits.
+        price, lot = 5000, 100
+        for tradable in (0, 1):
+            for quantity in (50, 100, 250, 1000):
+                for adv in (0, 1999999, 2000000, 4000000, 20000000):
+                    with self.subTest(tradable=tradable, quantity=quantity, adv=adv):
+                        self.setUp()
+                        self.hold(quantity, price)
+                        self.case["thesis"]["status"] = "INVALID"
+                        self.case["rules"].update(lot_size=lot, max_adv_participation=.25)
+                        self.fact("adv")["value"] = adv
+                        self.fact("market_tradable")["value"] = tradable
+                        expected = min(quantity // lot, adv // (4 * price * lot)) * lot if tradable else 0
+                        card = self.evaluate()
+                        self.assertEqual(card["action"], "EXIT", card)
+                        self.assertEqual(card["proposed_quantity"], quantity)
+                        self.assertIs(card["simulated_market_tradable"], bool(tradable))
+                        self.assertEqual(card["simulated_daily_eligible_quantity"], expected)
+                        self.assertEqual(card["risk_gate"], "PASS" if expected else "BLOCKED")
+                        self.assertEqual(card["daily_executable_quantity"], 0)
+                        self.assertIs(card["market_tradable"], False)
+                        self.assertIs(card["execution_available"], False)
+                        self.assertIs(card["live_order_authorized"], False)
+                        self.assertIs(card["market_evidence"]["real_case_authorized"], False)
 
     def test_cli_json_distinguishes_simulation_from_executable_quantity(self):
         import subprocess
@@ -282,6 +338,8 @@ class DecisionSupportTests(unittest.TestCase):
         self.assertEqual(card["proposed_quantity"], 50000)
         self.assertEqual(card["daily_executable_quantity"], 0)
         self.assertFalse(card["execution_available"])
+        self.assertIs(card["simulated_market_tradable"], True)
+        self.assertEqual(card["simulated_daily_eligible_quantity"], 0)
         self.assertEqual(card["risk_gate"], "BLOCKED")
 
     def test_unlevered_cash_and_sector_reconcile(self):
@@ -325,6 +383,9 @@ class DecisionSupportTests(unittest.TestCase):
         self.assertEqual(card["proposed_quantity"], 50)
         self.assertEqual(card["daily_executable_quantity"], 0)
         self.assertFalse(card["execution_available"])
+        self.assertIs(card["simulated_market_tradable"], True)
+        self.assertEqual(card["simulated_daily_eligible_quantity"], 0)
+        self.assertEqual(card["risk_gate"], "BLOCKED")
 
     def test_invalid_cross_sensitivity_cell_does_not_invalidate_valid_scenarios(self):
         self.case["valuation_scenarios"] = [
