@@ -614,5 +614,167 @@ class AnchoredRevisionTests(unittest.TestCase):
         self.assertFalse(out["real_case_authorized"])
         self.assertEqual(out["uses"]["realized_return"], "BLOCKED")
 
+
+class CatalogCheckpointTests(unittest.TestCase):
+    """K3b-1: independent pin/time remain fixture assumptions, never verified PIT."""
+
+    def setUp(self):
+        self.a = seal_revision(candidate(volume=100))
+        self.b = seal_revision(candidate(self.a["revision_id"], volume=0,
+                                         stamp="2026-12-01T03:00:00Z"))
+        self.one, self.two = lines(self.a), lines(self.a, self.b)
+        self.r1 = self.receipt(self.one, "R1", "2026-12-01T02:15:00Z")
+        self.r2 = self.receipt(self.two, "R2", "2026-12-01T03:30:00Z")
+        self.cat1, self.cat2 = self.catalog(self.r1), self.catalog(self.r1, self.r2)
+        self.cp1 = self.checkpoint(self.cat1, "2026-12-01T02:30:00Z")
+        self.cp2 = self.checkpoint(self.cat2, "2026-12-01T05:00:00Z", self.cp1)
+        self.versions = {sha256(c): c for c in (self.cat1, self.cat2)}
+        self.cutoff = "2026-12-01T04:00:00Z"
+
+    def receipt(self, prefix, rid, stamp):
+        return dict(receipt_id=rid, witness_id="SYNTH_WITNESS", receipt_ref="fixture:receipt",
+                    log_id="SYNTH_LOG", witnessed_at=stamp, byte_count=len(prefix),
+                    prefix_sha256=sha256(prefix))
+
+    def catalog(self, *receipts):
+        return json.dumps(dict(schema_version=1, log_id="SYNTH_LOG", receipts=list(receipts)),
+                          sort_keys=True).encode()
+
+    def checkpoint(self, catalog, stamp, parent=None, **overrides):
+        from decision_support.market_custody import CHECKPOINT_KIND, seal_catalog_checkpoint
+        body = dict(kind=CHECKPOINT_KIND, log_id="SYNTH_LOG", custodian_id="SYNTH_CUSTODIAN",
+                    observed_at=stamp, catalog_sha256=sha256(catalog),
+                    parent_id=None if parent is None else parent["checkpoint_id"],
+                    evidence_ref="fixture:checkpoint")
+        body.update(overrides)
+        return seal_catalog_checkpoint(body)
+
+    def audit(self, **overrides):
+        from decision_support.market_custody import audit_checkpointed_revision_as_of
+        kwargs = dict(raw=self.two, log_id="SYNTH_LOG", custodian_id="SYNTH_CUSTODIAN",
+                      checkpoint_journal_bytes=lines(self.cp1, self.cp2),
+                      retained_tip_id=self.cp2["checkpoint_id"], catalog_versions=self.versions,
+                      venue="HOSE", ticker="AAA", session="2026-11-30", as_of=self.cutoff)
+        kwargs.update(overrides)
+        return audit_checkpointed_revision_as_of(**kwargs)
+
+    def test_new_catalog_cannot_backfill_old_cutoff(self):
+        from decision_support.market_temporal import audit_anchored_revision_as_of
+        direct = audit_anchored_revision_as_of(
+            self.two, log_id="SYNTH_LOG", receipt_catalog_bytes=self.cat2,
+            expected_catalog_sha256=sha256(self.cat2), venue="HOSE", ticker="AAA",
+            session="2026-11-30", as_of=self.cutoff)
+        self.assertEqual(direct["candidate"], self.b)
+        out = self.audit()
+        self.assertEqual(out["selected_checkpoint"], self.cp1)
+        self.assertEqual(out["candidate_report"]["candidate"], self.a)
+        self.assertEqual(out["selected_receipt_first_checkpoint"], self.cp1["checkpoint_id"])
+
+    def test_exact_checkpoint_cutoff_uses_new_revision(self):
+        out = self.audit(as_of="2026-12-01T12:00:00+07:00")
+        self.assertEqual(out["selected_checkpoint"], self.cp2)
+        self.assertEqual(out["candidate_report"]["candidate"], self.b)
+        self.assertEqual(out["candidate_report"]["status"], "ZERO_VOLUME_CANDIDATE_ONLY")
+        self.assertEqual(out["selected_receipt_first_checkpoint"], self.cp2["checkpoint_id"])
+        self.assertEqual(out["temporal_evidence"], "UNKNOWN")
+        self.assertEqual(out["custodian_verification"], "NOT_PERFORMED")
+        self.assertEqual(out["uses"]["pit_decision"], "BLOCKED")
+        self.assertFalse(out["real_case_authorized"])
+
+    def test_future_catalog_and_suffix_not_used(self):
+        original = self.audit(checkpoint_journal_bytes=lines(self.cp1),
+                              retained_tip_id=self.cp1["checkpoint_id"])
+        with_future = self.audit(raw=self.one + b"\xff", catalog_versions={sha256(self.cat1): self.cat1})
+        self.assertEqual(original["candidate_report"], with_future["candidate_report"])
+        self.assertEqual(original["selected_checkpoint"], with_future["selected_checkpoint"])
+        self.assertEqual(original, self.audit(checkpoint_journal_bytes=lines(self.cp1) + b"\xff{",
+                                             retained_tip_id=self.cp1["checkpoint_id"]))
+
+    def test_rollback_cannot_find_retained_tip(self):
+        with self.assertRaises(ValueError):
+            self.audit(checkpoint_journal_bytes=lines(self.cp1))
+        with self.assertRaises(ValueError):
+            self.audit(retained_tip_id="0"*64)
+        # An older independently supplied tip is a different audit, not freshness proof.
+        old = self.audit(retained_tip_id=self.cp1["checkpoint_id"], as_of="2026-12-01T06:00:00Z")
+        self.assertEqual(old["candidate_report"]["candidate"], self.a)
+        self.assertEqual(old["checkpoint_time_evidence"], "UNKNOWN")
+
+    def test_catalog_rollback_rewrite_reorder_rejected(self):
+        for bad in (self.catalog(), self.catalog(dict(self.r1, receipt_ref="changed"), self.r2),
+                    self.catalog(self.r2, self.r1)):
+            cp = self.checkpoint(bad, "2026-12-01T05:00:00Z", self.cp1)
+            with self.subTest(catalog=bad), self.assertRaises(ValueError):
+                self.audit(checkpoint_journal_bytes=lines(self.cp1, cp),
+                           retained_tip_id=cp["checkpoint_id"], as_of="2026-12-01T06:00:00Z",
+                           catalog_versions={**self.versions, sha256(bad): bad})
+
+    def test_catalog_missing_or_wrong_bytes_no_fallback(self):
+        for versions in ({sha256(self.cat1): self.cat1},
+                         {sha256(self.cat1): self.cat1, sha256(self.cat2): self.cat1},
+                         {sha256(self.cat2): self.cat2}):
+            with self.subTest(versions=versions), self.assertRaises(ValueError):
+                self.audit(as_of="2026-12-01T06:00:00Z", catalog_versions=versions)
+
+    def test_checkpoint_tampering_fork_wrong_identity_or_nonmonotone_time(self):
+        bad = [dict(self.cp1, evidence_ref="edited"),
+               self.checkpoint(self.cat1, "2026-12-01T02:30:00Z", custodian_id="OTHER"),
+               self.checkpoint(self.cat1, "2026-12-01T02:30:00Z", log_id="OTHER")]
+        for cp in bad:
+            with self.subTest(checkpoint=cp), self.assertRaises(ValueError):
+                self.audit(checkpoint_journal_bytes=lines(cp, self.cp2))
+        for cp in (self.checkpoint(self.cat2, "2026-12-01T05:00:00Z"),
+                   self.checkpoint(self.cat2, "2026-12-01T09:30:00+07:00", self.cp1)):
+            with self.subTest(checkpoint=cp), self.assertRaises(ValueError):
+                self.audit(checkpoint_journal_bytes=lines(self.cp1, cp), retained_tip_id=cp["checkpoint_id"])
+
+    def test_receipt_after_checkpoint_rejected(self):
+        cp = self.checkpoint(self.cat2, "2026-12-01T03:29:59Z", self.cp1)
+        with self.assertRaises(ValueError):
+            self.audit(checkpoint_journal_bytes=lines(self.cp1, cp), retained_tip_id=cp["checkpoint_id"])
+
+    def test_late_claim_flag_and_first_observed_checkpoint(self):
+        r = dict(self.r2, witnessed_at="2026-12-01T02:20:00Z")
+        # First appearance of a later-delivered receipt for the earlier prefix.
+        r.update(byte_count=len(self.one), prefix_sha256=sha256(self.one))
+        cat = self.catalog(self.r1, r)
+        cp = self.checkpoint(cat, "2026-12-01T05:00:00Z", self.cp1)
+        out = self.audit(checkpoint_journal_bytes=lines(self.cp1, cp), retained_tip_id=cp["checkpoint_id"],
+                         catalog_versions={**self.versions, sha256(cat): cat},
+                         as_of="2026-12-01T05:00:00Z")
+        self.assertEqual(out["late_claim_receipt_ids"], ["R2"])
+        self.assertEqual(out["candidate_report"]["candidate"], self.a)
+        self.assertEqual(out["selected_receipt_first_checkpoint"], self.cp1["checkpoint_id"])
+
+    def test_no_eligible_checkpoint_is_not_no_revision(self):
+        out = self.audit(as_of="2026-12-01T02:29:59Z", raw=b"invalid", catalog_versions={})
+        self.assertEqual(out["status"], "NO_CHECKPOINT_BY_CUTOFF")
+        self.assertIsNone(out["candidate_report"])
+        self.assertEqual(out["uses"]["realized_return"], "BLOCKED")
+
+    def test_self_consistent_fabricated_custodian_and_clock_stay_unknown(self):
+        cp = self.checkpoint(self.cat1, "2026-12-01T02:30:00Z", custodian_id="OfficialExchange",
+                             evidence_ref="claimed certified time")
+        out = self.audit(checkpoint_journal_bytes=lines(cp), retained_tip_id=cp["checkpoint_id"],
+                         custodian_id="OfficialExchange")
+        self.assertEqual(out["candidate_report"]["candidate"], self.a)
+        self.assertEqual(out["custodian_verification"], "NOT_PERFORMED")
+        self.assertEqual(out["checkpoint_time_evidence"], "UNKNOWN")
+        self.assertFalse(out["real_case_authorized"])
+
+    def test_duplicate_json_and_resource_bounds_fail_closed(self):
+        from decision_support import market_custody
+        from unittest.mock import patch
+        bad = lines(self.cp1).replace(b'"kind":', b'"kind": "duplicate", "kind":', 1)
+        with self.assertRaises(ValueError):
+            self.audit(checkpoint_journal_bytes=bad + lines(self.cp2))
+        deep = b"[" * 2000 + b"]" * 2000 + b"\n"
+        with self.assertRaises(ValueError):
+            self.audit(checkpoint_journal_bytes=deep + lines(self.cp1, self.cp2))
+        with patch.object(market_custody, "MAX_CHECKPOINTS", 1), self.assertRaises(ValueError):
+            self.audit()
+        with patch.object(market_custody, "MAX_TOTAL_CATALOG_BYTES", 1), self.assertRaises(ValueError):
+            self.audit()
+
 if __name__ == "__main__":
     unittest.main()
