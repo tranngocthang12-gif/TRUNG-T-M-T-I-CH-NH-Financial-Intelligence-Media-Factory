@@ -250,5 +250,219 @@ class MarketEvidenceTests(unittest.TestCase):
             self.assertEqual((p.read_bytes(), cal.read_bytes()), before)
 
 
+
+class MarketSnapshotTests(unittest.TestCase):
+    """K1/K2: declared snapshots, never real trading or independent witnesses."""
+    NOV = "2026-11-30"
+    DEC = "2026-12-01"
+    CAL2 = (b"date,is_session,source_id,session_end_at\n"
+            b"2026-11-30,1,SYNTH_CAL,2026-11-30T08:00:00Z\n"
+            b"2026-12-01,1,SYNTH_CAL,2026-12-01T08:00:00Z\n")
+    P1 = "2026-11-30,AAA,100,100,100,100,250,2026-11-30 09:00:00,fixture\n"
+    P2 = "2026-12-01,AAA,100,100,100,100,300,2026-12-01 09:00:00,fixture\n"
+
+    def setup_snapshot(self, *, previous=True, current=True, nov=None, dec=None, cal=None):
+        files = {}
+        if previous:
+            files["2026-11.csv"] = (HEADER + (self.P1 if nov is None else nov)).encode()
+        if current:
+            files["2026-12.csv"] = (HEADER + (self.P2 if dec is None else dec)).encode()
+        cal = self.CAL2 if cal is None else cal
+        def spec(b):
+            return {"sha256": sha256(b), "byte_count": len(b)}
+        manifest = {
+            "schema_version": 1, "venue": "HOSE", "calendar": spec(cal),
+            "files": [dict(spec(b), path=p, month=p[:7]) for p, b in files.items()],
+            "universe_by_session": {self.NOV: ["AAA"], self.DEC: ["AAA"]},
+            "observation_claims": [],
+        }
+        return manifest, files, cal
+
+    def inspect_snapshot(self, manifest, files, cal):
+        from decision_support.market_snapshot import audit_market_snapshot
+        raw_manifest = json.dumps(manifest, sort_keys=True).encode()
+        before = (deepcopy(manifest), dict(files), cal)
+        out = audit_market_snapshot(raw_manifest, files, cal, self.DEC)
+        self.assertEqual((manifest, files, cal), before)
+        self.assertEqual(out["manifest_sha256"], sha256(raw_manifest))
+        self.assertEqual(out["temporal_evidence"], "UNKNOWN")
+        self.assertEqual(out["rights"], "UNKNOWN")
+        self.assertEqual(out["uses"]["realized_return"], "BLOCKED")
+        self.assertEqual(out["uses"]["pit_decision"], "BLOCKED")
+        self.assertFalse(out["real_case_authorized"])
+        return out
+
+    def claim(self, **overrides):
+        claim = {"path": "2026-12.csv", "ticker": "AAA", "session": self.DEC,
+                 "source_phase": "FINAL", "payload_as_of": "2026-12-01T08:00:00Z",
+                 "source_available_at": "2026-12-01T08:10:00Z",
+                 "received_at": "2026-12-01T08:20:00Z",
+                 "recorded_at": "2026-12-01T08:30:00Z"}
+        return dict(claim, **overrides)
+
+    def test_snapshot_cross_month_flat_positive_control(self):
+        out = self.inspect_snapshot(*self.setup_snapshot())
+        self.assertEqual(out["previous_declared_session"], self.NOV)
+        self.assertTrue(out["previous_month_listed"])
+        self.assertEqual(out["identical_ohlcv_count"], 0)
+        self.assertEqual(out["repeated_close_count"], 1)
+        self.assertEqual(out["comparison_status"], "COMPARED_UNVERIFIED")
+        self.assertTrue(out["row_diagnostics"]["AAA"]["flat_ohlc"])
+        self.assertFalse(out["row_diagnostics"]["AAA"]["zero_volume"])
+
+    def test_snapshot_missing_month_and_missing_row_unknown_not_zero(self):
+        for options in ({"previous": False}, {"nov": ""}):
+            with self.subTest(options=options):
+                out = self.inspect_snapshot(*self.setup_snapshot(**options))
+                self.assertEqual(out["comparison_status"], "UNKNOWN_PREVIOUS_DATA")
+                self.assertIsNone(out["identical_ohlcv_count"])
+                self.assertIsNone(out["repeated_close_count"])
+
+    def test_snapshot_identical_positive_ohlcv_is_suspicion_only(self):
+        out = self.inspect_snapshot(*self.setup_snapshot(dec=self.P2.replace(",300,", ",250,")))
+        self.assertEqual(out["identical_ohlcv_count"], 1)
+        self.assertEqual(out["comparison_status"], "ALL_COMMON_OHLCV_IDENTICAL_SUSPECT")
+        self.assertTrue(out["row_diagnostics"]["AAA"]["ohlcv_valid"])
+        self.assertFalse(out["row_diagnostics"]["AAA"]["zero_volume"])
+
+    def test_snapshot_calendar_gap_and_closed_days(self):
+        for middle, expected in (
+            (b"", None),
+            (b"2026-11-29,0,SYNTH_CAL,\n", "2026-11-28"),
+        ):
+            # Nov 28 -> Dec 1 has Nov 29 and Nov 30 between; leave Nov 30
+            # absent in both variants except the fully covered control below.
+            cal = (b"date,is_session,source_id,session_end_at\n"
+                   b"2026-11-28,1,SYNTH_CAL,2026-11-28T08:00:00Z\n" + middle
+                   + b"2026-11-30,0,SYNTH_CAL,\n"
+                   b"2026-12-01,1,SYNTH_CAL,2026-12-01T08:00:00Z\n")
+            out = self.inspect_snapshot(*self.setup_snapshot(cal=cal,
+                nov=self.P1.replace(self.NOV, "2026-11-28")))
+            self.assertEqual(out["previous_declared_session"], expected)
+        cal = self.CAL2.replace(b"2026-12-01,1,SYNTH_CAL,2026-12-01T08:00:00Z",
+                               b"2026-12-01,0,SYNTH_CAL,")
+        out = self.inspect_snapshot(*self.setup_snapshot(cal=cal))
+        self.assertEqual(out["comparison_status"], "UNKNOWN_PREVIOUS_SESSION")
+        self.assertEqual(out["row_diagnostics"]["AAA"]["observation_phase"], "UNKNOWN_OR_NON_SESSION")
+
+    def test_snapshot_changed_universe_and_invalid_observations(self):
+        bbb = self.P2.replace("AAA", "BBB")
+        m, f, c = self.setup_snapshot(dec=self.P2 + bbb)
+        m["universe_by_session"][self.DEC].append("BBB")
+        out = self.inspect_snapshot(m, f, c)
+        self.assertTrue(out["universe_changed"])
+        self.assertEqual(out["comparable_tickers"], ["AAA"])
+        self.assertEqual(out["coverage"]["current"]["state"], "COMPLETE_DECLARED_UNVERIFIED")
+        m, f, c = self.setup_snapshot(dec=self.P2.replace(",300,", ",NaN,"))
+        out = self.inspect_snapshot(m, f, c)
+        self.assertEqual(out["coverage"]["current"]["invalid_ohlcv"], ["AAA"])
+        self.assertIsNone(out["identical_ohlcv_count"])
+        self.assertEqual(out["comparison_status"], "PARTIAL_OR_UNDECLARED_COVERAGE")
+
+    def test_snapshot_missing_and_undeclared_universe(self):
+        m, f, c = self.setup_snapshot()
+        m["universe_by_session"][self.NOV].append("BBB")
+        out = self.inspect_snapshot(m, f, c)
+        self.assertEqual(out["coverage"]["previous"]["missing"], ["BBB"])
+        self.assertEqual(out["comparison_status"], "PARTIAL_OR_UNDECLARED_COVERAGE")
+        m["universe_by_session"] = {}
+        self.assertEqual(self.inspect_snapshot(m, f, c)["coverage"]["current"]["state"],
+                         "UNKNOWN_UNIVERSE")
+
+    def test_snapshot_duplicate_conflict_across_files(self):
+        for extra in (self.P2, self.P2.replace(",300,", ",301,")):
+            m, f, c = self.setup_snapshot()
+            raw2 = (HEADER + extra).encode()
+            f["extra.csv"] = raw2
+            m["files"].append({"path": "extra.csv", "month": "2026-12",
+                               "sha256": sha256(raw2), "byte_count": len(raw2)})
+            with self.assertRaisesRegex(ValueError, "Duplicate or conflicting"):
+                self.inspect_snapshot(m, f, c)
+
+    def test_snapshot_integrity_and_wrong_month(self):
+        for change in ("bytes", "calendar", "missing", "size", "path", "month"):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                m, f, c = self.setup_snapshot()
+                if change == "bytes":
+                    f["2026-12.csv"] += b"x"
+                elif change == "calendar":
+                    c += b"x"
+                elif change == "missing":
+                    del f["2026-12.csv"]
+                elif change == "size":
+                    m["files"][0]["byte_count"] += 1
+                elif change == "path":
+                    m["files"][0]["path"] = "../2026-11.csv"
+                else:
+                    m["files"][0]["month"] = "2026-12"
+                self.inspect_snapshot(m, f, c)
+
+    def test_snapshot_intraday_rerun_cannot_become_eod(self):
+        m, f, c = self.setup_snapshot()
+        self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                         "UNKNOWN_PAYLOAD_TIME")
+        m["observation_claims"] = [self.claim(source_phase="INTRADAY",
+                                              payload_as_of="2026-12-01T03:51:00Z")]
+        out = self.inspect_snapshot(m, f, c)
+        self.assertEqual(out["row_diagnostics"]["AAA"]["observation_phase"], "INTRADAY_CANDIDATE")
+        m["observation_claims"][0]["recorded_at"] = "2026-12-02T03:00:00Z"
+        self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                         "INTRADAY_CANDIDATE")
+        m["observation_claims"][0]["source_phase"] = "FINAL"
+        self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                         "CONFLICTING_FINAL_CLAIM")
+
+    def test_snapshot_close_boundary_and_short_session(self):
+        for payload, expected in (
+            ("2026-12-01T07:59:59Z", "CONFLICTING_FINAL_CLAIM"),
+            ("2026-12-01T08:00:00Z", "CLOSE_CANDIDATE_UNVERIFIED"),
+            ("2026-12-01T08:00:01Z", "CLOSE_CANDIDATE_UNVERIFIED"),
+        ):
+            with self.subTest(payload=payload):
+                m, f, c = self.setup_snapshot()
+                m["observation_claims"] = [self.claim(payload_as_of=payload)]
+                self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                                 expected)
+        short = self.CAL2.replace(b"2026-12-01T08:00:00Z", b"2026-12-01T04:00:00Z")
+        m, f, c = self.setup_snapshot(cal=short)
+        m["observation_claims"] = [self.claim(payload_as_of="2026-12-01T04:00:00Z")]
+        self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                         "CLOSE_CANDIDATE_UNVERIFIED")
+
+    def test_snapshot_missing_time_and_provisional(self):
+        for changes, expected in (
+            ({"payload_as_of": None}, "UNKNOWN_PAYLOAD_TIME"),
+            ({"received_at": None}, "UNKNOWN_TIME_CHAIN"),
+            ({"source_phase": "PROVISIONAL"}, "PROVISIONAL_CANDIDATE"),
+            ({"source_phase": "UNKNOWN"}, "UNKNOWN_SOURCE_PHASE"),
+        ):
+            with self.subTest(changes=changes):
+                m, f, c = self.setup_snapshot()
+                m["observation_claims"] = [self.claim(**changes)]
+                self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                                 expected)
+        m, f, c = self.setup_snapshot(cal=self.CAL2.replace(b"2026-12-01T08:00:00Z", b""))
+        m["observation_claims"] = [self.claim()]
+        self.assertEqual(self.inspect_snapshot(m, f, c)["row_diagnostics"]["AAA"]["observation_phase"],
+                         "UNKNOWN_SESSION_END")
+
+    def test_snapshot_rejects_unbound_or_inconsistent_claims(self):
+        for changes in (
+            {"path": "2026-11.csv"}, {"ticker": "BBB"},
+            {"received_at": "2026-12-01T07:00:00Z"},
+            {"payload_as_of": "2026-12-01T08:00:00"},
+            {"payload_as_of": "2026-11-30T08:00:00Z"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                m, f, c = self.setup_snapshot()
+                m["observation_claims"] = [self.claim(**changes)]
+                self.inspect_snapshot(m, f, c)
+
+    def test_snapshot_output_deterministic_across_file_order(self):
+        m, f, c = self.setup_snapshot()
+        one = self.inspect_snapshot(m, f, c)
+        two = self.inspect_snapshot(m, dict(reversed(list(f.items()))), c)
+        self.assertEqual(one, two)
+
 if __name__ == "__main__":
     unittest.main()
