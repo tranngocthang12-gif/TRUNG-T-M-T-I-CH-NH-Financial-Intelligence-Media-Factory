@@ -395,7 +395,7 @@ Phép kiểm đọc-only `harness/bracket_audit2.py` xét 100 push của `github
 
 - **Cận trên** (thời điểm push) không cần ràng buộc vòng chạy, nên phủ đủ 100/100 push.
 - **Cận dưới** cần ràng buộc. Ở các ca mơ hồ, lấy `min(started_at)` của các ứng viên vẫn cho một cận dưới hợp lệ, chỉ là lỏng hơn.
-- Có **ít nhất 1 ràng buộc nghi sai**: một push gắn vào workflow `Tests`, vốn không push. Đây là bằng chứng rằng luật "duy nhất một ứng viên" chưa đủ. Cần thêm hai điều kiện: (a) chỉ xét các workflow có quyền `contents: write`; (b) đối chiếu SHA đã đẩy in trong log của job, khi log còn được lưu.
+- Có **1 ràng buộc sai, đã định danh**: push `f2fe9bca` lúc 2026-11-27T19:06:13Z bị gắn vào vòng `Tests`, vốn không push. Đây chính là ca lệch `head_sha` ở mục 9.2. Vòng chạy thật là 46054181199, bắt đầu job lúc 19:05:24Z; vòng `Tests` bắt đầu lúc 19:05:49Z. Ràng buộc sai vì vậy cho **cận dưới trễ hơn thực tế 25 giây, tức sai theo chiều nguy hiểm**: nó có thể xác nhận nhầm rằng dữ liệu được lấy sau một mốc mà thực ra chưa chắc. Luật "duy nhất một ứng viên" chưa đủ. Cần thêm ba điều kiện: (a) chỉ xét các workflow có quyền `contents: write`; (b) dùng luật tổ tiên của mục 9.2; (c) đối chiếu SHA đã đẩy in trong log của job, khi log còn được lưu.
 - Với dữ liệu giá, ràng buộc chính xác bằng cả số vòng chạy trong thông điệp commit lẫn ba điều kiện của mục 9.2 đạt 17/18 push. Ca thứ 18 hợp lệ khi dùng luật tổ tiên (mục 9.2).
 
 Phương pháp vì vậy **khả thi nhưng chưa được kiểm định đủ để thi công**. Phép thử (1) ở mục 9.7 là điều kiện tiên quyết.
