@@ -38,6 +38,11 @@ def instant(value: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def synthetic_id(value: str) -> bool:
+    """Namespace check, not authentication of the underlying data."""
+    return isinstance(value, str) and re.fullmatch(r"SYNTH_[A-Za-z0-9][A-Za-z0-9_-]*", value) is not None
+
+
 @dataclass(frozen=True)
 class Fact:
     fact_id: str
@@ -80,6 +85,10 @@ class Fact:
         allowed = {"SYNTHETIC"} if synthetic else {"REVIEWED"}
         if self.review_status not in allowed:
             raise ValueError(f"{self.fact_id}: unreviewed or mixed synthetic/real fact")
+        if synthetic and not (synthetic_id(self.entity)
+                              and re.fullmatch(r"SYNTHETIC_[A-Za-z0-9][A-Za-z0-9_-]*", self.source_id)
+                              and re.fullmatch(r"synthetic:[^\s]+", self.source_locator)):
+            raise ValueError(f"{self.fact_id}: synthetic entity, source and locator namespaces required")
         if not synthetic and (self.entity.startswith("SYNTH_") or self.source_id.upper().startswith("SYNTHETIC")
                               or self.source_locator.lower().startswith("synthetic:")):
             raise ValueError(f"{self.fact_id}: synthetic provenance cannot be relabeled as real")
