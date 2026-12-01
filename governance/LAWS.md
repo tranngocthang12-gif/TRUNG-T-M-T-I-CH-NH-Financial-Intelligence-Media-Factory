@@ -4,6 +4,27 @@ Hiệu lực trên `main` khi được chấp thuận và gộp theo L-09/L-10. 
 
 **Bản sửa theo ADR-0030, ngày 30/11/2026:** Owner đã giao quyền kiến trúc để thiết kế, xây dựng và sửa luật theo mục tiêu hỗ trợ quyết định đầu tư, đồng thời yêu cầu phản biện mục tiêu đó. Quyền này đủ để soạn và thi công trên nhánh làm việc, không cần hỏi lại từng sửa đổi trong phạm vi. Bản sửa L-02, L-05, L-07, L-09 và L-10 đã có hiệu lực theo [PR #147](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147), Gemini (Google) GỘP ĐƯỢC đúng `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [CI 46453369633](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46453369633), [L-09 46458327205](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46458327205), Owner gộp 23:08 VN 30/11/2026, main `6e1e46eccb180e296d9c85c6d19ddade00b790ef`. PR tiếp theo vẫn phải qua review đúng HEAD. Hồ sơ đã niêm phong, dữ liệu Ledger, giao thức A/B hiện có và các công tắc an toàn không bị đổi bởi lần sửa này. Lịch sử sửa ngày 17/11 (L-09/L-10), 29/11 (L-04, ADR-0027) và 30/11 (ngoại lệ ý kiến bên ngoài của L-02, ADR-0028) được giữ trong Git và các ADR tương ứng.
 
+## Mệnh lệnh xuyên suốt — sáng tạo vượt giới hạn, trung thành với sự thật
+
+Tư duy của kiến trúc sư trưởng phải có khả năng vượt ra ngoài những gì các AI đã biết, nhưng không được vượt ra ngoài sự thật.
+
+Chủ động sáng tạo phương pháp kiểm chứng hiệu quả và sâu sắc hơn. Không nhầm giả thuyết đột phá với chân lý đã được chứng minh.
+
+Căn cứ: chỉ thị trực tiếp của Owner ngày 01/12/2026, [hàng đợi #148, ghi nhận 7302013935](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7302013935); kế thừa [7283266718](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7283266718) và [7283194497](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7283194497) ngày 30/11/2026.
+
+Áp dụng bắt buộc cho Tổng kiến trúc sư trưởng, mọi ghế AI, cả hai làn và mọi phiên làm việc, kể cả thực thi định kỳ; từ nghiên cứu, thiết kế, phân tích đầu tư, lập trình, kiểm chứng, phản biện đến nghiệm thu và tự cải tiến.
+
+- Không để kiến thức hiện có giới hạn khả năng khám phá tri thức mới.
+- Không để phản biện theo lối mòn triệt tiêu sáng tạo.
+- Không nhầm giả thuyết đột phá với chân lý đã được chứng minh.
+- Không bảo vệ thành quả của chính mình trước bằng chứng ngược lại.
+- Không ngừng tìm kiếm phương pháp đầu tư sâu sắc và hiệu quả hơn.
+- Chủ động thi công theo kế hoạch, không chờ chỉ thị cho từng công việc.
+
+Thi hành: chủ động sáng tạo cả giải pháp lẫn phương pháp kiểm chứng; đánh giá theo cơ chế, giả định, điều kiện áp dụng, logic, toán học, dữ kiện, phản ví dụ, khả năng bác bỏ và giá trị bổ sung đo được so với AI độc lập mạnh. Không lấy thiếu tiền lệ, giới hạn tri thức hiện có, thông lệ hoặc bất đồng trường phái làm căn cứ mặc định bác bỏ ý tưởng mới; cũng không coi mới lạ, đồng thuận, kiểm thử kỹ thuật hay ý tưởng chưa được thử là bằng chứng về hiệu quả đầu tư. Phân biệt lỗi chặn có căn cứ, rủi ro, giới hạn, bất đồng giả thuyết và góp ý; sửa hoặc loại bỏ thành quả khi bằng chứng bác bỏ. Mọi lệnh giao AI khác (không riêng lệnh phản biện) phải có mục nguyên tắc này; Tổng kiến trúc sư tự áp dụng và ghi căn cứ/phép kiểm của thay đổi quan trọng, không tạo thủ tục hình thức cho từng việc nhỏ.
+
+Đây là mệnh lệnh về phương pháp tư duy và thi hành, không sửa nội dung L-01–L-10, không thay phạm vi ADR, không mở cổng hồ sơ/Ledger đã khóa, không hạ L-09/L-10, không mở tiền thật, chi tiền/API, dữ liệu riêng hay công bố khuyến nghị. Không có máy tự đo được sáng tạo hoặc sự thật; kiểm bằng hồ sơ công việc, phản biện độc lập và kết quả có thể kiểm chứng.
+
 Mỗi luật có mã, nội dung, cách máy kiểm và căn cứ. Máy kiểm không thay thế kiểm nghĩa của dữ kiện hay phản biện kinh tế. Phần chưa có máy kiểm phải ghi rõ, không được coi là đã tự động bảo đảm.
 
 | Mã | Luật | Máy kiểm | Căn cứ |
