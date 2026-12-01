@@ -4,7 +4,7 @@
 
 Dự án xây khả năng hỗ trợ lựa chọn cổ phiếu, tính giá trị theo kịch bản và đưa ra quyết định mua, bán hoặc chờ có điều kiện. Mục tiêu tốt hơn việc dùng một AI độc lập phải được đo bằng đối chứng có dữ kiện và ngân sách tương xứng; chưa có bằng chứng để tuyên bố đạt mục tiêu, lợi nhuận vượt thị trường hay tính mới toàn cầu.
 
-**Sửa đổi ADR-0030, 30/11/2026:** Owner đã ủy quyền thiết kế, thi công và sửa luật để thực hiện mục tiêu này. Được làm các việc thuận nghịch trong phạm vi trên nhánh phát triển, không hỏi lại từng bước đã được giao. Bản sửa quản trị còn **PROPOSED**, chờ phản biện khác nhà cung cấp trên đúng commit và chấp thuận/gộp. Không ghi đã ACCEPTED hay đã có reviewer chỉ vì Owner đã giao việc.
+**Sửa đổi ADR-0030, 30/11/2026:** Owner đã ủy quyền thiết kế, thi công và sửa luật để thực hiện mục tiêu này. Được làm các việc thuận nghịch trong phạm vi trên nhánh phát triển, không hỏi lại từng bước đã được giao. Bản sửa quản trị **ACCEPTED** theo [PR #147](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147), Gemini (Google) GỘP ĐƯỢC đúng `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [CI 46453369633](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46453369633), [L-09 46458327205](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46458327205), Owner gộp 23:08 VN 30/11/2026, main `6e1e46eccb180e296d9c85c6d19ddade00b790ef`. Mỗi PR mới vẫn cần review đúng HEAD và Owner gộp.
 
 Làn mới `decision_support` có nhãn **IMPLEMENTED_NOT_VALIDATED**: mã và kiểm thử cơ bản không chứng minh kỹ năng đầu tư. Mọi công tắc giao dịch thật, tự chi tiền/API và khuyến nghị công khai tiếp tục đóng. Owner quyết định việc sử dụng vốn thật và tự đặt lệnh; dữ liệu riêng không vào kho.
 
@@ -22,7 +22,7 @@ Hồ sơ thật, tài liệu có giới hạn quyền sử dụng, số liệu/v
 
 ## Thứ tự đọc bắt buộc
 
-1. `governance/LAWS.md`; `architecture/adr/ADR-0030-nang-luc-quyet-dinh-dau-tu.md` để biết ủy quyền, phần thay thế và phần chưa được chấp thuận/gộp.
+1. `governance/LAWS.md`; `architecture/adr/ADR-0030-nang-luc-quyet-dinh-dau-tu.md` để biết ủy quyền, phần thay thế đã có hiệu lực và các giới hạn giữ nguyên.
 2. `architecture/ARCHITECTURE.md` — bản hợp nhất duy nhất. Phần hiện hành và phần lịch sử được đánh dấu; không tạo bản kiến trúc song song.
 3. `governance/DECISION_POLICY.yaml`, `governance/SAFETY_STATE.yaml`, `governance/GATES.md`, `governance/DATA_SOURCES.yaml`. Không tự mở tiền/API, bỏ gate hay đổi nguồn có quyền hạn chế.
 4. Việc chạm hồ sơ cũ: ADR-0019/0020, `docs/QUY_TRINH_HO_SO_MA.md`, rồi ADR-0021–0029 liên quan. Không chỉnh mẫu hoặc công cụ để đổi nghĩa một bản đã niêm phong.

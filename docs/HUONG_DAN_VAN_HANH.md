@@ -2,7 +2,7 @@
 
 ## 1. Phạm vi hiện tại và trạng thái đề xuất
 
-Đọc `BOOT.md` và ADR-0030 trước khi chạy. Làn mới `decision_support` đang ở mức **IMPLEMENTED_NOT_VALIDATED**; sửa đổi quản trị còn PROPOSED cho tới chấp thuận/gộp theo L-09/L-10. Được phát triển và kiểm thử theo ủy quyền đã giao, nhưng không tự chứng nhận hiệu quả hoặc reviewer khác nhà cung cấp.
+Đọc `BOOT.md` và ADR-0030 trước khi chạy. Làn mới `decision_support` đang ở mức **IMPLEMENTED_NOT_VALIDATED**; sửa đổi quản trị đã ACCEPTED qua PR #147 ngày 30/11/2026 (Gemini chấm đúng HEAD, CI/L-09 đạt, Owner gộp). Được phát triển và kiểm thử theo ủy quyền đã giao, nhưng không tự chứng nhận hiệu quả hoặc reviewer khác nhà cung cấp.
 
 `governance/DECISION_POLICY.yaml` chỉ mở phân tích, áp dụng kinh nghiệm và quyết định giấy. Giao dịch thật, tự chi tiền/API, khuyến nghị công khai và nghiên cứu giá legacy vẫn đóng. Không thêm khóa API trả phí để chạy gói này; không bật quyền ghi Actions hoặc thay ruleset cho nhu cầu của CLI giấy. Các quyền robot sổ hiện có giữ theo giao thức đã gộp.
 

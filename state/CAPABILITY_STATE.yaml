@@ -1,4 +1,6 @@
 # NOT_STARTED → STUDYING → SYNTHESIZED → PRACTICED → VALIDATED → READY → PRODUCTION_PROVEN
+# Bảng cấp năng lực legacy lịch sử; làn ADR-0030 đọc state/DECISION_CAPABILITIES.yaml.
+# Không nâng level từ CI hoặc review khác nhà cung cấp.
 version: 0.1
 capabilities:
   data_ingestion:

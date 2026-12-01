@@ -1,12 +1,12 @@
 # ADR-0030: Năng lực hỗ trợ quyết định đầu tư có điều kiện
 
 - Ngày: 2026-11-30
-- Trạng thái quyết định: **PROPOSED — phát triển đã được ủy quyền; chờ phản biện khác nhà cung cấp và chấp thuận/gộp**.
+- Trạng thái quyết định: **ACCEPTED — 30/11/2026, PR #147 đã qua CI, L-09 và Owner gộp**.
 - Mức kiểm chứng phần mềm của làn mới: **IMPLEMENTED_NOT_VALIDATED**. Có mã và kiểm thử kỹ thuật không đồng nghĩa đã kiểm chứng hiệu quả đầu tư.
 - Người đề xuất/thi công bản sửa: ChatGPT (OpenAI), theo ủy quyền kiến trúc trong phiên làm việc ngày 30/11/2026.
 - Phản biện nội bộ: các tác tử cùng nhà cung cấp chỉ được ghi là nội bộ; không thay người chấm L-09.
-- Người chấm khác nhà cung cấp: **PENDING**. Không có tuyên bố đã được Claude, Gemini hay Grok chấm bản sửa này.
-- Owner duyệt/gộp: **PENDING**; không suy diễn ủy quyền làm việc thành một lần chấm commit hoặc gộp PR đã xảy ra.
+- Người chấm khác nhà cung cấp: Grok (xAI) vòng 1 SỬA TRƯỚC trên `0aa06a0461221fd001cea19964841af36d13292f`; Gemini (Google) GỘP ĐƯỢC trên `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [bản chấm](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147#issuecomment-7284159908). Gemini dùng MD_REVIEW và kiểm thử độc lập module trích xuất, không tự chạy toàn bộ suite.
+- Owner duyệt/gộp: **ACCEPTED** theo [PR #147](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147), Gemini (Google) GỘP ĐƯỢC đúng `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [CI 46453369633](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46453369633), [L-09 46458327205](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46458327205), Owner gộp 23:08 VN 30/11/2026, main `6e1e46eccb180e296d9c85c6d19ddade00b790ef`. Tree main và HEAD đã chấm trùng `484ed0bc19cefea3ded689b62cfef2af3f897141`. Không áp bản chấm này cho commit thay đổi sau.
 
 ## 1. Quyết định và phạm vi ủy quyền
 

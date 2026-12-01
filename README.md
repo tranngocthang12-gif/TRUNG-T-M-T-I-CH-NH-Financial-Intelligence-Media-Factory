@@ -4,7 +4,7 @@
 
 Mục tiêu: dùng năng lực sẵn có của AI cùng dữ liệu đúng thời điểm, công cụ tính, kinh nghiệm có điều kiện và hậu kiểm để cải thiện việc nghiên cứu và ra quyết định đầu tư. Ưu thế so với AI độc lập và hiệu quả đầu tư là hai giả thuyết cần đo; dự án chưa tuyên bố đã đạt.
 
-Bản thay đổi ADR-0030 được Owner ủy quyền xây dựng, còn chờ review khác nhà cung cấp và gộp theo quy trình hiện hành. Một bản kiến trúc duy nhất ở [ARCHITECTURE.md](architecture/ARCHITECTURE.md). Mọi AI làm việc đọc [BOOT.md](BOOT.md).
+ADR-0030 **ACCEPTED** theo [PR #147](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147), Gemini (Google) GỘP ĐƯỢC đúng `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [CI 46453369633](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46453369633), [L-09 46458327205](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46458327205), Owner gộp 23:08 VN 30/11/2026, main `6e1e46eccb180e296d9c85c6d19ddade00b790ef`. Một bản kiến trúc duy nhất ở [ARCHITECTURE.md](architecture/ARCHITECTURE.md). Mọi AI làm việc đọc [BOOT.md](BOOT.md).
 
 ## Trạng thái có thể kiểm
 
