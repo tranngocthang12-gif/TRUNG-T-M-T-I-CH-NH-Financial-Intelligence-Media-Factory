@@ -1,13 +1,13 @@
 {
   "period": {
     "start": "2026-09-25",
-    "end": "2026-11-30",
-    "n_days": 42
+    "end": "2026-12-01",
+    "n_days": 43
   },
   "actual_return": 0.0,
   "counterfactuals": {
     "no_trade": 0.0,
-    "index": -0.058387622979683806
+    "index": -0.04595394667591124
   },
   "components": {
     "market_beta": 0.0,
