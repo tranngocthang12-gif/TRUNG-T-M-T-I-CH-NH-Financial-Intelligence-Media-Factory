@@ -46,6 +46,20 @@ Không sửa `SAFETY_STATE.yaml`, gate review, ruleset, schema/niêm phong hồ 
 
 Nếu lộ đường đặt lệnh/chi tiền/công bố trái chính sách, dừng đường gọi và khóa/hoàn tác triển khai, giữ lịch sử. Nếu benchmark không hơn đối chứng, báo không có ưu thế trong phạm vi đã đo. Không sửa đề, câu trả lời hoặc ngưỡng sau khi thấy kết quả.
 
+### B.5. Hoạch định chiến lược thích nghi — bổ sung đề xuất ADR-0031
+
+**PROPOSED, chưa có hiệu lực cho tới L-09 và Owner merge.** Kế thừa ADR-0030; không thay phần A–B.4, luật hay các khóa. Sau khi được chấp thuận, đích của làn mới là một vòng lặp dữ kiện as-of → cơ chế/định giá → khám phá cơ hội → kế hoạch đầu tư có điều kiện → quyết định giấy → tái tối ưu khi có bằng chứng mới → hậu kiểm và tiến hóa có kiểm chứng. Không xây engine ASEI/EMR riêng hoặc thêm Q-ID. Ý tưởng cờ kinh tế đã ghi ở ADR-0005; không mở lại legacy.
+
+| Hợp đồng bổ sung | Q-ID hiện hành | Điều kiện nghiệm thu |
+|---|---|---|
+| Khám phá cơ hội và đo tranh tiên | Q11 | Universe khóa trước, coverage và bằng chứng as-of, giá phản ánh/chi phí/trễ/rủi ro; không coi phát hiện sớm là lợi thế đã đạt |
+| Hoạch định hành động vốn có điều kiện và quyền nghiên cứu | Q12 | Chính sách không nhìn trước, exact oracle miền nhỏ, risk gate, so một/nhiều bước và có/không nghiên cứu, kiểm sai mô hình |
+| Tái tối ưu và siêu suy luận | Q12, Q14 | Trigger trọng yếu, giữ/đổi/chờ có lý do; VOI/VOC và ngân sách, không phạt chi phí chìm hai lần; chọn phương pháp/độ sâu bằng bằng chứng, không mặc định MPC/MCTS |
+| Khả thi và hậu kiểm | Q13–Q14 | Cash/khớp/chi phí/rủi ro/replay, phiên bản giả thuyết, kết quả, lỗi/UNKNOWN và rollback; không tự thay luật |
+| Đối chứng và nghiệm thu | Q15–Q18 | Cùng dữ liệu/quyền/ngân sách/điều kiện rủi ro, AI mạnh, phép loại bỏ, kiểm tiến sau quyền/PIT; chấp nhận không có lợi thế hoặc chưa đủ bằng chứng |
+
+Chỉ thực hiện theo phụ thuộc #148; không gián đoạn sửa PR #163, không mở Q11–Q14 sớm, Q05 REAL vẫn bị chặn. Không gọi kết quả synthetic là đầu tư thực. Chi tiết phép thử, lỗi lịch sử và điều kiện dừng/hoàn tác: [ADR-0031](adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md). Trạng thái bổ sung: PLANNED, chưa có mã/kiểm chứng. 
+
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 
 Phần dưới bảo tồn quyết định và lý do trước ADR-0030. Các câu như “không định giá”, “chỉ Claude/Grok”, “không thêm năng lực” hoặc mục tiêu/đường vốn trong v3.0 không được dùng ngoài phạm vi lịch sử đã ghi. Với làn mới, áp dụng A/B và bảng thay thế ADR-0030; với hồ sơ/đo lường đã khóa, áp dụng các giao thức cũ còn hiệu lực. Không coi phần này là một kiến trúc hiện hành thứ hai.
