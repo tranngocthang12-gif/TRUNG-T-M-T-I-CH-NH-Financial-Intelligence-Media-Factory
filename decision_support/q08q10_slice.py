@@ -715,18 +715,21 @@ def _baseline_main(base_br, d, price, a, *, nopat_next_baseline=None):
         out["status"] = f"BASELINE_REFUSED:{exc}"
         return out
     g = rev.get("growth")
+    # Scope reduction: retain the conceptual conditions, never infer numeric RR/ROIC here.
     if rr0 is None:
-        roic_cf, roic_reason = None, "BASE_REINVESTMENT_RATE_UNDEFINED"
+        roic_reason = "BASE_REINVESTMENT_RATE_UNDEFINED"
     elif rr0 == 0:
-        roic_cf, roic_reason = None, "BASE_REINVESTMENT_RATE_ZERO"
+        roic_reason = "BASE_REINVESTMENT_RATE_ZERO"
     else:
-        roic_cf, roic_reason = (None if g is None else g / float(rr0)), (None if g is not None else "NO_BASELINE_SOLUTION")
+        roic_reason = "NUMERIC_MAPPING_OMITTED"
     counterfactual = {
         "label": "COUNTERFACTUAL_ONLY_NOT_A_REQUIREMENT", "is_requirement_of_baseline": False,
         "conditions": ["g_NOPAT = g_FCFF (cùng tốc độ)", "RR ổn định qua các kỳ", "ROIC_mới áp dụng cho tái đầu tư ròng",
                        "g = ROIC × RR"],
-        "rr_if_conditions_hold_at_roic_new": None if g is None else g / float(a["A_ROIC_NEW"]),
-        "roic_if_conditions_hold_at_base_rr": roic_cf, "roic_if_conditions_hold_at_base_rr_reason": roic_reason,
+        "numeric_mapping_status": "NOT_COMPUTED_SCOPE_REDUCED",
+        "rr_if_conditions_hold_at_roic_new": None,
+        "rr_if_conditions_hold_at_roic_new_reason": "NUMERIC_MAPPING_OMITTED",
+        "roic_if_conditions_hold_at_base_rr": None, "roic_if_conditions_hold_at_base_rr_reason": roic_reason,
         "counterexample_note": "NOPAT 100 -> 100 với RR 0,5 -> 0,36 cho FCFF 50 -> 64 (+28%) dù g_NOPAT = 0: g của FCFF "
                                "không suy ra RR hay ROIC bắt buộc"}
     out.update(status="COMPUTED", forward_value_per_share=fwd["value_per_share"],
