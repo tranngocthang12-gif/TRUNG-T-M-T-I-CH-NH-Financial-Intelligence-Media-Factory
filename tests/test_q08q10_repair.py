@@ -68,7 +68,7 @@ def zero_domestic(v):
 
 class GuardMixin(unittest.TestCase):
     def assertNoForbidden(self, card):
-        bad = {k for k in keys(card) if k not in ("target_enterprise_value", "target_price")
+        bad = {k for k in keys(card) if k not in ("target_enterprise_value", "target_price", "implied_growth_quantity")
                and FORBIDDEN & set(k.lower().split("_"))}
         self.assertFalse(bad, bad)
         self.assertIs(card["limits"]["decision_authorized"], False)

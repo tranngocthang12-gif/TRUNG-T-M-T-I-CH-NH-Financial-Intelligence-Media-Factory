@@ -29,7 +29,7 @@ from decision_support.q0607.units import Quantity, Unit                      # n
 CUTOFF = "2026-04-15T09:00:00+07:00"
 FORBIDDEN = {"mean", "average", "avg", "point", "recommend", "recommendation", "action", "buy", "sell", "target",
              "quantity", "order", "trade"}
-ALLOWED_TARGET_KEYS = {"target_enterprise_value", "target_price"}
+ALLOWED_TARGET_KEYS = {"target_enterprise_value", "target_price", "implied_growth_quantity"}   # lệnh 12
 Q0607_PINS = {
     "__init__.py": "d1a344b6ab6a9c1499323c7a2063872f559987983b4d3bf67537fd550e23a4a6",
     "ablation.py": "1a3709ab0c30e9ab5d534873c86e2df9f991a3d256a167bfd0c78616b308a229",
