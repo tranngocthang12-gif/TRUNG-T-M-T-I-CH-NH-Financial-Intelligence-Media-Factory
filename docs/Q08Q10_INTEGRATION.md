@@ -285,3 +285,51 @@ Tổng các đóng góp đúng bằng ΔEBIT:
 - Pass-through, độ trễ, độ co giãn, phòng hộ, ρ, WACC, ROIC đều là giả định synthetic chưa hiệu chỉnh. Không có dữ liệu thị
   trường, nhóm so sánh hay quyền nguồn thật.
 - Oracle và fixture cùng ghế tác giả: hồi quy/kiểm tính toán, không phải holdout, không phải review khác hãng.
+
+## 9. Kết quả thực chạy (sau mã; giữ nguyên các mục 1–8 đã khóa)
+
+- **Khóa trước mã:** commit `5a16e6a`; chạy đỏ: 2 lỗi import ở bước collection, exit 2.
+- **Sửa sau khóa** (công khai, không đổi giá trị kỳ vọng hay oracle), commit `d96eac7`:
+  1. helper `_q` của `test_q09_constrained.py` trùng tên tham số với khóa ghi đè, gây TypeError ở 7 ca con trước khi mã chạy;
+  2. khóa `first_order_exact` chứa token cấm `order` mà chính bộ test khẳng định, nên đổi tên thành `linear_terms_exact`.
+- **Bổ sung sau khóa:** `q09.baseline_main` cùng một test, ghi rõ không thuộc bộ khóa.
+- **Test mới:** `test_q09_constrained.py` 33 test; `test_q08q10_slice.py` 30 test (29 khóa + 1 bổ sung).
+
+**Hồi quy Q09 gốc ngoài kho** (harness/oracle/fixture nguyên byte + shim §3.6):
+- 43/43 ca trong phạm vi đạt;
+- 7 ca FIXED_RR ngoài phạm vi port, trả `INCOMPLETE_UNCERTIFIED_MODEL`;
+- đồng nhất thức 288/288, monotone 63, trái dấu 9 (0 cực trị trong miền);
+- hai lượt tất định.
+- Gói gốc trên main `a26c4b1`: 50/50, đột biến 10/10, stdout trùng byte log lượt 2.
+
+**Đột biến:** 23/23 bị giết.
+- M01–M10 port: harness gốc + test mới.
+- MD01–MD09 (D01–D06): test mới.
+- MQ01–MQ04 (Q08): test mới.
+
+**Probe TTC P01–P08** (script nguyên byte, chạy qua shim) trên bản port:
+
+| Probe | Kết quả |
+|---|---|
+| P01 | `OUTSIDE_DOMAIN` (SELF_FINANCING) ở cả xuôi và ngược |
+| P02 | `OUTSIDE_DOMAIN` (G_FLOOR) |
+| P03 | OK |
+| P04 | xuôi `NEEDS_REVIEW` 101/102; nghiệm ngược `NEEDS_REVIEW` (`TERMINAL_FRACTION_ABOVE_CAP` + `BOUNDARY_ROOT`) |
+| P05 | `METADATA_INVALID` |
+| P06 | `UNIQUE_ROOT` chính xác 1/20 |
+| P07 | `ROOT_CONTINUUM`, `CONSTANT_IN_G` |
+| P08 | bội 2 tại −10⁻¹⁶, bội 1 tại 0 |
+
+**Thẻ demo** (`--demo`): trùng byte giữa Python 3.12 và 3.13.
+- NOPAT₁: BASELINE / S1 / S2 = 8660 / 8180 / 8410,16.
+- g hàm ý (giá 12800): 0,0664 / 0,1086 / 0,0883, mỗi kịch bản một nghiệm, `ALL_ROOTS_STABLE`.
+- Đối soát BASELINE: chênh lệch 0 (không cộng hai lần). S1 và S2 lệch, vì phương pháp một NOPAT₁ mang tác động FY2026 sang các
+  năm sau.
+- Lưới W × ROIC_mới đổi trạng thái giữa `UNIQUE_ROOT` và `NO_ROOT_PROVEN`; nghiệm g từ khoảng −4% tới 15%.
+- Baseline main trên cùng input: g FCFF ≈ 28%, cần tái đầu tư 1,87 × NOPAT ở ROIC_mới 15% (ngoài miền tự tài trợ khai báo).
+  Đây là khác biệt giữa hai mô hình có điều kiện, không chứng minh mô hình nào đúng.
+
+**Phán quyết đề xuất** (chờ L-09 khác nhà cung cấp đúng HEAD; Owner merge): `INTEGRATION_CANDIDATE_READY_FOR_L09`,
+phạm vi synthetic/diagnostic.
+- Không phải `ACCEPTED`, không phải Q08/Q09/Q10 DONE.
+- `economic_edge=NOT_VALIDATED`; giữ các nhãn ở đầu tài liệu.
