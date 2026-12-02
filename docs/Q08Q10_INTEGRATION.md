@@ -398,3 +398,28 @@ truyền chênh lệch vào FCFF hay WACC.
 - Ba test cũ đổi nghĩa có chủ đích (ghi riêng): `test_card_identity_and_limits` và `CliTests` (v1 → v2);
   `BaselineMainComparisonTests` (bỏ khẳng định RR > 1, giữ đối chiếu chính xác `implied_growth`).
 - Ca s = 0,1999 chỉ kiểm cổng kinh tế qua, không buộc Q09 có nghiệm.
+
+## 11. Kết quả vòng sửa lệnh 12 (sau sửa; giữ nguyên §1–10)
+
+- **Khóa trước sửa:** commit `104ad29`.
+  - Đỏ trên mã của HEAD lỗi: 26 fail (tính cả subtest), 63 pass, exit 1.
+  - Ca cơ chế dương S1/S2 vẫn đạt trên mã cũ.
+- **Tái hiện trên mã thật của `036df58`** (module + consumer, không AST):
+  - s = 0,25 / 0,21 / 0,20 / 0,1999 và (0,8; π 0,3) đi tới Q09 `COMPUTED` với doanh thu nội địa ≤ 0;
+  - s = 0,30 chỉ dừng vì NOPAT₁ âm;
+  - vi phạm chỉ FY2027 vẫn vào Q09;
+  - 1 + p ≤ 0 được nhận;
+  - doanh thu nội địa 0 ném `ZeroDivisionError` ở module, comparator và consumer.
+- **Sửa sau khóa** (công khai, không đổi giá trị kỳ vọng): tên trường `implied_growth_quantity` do lệnh chỉ định chứa token cấm
+  `quantity`. Cho phép đúng khóa này trong danh sách khóa chính xác, như `target_enterprise_value`; khóa con đổi thành `measure`.
+- **Sau sửa** (commit `adc7976`):
+  - mọi ca vi phạm ⇒ `OUTSIDE_DOMAIN` / `UNSUPPORTED` có chẩn đoán, không đi vào Q09 (spy đếm lời gọi);
+  - BASELINE và S2 vẫn tính;
+  - thẻ demo chỉ đổi phiên bản, khối `baseline_main` và `fy2025_fact_check`; mọi số Q08/Q09/Q10 khác giữ nguyên, trùng byte
+    py3.12/3.13;
+  - thẻ v1 thật ⇒ `CARD_SCHEMA_SUPERSEDED`; thẻ v2 ⇒ `REPLAY_MATCH`.
+- **Test:** 63 test cũ đạt, trong đó 3 test đổi nghĩa có chủ đích (§10.5); 14 test vòng sửa đạt.
+- **Hồi quy Q09 gốc:** 43/43 trong phạm vi, 7 FIXED_RR loại trừ, 288 đồng nhất thức, tất định.
+- **Đột biến:** 34/34 bị giết (23 cũ + MR01–MR11).
+- **Đề xuất:** `REPAIR_CANDIDATE_READY_FOR_L09` chỉ khi CI GitHub thật trên HEAD mới có kết quả. Nếu chưa có thì `WAIT_CI`.
+  Không phải ACCEPTED hay DONE.
