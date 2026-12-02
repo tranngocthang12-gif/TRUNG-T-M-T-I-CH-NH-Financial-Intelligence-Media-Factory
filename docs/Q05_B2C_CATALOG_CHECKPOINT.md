@@ -57,6 +57,40 @@ session, as_of).
   rights=UNKNOWN, semantic_review=NOT_PERFORMED, uses=blocked_uses(),
   real_case_authorized=false. Không có caller flag nâng quyền.
 
+## K3b-2a — tín hiệu khoảng checkpoint khai báo (schema báo cáo 2)
+
+Tiếp thu góp ý của Claude tại bản chấm #158/7323913517. Không đổi chữ ký API,
+định dạng checkpoint V1, catalog, raw hoặc kết quả chọn ứng viên của K3b-1.
+Báo cáo mới có schema_version=2; không diễn giải lại báo cáo schema 1.
+
+`declared_checkpoint_span` có basis=DECLARED_OBSERVED_AT, các mốc đầu,
+tip và checkpoint tiếp theo **đã nằm trong chain đến tip**, chuẩn hóa UTC.
+next_retained_checkpoint_observed_at=null nếu không có checkpoint kế tiếp
+trong chain được giữ. Status gồm bốn trường hợp loại trừ nhau:
+
+- CUTOFF_BEFORE_RETAINED_GENESIS: chưa có checkpoint đủ thời điểm.
+- CUTOFF_AFTER_RETAINED_TIP: cutoff nằm sau tip cung cấp, không biết các
+  checkpoint sau tip. Không tự chọn tip mới, không đọc suffix.
+- CUTOFF_AT_RETAINED_CHECKPOINT: trùng mốc observed_at khai báo (kể cả offset).
+- CUTOFF_BETWEEN_RETAINED_CHECKPOINTS: nằm giữa hai mốc khai báo.
+
+Mọi trường hợp coverage_evidence=UNKNOWN, kể cả trùng checkpoint. Đây là
+quan hệ thứ tự theo đồng hồ khai báo, KHÔNG là proof of existence, freshness,
+absence, completeness hoặc quyền sử dụng. Biết timestamp checkpoint tương
+lai từ chain không có nghĩa được đọc catalog của nó. Khi pin mở rộng hợp lệ
+sau cutoff, envelope có thể đổi trong khi candidate_report và
+selected_checkpoint không đổi.
+
+genesis_late_claim_assessment=NO_PRIOR_CHECKPOINT, genesis_receipt_count
+là số receipt trong catalog genesis đủ thời điểm đã kiểm cấu trúc. Nếu
+cutoff trước genesis: NOT_INSPECTED, count=null. Danh sách late claim rỗng
+không chứng minh receipt genesis đến đúng giờ; ở các checkpoint sau, danh
+sách chỉ ghi ca chạm điều kiện cũ, không kết tội hoặc chứng thực thời gian.
+
+Bảy test bổ sung: pin cũ, giữa hai mốc, trước genesis, biên offset, suffix
+kể cả hợp lệ, giới hạn genesis, custodian/thời gian tự xưng. Giữ tests
+K3b-1. Không mở khóa temporal_evidence, uses hoặc real_case_authorized.
+
 ## K3b-2 còn mở
 
 Tách chứng thực server time, quyền/nguồn byte, và custodian giữ checkpoint.
