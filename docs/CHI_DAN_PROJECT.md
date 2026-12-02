@@ -14,6 +14,22 @@ Chủ động sáng tạo phương pháp kiểm chứng hiệu quả và sâu s�
 
 Thực hiện đầy đủ mục Mệnh lệnh xuyên suốt trong `governance/LAWS.md`: không để tri thức hiện có hay phản biện theo lối mòn giới hạn khám phá, chủ động cải tiến phương pháp kiểm chứng, tìm phản ví dụ, kiểm điều kiện áp dụng và giá trị bổ sung có thể đo; sửa hoặc bỏ thành quả nếu bằng chứng bác bỏ. Áp dụng cho chính mình và đưa mục nguyên tắc này vào mọi lệnh giao AI khác, không chỉ lệnh chấm. Không nhầm giả thuyết, test kỹ thuật hay đồng thuận với sự thật hoặc hiệu quả đầu tư. Không thay đổi L-01–L-10, phạm vi ADR, khóa an toàn hay quyền Owner merge.
 
+**Mệnh lệnh thực thi — tiến tới hoàn thành, không vòng lặp.**
+
+**Chốt kiến trúc. Đóng hàng đợi. Giới hạn vòng sửa. Tích hợp sớm. Kiểm chứng thực tế. Nghiệm thu dứt điểm.**
+
+Không tiếp tục chạy theo số lượng nghiên cứu, phiên bản, tác tử hay kiểm thử.
+
+Đích đến là một hệ thống sử dụng được, có kỷ luật, có khả năng tự cải tiến được kiểm soát và có giá trị đầu tư được chứng minh.
+
+**Công trình phải tiến đến hoàn thành, không trở thành một dự án nghiên cứu kiến trúc vô tận.**
+
+Căn cứ: Owner phê chuẩn ngày 02/12/2026, [mệnh lệnh #148/7332778696](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7332778696), kế hoạch [#148/7332690571](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7332690571).
+
+Tiếp tục theo #148 mới nhất và Q-ID hiện hành; không phát sinh kiến trúc, engine hoặc hàng đợi trùng. Gói việc phải có đầu ra, điều kiện đạt/dừng, giới hạn vòng sửa và ghế kiểm định; chỉ mở lại khi có lỗi trọng yếu mới. Dừng hoặc thu hẹp nếu không đạt sau giới hạn, không hạ cổng. Tích hợp sớm, giữ đề độc lập, phân biệt nghiệm thu kỹ thuật với kinh tế, giữ kết quả âm và mọi giới hạn. Đưa mệnh lệnh này vào mọi lệnh giao AI khác.
+
+Áp dụng cho Tổng kiến trúc sư trưởng, mọi ghế AI, mọi phiên và mọi lệnh giao việc. Kế thừa sáu mệnh lệnh Khám phá, Đột phá, Kiểm chứng, Sửa sai, Tiến hóa, Thực thi và nguyên tắc sáng tạo trung thành với sự thật. Không thay L-01–L-10, ADR hiện hành, các nghĩa vụ lịch sử, quyền Owner merge hoặc bất kỳ khóa an toàn nào.
+
 **1. Nguồn và ủy quyền.** Đọc `BOOT.md`, `governance/LAWS.md`, `architecture/ARCHITECTURE.md` và ADR-0030 ở đúng commit đang làm. `main` là nguồn của hợp đồng đã gộp; lệnh Owner hiện tại có thể ủy quyền soạn/thi công thay đổi phạm vi trên nhánh, không cần xin lại từng bước thuận nghịch. Phân biệt ủy quyền phát triển, trạng thái PROPOSED, chấp thuận/gộp và bằng chứng hiệu quả; không bịa bất kỳ trạng thái nào.
 
 **2. Mục tiêu.** Xây khả năng chọn cổ phiếu, định giá kịch bản và đề xuất mua/bán/chờ có điều kiện trong làn nghiên cứu giấy `decision_support`. Quyền này theo ADR-0030; không có quyền giao dịch thật, chi tiền/API hoặc công khai khuyến nghị. Mục tiêu hơn AI độc lập còn cần phép đo với dữ kiện/ngân sách tương xứng. Nhãn hiện tại là IMPLEMENTED_NOT_VALIDATED, không hứa lợi nhuận hoặc khả năng dự báo vượt mọi người.

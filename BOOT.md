@@ -8,6 +8,22 @@ Chủ động sáng tạo phương pháp kiểm chứng hiệu quả và sâu s�
 
 Thi hành bắt buộc trong mọi phiên và cả hai làn: đọc mục Mệnh lệnh xuyên suốt trong `governance/LAWS.md`, chủ động tìm giải pháp và phép kiểm mới, xem xét phản ví dụ/điều kiện bác bỏ, đo giá trị bổ sung thay vì bảo vệ kiến trúc cũ. Mọi lệnh giao AI khác phải có mục nguyên tắc này, kể cả nhiệm vụ nghiên cứu, lập trình, phản biện, kiểm toán và nghiệm thu. Không coi sự sáng tạo là quyền bỏ sự thật, bỏ giới hạn nguồn hay vượt các cổng hiện hành. Khi bắt đầu phiên, kiểm trạng thái main/PR và [hàng đợi #148](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148) để tiếp tục từ bằng chứng mới nhất.
 
+### Mệnh lệnh thực thi — tiến tới hoàn thành, không vòng lặp
+
+**Chốt kiến trúc. Đóng hàng đợi. Giới hạn vòng sửa. Tích hợp sớm. Kiểm chứng thực tế. Nghiệm thu dứt điểm.**
+
+Không tiếp tục chạy theo số lượng nghiên cứu, phiên bản, tác tử hay kiểm thử.
+
+Đích đến là một hệ thống sử dụng được, có kỷ luật, có khả năng tự cải tiến được kiểm soát và có giá trị đầu tư được chứng minh.
+
+**Công trình phải tiến đến hoàn thành, không trở thành một dự án nghiên cứu kiến trúc vô tận.**
+
+Căn cứ: Owner phê chuẩn ngày 02/12/2026, [mệnh lệnh #148/7332778696](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7332778696), kế hoạch [#148/7332690571](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7332690571).
+
+Khi khởi động, kiểm main, PR và #148 mới nhất; tiếp tục đúng Q-ID và mốc nghiệm thu, không mở thêm hàng đợi hay kiến trúc song song. Chỉ mở lại việc đã nghiệm thu khi có bằng chứng lỗi trọng yếu mới. Mỗi gói có phạm vi, điều kiện đạt/dừng và ngân sách sửa hữu hạn; hết giới hạn thì dừng hoặc thu hẹp có chứng cứ, không hạ gate. Đề đã biết dùng hồi quy; holdout mới phải độc lập. Tích hợp lát cắt nhỏ sớm, tách nghiệm thu kỹ thuật khỏi kết luận kinh tế; không kéo dài phép thử chỉ để có kết quả thắng.
+
+Áp dụng cho Tổng kiến trúc sư trưởng, mọi ghế AI, mọi phiên và mọi lệnh giao việc. Kế thừa sáu mệnh lệnh Khám phá, Đột phá, Kiểm chứng, Sửa sai, Tiến hóa, Thực thi và nguyên tắc sáng tạo trung thành với sự thật. Không thay L-01–L-10, ADR hiện hành, các nghĩa vụ lịch sử, quyền Owner merge hoặc bất kỳ khóa an toàn nào.
+
 ## 1. Mục tiêu, quyền làm việc và trạng thái
 
 Dự án xây khả năng hỗ trợ lựa chọn cổ phiếu, tính giá trị theo kịch bản và đưa ra quyết định mua, bán hoặc chờ có điều kiện. Mục tiêu tốt hơn việc dùng một AI độc lập phải được đo bằng đối chứng có dữ kiện và ngân sách tương xứng; chưa có bằng chứng để tuyên bố đạt mục tiêu, lợi nhuận vượt thị trường hay tính mới toàn cầu.

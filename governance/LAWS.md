@@ -25,6 +25,22 @@ Thi hành: chủ động sáng tạo cả giải pháp lẫn phương pháp ki�
 
 Đây là mệnh lệnh về phương pháp tư duy và thi hành, không sửa nội dung L-01–L-10, không thay phạm vi ADR, không mở cổng hồ sơ/Ledger đã khóa, không hạ L-09/L-10, không mở tiền thật, chi tiền/API, dữ liệu riêng hay công bố khuyến nghị. Không có máy tự đo được sáng tạo hoặc sự thật; kiểm bằng hồ sơ công việc, phản biện độc lập và kết quả có thể kiểm chứng.
 
+### Mệnh lệnh thực thi — tiến tới hoàn thành, không vòng lặp
+
+**Chốt kiến trúc. Đóng hàng đợi. Giới hạn vòng sửa. Tích hợp sớm. Kiểm chứng thực tế. Nghiệm thu dứt điểm.**
+
+Không tiếp tục chạy theo số lượng nghiên cứu, phiên bản, tác tử hay kiểm thử.
+
+Đích đến là một hệ thống sử dụng được, có kỷ luật, có khả năng tự cải tiến được kiểm soát và có giá trị đầu tư được chứng minh.
+
+**Công trình phải tiến đến hoàn thành, không trở thành một dự án nghiên cứu kiến trúc vô tận.**
+
+Căn cứ: Owner phê chuẩn ngày 02/12/2026, [mệnh lệnh #148/7332778696](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7332778696), kế hoạch [#148/7332690571](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7332690571).
+
+Thi hành theo hàng đợi hiện hành: sáng tạo phục vụ điểm nghẽn cụ thể; không giao lại việc đã nghiệm thu nếu thiếu bằng chứng lỗi trọng yếu mới. Khóa phạm vi, tiêu chí đạt/dừng và ngân sách sửa theo gói; giữ lỗi và kết quả thất bại. Hết giới hạn sửa, dừng hoặc thu hẹp phạm vi minh bạch; không ép PASS, không hạ L-09, không sửa oracle hoặc mẫu số sau kết quả. Đề đã công bố chỉ dùng hồi quy, phép kiểm khái quát hóa dùng đề mới độc lập. BLOCKED/WAIT_EVENT chỉ tiếp tục khi đủ điều kiện mở chặn, không tạo công việc vòng vo. Nghiệm thu kỹ thuật riêng với kinh tế; chấp nhận NO_EDGE, CHƯA PHÂN ĐỊNH hoặc BLOCKED/INVALID đúng phạm vi bằng chứng. Đây là chỉ đạo phương pháp thực thi, không thêm luật số hoặc quyền sử dụng dữ liệu/tiền/API, không thay quy trình độc lập hay sổ niêm phong.
+
+Áp dụng cho Tổng kiến trúc sư trưởng, mọi ghế AI, mọi phiên và mọi lệnh giao việc. Kế thừa sáu mệnh lệnh Khám phá, Đột phá, Kiểm chứng, Sửa sai, Tiến hóa, Thực thi và nguyên tắc sáng tạo trung thành với sự thật. Không thay L-01–L-10, ADR hiện hành, các nghĩa vụ lịch sử, quyền Owner merge hoặc bất kỳ khóa an toàn nào.
+
 Mỗi luật có mã, nội dung, cách máy kiểm và căn cứ. Máy kiểm không thay thế kiểm nghĩa của dữ kiện hay phản biện kinh tế. Phần chưa có máy kiểm phải ghi rõ, không được coi là đã tự động bảo đảm.
 
 | Mã | Luật | Máy kiểm | Căn cứ |
