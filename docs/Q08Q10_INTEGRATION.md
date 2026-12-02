@@ -333,3 +333,68 @@ Tổng các đóng góp đúng bằng ΔEBIT:
 phạm vi synthetic/diagnostic.
 - Không phải `ACCEPTED`, không phải Q08/Q09/Q10 DONE.
 - `economic_edge=NOT_VALIDATED`; giữ các nhãn ở đầu tài liệu.
+
+## 10. Vòng sửa một lần — lệnh 12 (khóa trước sửa)
+
+Căn cứ: #148/7353624630, 7353793088 và #163/7353792505; báo cáo Grok và L-09 Gemini KHÔNG GỘP ĐƯỢC do Owner chuyển. HEAD lỗi
+`036df58`, base `a26c4b1`. Đây là đúng một vòng sửa blocker, không mở nghiên cứu mới. D01–D06 của solver không đổi.
+
+### 10.1 B1/E163-1 — miền kinh tế của truyền dẫn (`macro_bridge`, consumer)
+- Mô hình tuyến tính đã chọn chỉ có nghĩa khi hệ số mức giá **1+p > 0** và hệ số mức lượng **1+v > 0** ở **mọi** kỳ.
+  - Kiểm bằng `Fraction` chính xác **trước** khi dựng cầu.
+  - Biên 1+p = 0 hoặc 1+v = 0 (đóng toàn thị trường nội địa) là `OUTSIDE_DOMAIN`.
+  - Không clamp, không lấy trị tuyệt đối, không đặt p/v hay chi phí về 0.
+  - EBIT/NOPAT/FCFF âm vẫn hợp lệ nếu mức doanh thu có nghĩa.
+- Kết quả bị chặn (`mechanism_deltas`): `{status: OUTSIDE_DOMAIN, reason, violations[], mechanism}`, **không** có `periods`.
+  - Mỗi vi phạm có: `period`, `p`, `v`, `price_level_factor`, `volume_level_factor`, `domestic_revenue_level`, `rule`
+    (`PRICE_LEVEL_FACTOR_NONPOSITIVE` / `VOLUME_LEVEL_FACTOR_NONPOSITIVE`).
+  - Một kỳ ngoài miền chặn **cả** kịch bản, kể cả khi chỉ FY2027 vi phạm (trễ 1).
+- **B1a.** Doanh thu nội địa = 0 với cơ chế nội địa ⇒ `UNSUPPORTED` (`NO_DOMESTIC_REVENUE`), trước mọi phép chia.
+  - Không phải dữ liệu thiếu.
+  - BASELINE (không cú sốc) vẫn hợp lệ.
+  - `propagate_comparison` không ném ngoại lệ.
+  - Chưa triển khai nhánh không-nội-địa (fail closed tối thiểu).
+
+### 10.2 N1 — truyền lý do Q08 → Q09
+- Q09 của kịch bản bị chặn: `status = NOT_COMPUTED_Q08_<status Q08>`, kèm `source_status`, `source_reason` (và `missing` nếu
+  UNKNOWN).
+- `OUTSIDE_DOMAIN` ≠ `UNKNOWN`; `UNSUPPORTED` ≠ `MISSING_INPUT`.
+- Không gọi `nopat_next_from_bridge`, `forward`, `reverse`, `reconcile_explicit_path` hay lưới nhạy cho kịch bản đó; không có
+  khóa giá trị nào.
+- BASELINE và các kịch bản độc lập hợp lệ vẫn tính bình thường.
+
+### 10.3 B2/E163-2 — ngữ nghĩa tăng trưởng (`_baseline_main`)
+- Main `dcf`/`implied_growth`/`expectation_surface` giữ nguyên. Nghiệm main là tăng trưởng **FCFF**:
+  `implied_growth_quantity = FCFF`, trường `implied_fcff_growth`.
+- `nopat_growth_first_step` = NOPAT₁ BASELINE / NOPAT₀ − 1 (FY2025 → FY2026, có lineage).
+  - Đây là một bước chuyển kỳ, không phải tăng trưởng dài hạn. Demo: 0,0825.
+- Bỏ `required_roic_at_base_reinvestment_rate` và `reinvestment_rate_needed_at_constrained_roic_new`.
+- Thay bằng `counterfactual_mapping`:
+  - nhãn `COUNTERFACTUAL_ONLY_NOT_A_REQUIREMENT`, `is_requirement_of_baseline = false`;
+  - điều kiện: g_NOPAT = g_FCFF, RR ổn định, ROIC_mới áp dụng cho tái đầu tư, g = ROIC × RR;
+  - RR₀ = 0 ⇒ trường ROIC là null, kèm lý do `BASE_REINVESTMENT_RATE_ZERO`, không chia cho 0.
+- Phản ví dụ khóa: NOPAT 100 → 100, RR 0,5 → 0,36 ⇒ FCFF 50 → 64 (+28%), g_NOPAT = 0. Không suy "RR bắt buộc 1,87".
+- Không chấm baseline sai, không chọn mô hình hơn.
+
+### 10.4 N2 — đối soát lãi vay kỳ gốc
+`fy2025_fact_check` gồm:
+- dữ kiện (giá trị, kỳ FY2025, version);
+- lịch ở lãi tham chiếu gốc (giá trị, cơ sở, đầu vào);
+- `difference`;
+- `status`: `CONSISTENT_AT_DECLARED_BASIS` | `MISMATCH_NEEDS_REVIEW`;
+- `comparability`: số dư 31/12 so với dòng chảy FY2025, lãi tham chiếu là giả định;
+- `effect_on_fcff_wacc = NONE`.
+
+Ví dụ: A_RATE_REF_BASE = 0,08 ⇒ lịch 2050, chênh +300 ⇒ `MISMATCH_NEEDS_REVIEW`; thẻ vẫn chẩn đoán. Không hiệu chỉnh lãi/nợ, không
+truyền chênh lệch vào FCFF hay WACC.
+
+### 10.5 Phiên bản và test
+- Đổi ngữ nghĩa đầu ra ⇒ phiên bản mới:
+  - adapter `q08q10-slice-2`;
+  - thẻ `Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2`;
+  - cơ chế `q08-fx-rate-2period-2`.
+- Thẻ v1 không repin: `replay` ⇒ `CARD_SCHEMA_SUPERSEDED` kèm lý do. Thẻ v2 phải phát lại/chống sửa đạt.
+- Test mới khóa: `tests/test_q08q10_repair.py` + oracle `tests/_q08q10_oracle_r1.py`.
+- Ba test cũ đổi nghĩa có chủ đích (ghi riêng): `test_card_identity_and_limits` và `CliTests` (v1 → v2);
+  `BaselineMainComparisonTests` (bỏ khẳng định RR > 1, giữ đối chiếu chính xác `implied_growth`).
+- Ca s = 0,1999 chỉ kiểm cổng kinh tế qua, không buộc Q09 có nghiệm.

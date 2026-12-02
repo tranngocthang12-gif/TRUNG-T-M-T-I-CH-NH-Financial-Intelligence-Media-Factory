@@ -103,8 +103,8 @@ class AcceptanceSeedTests(unittest.TestCase):
 class DemoCardTests(unittest.TestCase):
     def test_card_identity_and_limits(self):
         card = demo_card()
-        self.assertEqual(card["schema"], "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1")
-        self.assertEqual(card["adapter_version"], "q08q10-slice-1")
+        self.assertEqual(card["schema"], "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2")       # lệnh 12: đổi ngữ nghĩa ⇒ v2
+        self.assertEqual(card["adapter_version"], "q08q10-slice-2")
         self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
         lim = card["limits"]
         self.assertEqual((lim["economic_edge"], lim["real_case"], lim["causal_attribution"]),
@@ -440,9 +440,10 @@ class BaselineMainComparisonTests(unittest.TestCase):
         self.assertEqual(b["status"], "COMPUTED")
         want = implied_growth(12800.0, base_fcff=2500.0, years=5, discount_rate=0.10, terminal_growth=0.03,
                               net_debt=20000.0, shares=6.15)
-        self.assertEqual((b["implied_growth_status"], b["implied_growth"]), (want["status"], want["growth"]))
+        self.assertEqual((b["implied_growth_status"], b["implied_fcff_growth"]), (want["status"], want["growth"]))
         self.assertEqual(P(b["base_fcff_fy2025"]), F(2500))
-        self.assertGreater(b["reinvestment_rate_needed_at_constrained_roic_new"], 1)   # ngoài miền tự tài trợ khai báo
+        # lệnh 12 (E163-2): g của FCFF không suy ra RR bắt buộc; ánh xạ chỉ là phản thực tế có điều kiện
+        self.assertEqual(b["counterfactual_mapping"]["label"], "COUNTERFACTUAL_ONLY_NOT_A_REQUIREMENT")
         self.assertIn("không kết luận", b["reading"])
 
 
@@ -454,7 +455,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(a.returncode, 0, a.stderr)
         self.assertEqual(a.stdout, b.stdout)
         card = json.loads(a.stdout)
-        self.assertEqual((card["schema"], card["status"]), ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1", "DIAGNOSTIC_ONLY"))
+        self.assertEqual((card["schema"], card["status"]), ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2", "DIAGNOSTIC_ONLY"))
 
 
 if __name__ == "__main__":
