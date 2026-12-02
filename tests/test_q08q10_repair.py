@@ -258,6 +258,46 @@ class GrowthSemanticsTests(GuardMixin):
         self.assertEqual(b["nopat_growth_first_step"]["value"], 0)
 
 
+class ScopeReductionTests(GuardMixin):
+    """B2 residual: omit optional numeric counterfactual ratios, preserve the baseline."""
+
+    def test_numeric_mapping_omitted_for_all_roic_inputs(self):
+        a = {"A_YEARS": 5, "A_G_FORWARD": F(5, 100), "A_WACC": F(1, 10), "A_GT": F(3, 100),
+             "sensitivity": {"wacc": [F(9, 100), F(1, 10), F(11, 100)]}}
+        d = {"net_debt": {"value": F(20000)}, "diluted_shares": {"value": F(6150)}}
+        base = {"fcff": F(2500), "nopat": F(8000), "reinvestment_rate": F(11, 16)}
+        for roic in (F(15, 100), F(0), F(-1, 10)):
+            with self.subTest(roic=roic):
+                a["A_ROIC_NEW"] = roic
+                b = S._baseline_main(base, d, S.demo_price(), a, nopat_next_baseline=F(8660))
+                self.assertEqual(b["status"], "COMPUTED")
+                self.assertEqual(b["implied_growth_quantity"], "FCFF")
+                self.assertAlmostEqual(b["implied_fcff_growth"], 0.28024602106473206, places=10)
+                self.assertEqual(b["nopat_growth_first_step"]["value"], F(33, 400))
+                cf = b["counterfactual_mapping"]
+                self.assertIs(cf["is_requirement_of_baseline"], False)
+                self.assertEqual(cf["numeric_mapping_status"], "NOT_COMPUTED_SCOPE_REDUCED")
+                self.assertIsNone(cf["rr_if_conditions_hold_at_roic_new"])
+                self.assertIsNone(cf["roic_if_conditions_hold_at_base_rr"])
+
+    def test_nonpositive_roic_consumer_returns_structured_diagnostic(self):
+        for value in ("0", "-0.10"):
+            with self.subTest(roic=value):
+                a = S.demo_assumptions()
+                a["A_ROIC_NEW"]["value"] = value
+                card = S.analyze(S.demo_store(), cutoff=CUTOFF, assumptions=a, price=S.demo_price(),
+                                 ledger=S.load_ledger())
+                self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
+                for sc in card["q09"]["scenarios"].values():
+                    self.assertEqual(sc["forward"]["status"], "UNSUPPORTED")
+                b = card["q09"]["baseline_main"]
+                self.assertEqual(b["status"], "COMPUTED")
+                self.assertEqual(b["counterfactual_mapping"]["numeric_mapping_status"],
+                                 "NOT_COMPUTED_SCOPE_REDUCED")
+                self.assertIsNone(b["counterfactual_mapping"]["rr_if_conditions_hold_at_roic_new"])
+                self.assertNoForbidden(card)
+
+
 class InterestReconciliationTests(GuardMixin):
     """N2: đối soát lịch lãi kỳ gốc với dữ kiện FY2025 có chênh lệch/trạng thái; không truyền vào FCFF/WACC."""
 

@@ -423,3 +423,8 @@ truyền chênh lệch vào FCFF hay WACC.
 - **Đột biến:** 34/34 bị giết (23 cũ + MR01–MR11).
 - **Đề xuất:** `REPAIR_CANDIDATE_READY_FOR_L09` chỉ khi CI GitHub thật trên HEAD mới có kết quả. Nếu chưa có thì `WAIT_CI`.
   Không phải ACCEPTED hay DONE.
+
+
+## 12. Scope reduction B2 after the one repair round (architect, OpenAI)
+
+On `7b9cd59`, the optional numeric counterfactual mapping still divides by `A_ROIC_NEW`. With zero ROIC it raises `ZeroDivisionError` in the consumer; negative ROIC produces a negative conditional ratio while the constrained solver refuses that domain. Do not start another general repair round. Narrow the diagnostic output instead: retain the FCFF growth, first-step NOPAT growth, conceptual conditions and counterexample, but omit both numeric RR/ROIC mappings (null with reasons; `NOT_COMPUTED_SCOPE_REDUCED`). This supersedes only the optional numeric mapping in section 10.3. Keep the main DCF and constrained solver unchanged. This is not an economic validation. Existing candidate cards retain their original code pins; changed running code must not repin them. Existing locked tests remain unchanged; two new regression tests cover zero/negative ROIC and positive control. No decision, real data, ledger or capital authorization is added.
