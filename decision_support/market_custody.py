@@ -68,6 +68,35 @@ def _chain(raw, tip, log_id, custodian_id):
     raise ValueError("Retained checkpoint tip missing (possible rollback or wrong journal)")
 
 
+def _declared_checkpoint_span(chain, eligible, cutoff):
+    """Describe only the retained chain's claimed observation times.
+
+    A cutoff within this span does NOT establish a complete or fresh feed.
+    Do not consult journal suffixes, future catalog bytes or a local clock.
+    """
+    first_at = instant(chain[0]["observed_at"])
+    tip_at = instant(chain[-1]["observed_at"])
+    next_cp = chain[len(eligible)] if len(eligible) < len(chain) else None
+    if cutoff < first_at:
+        status = "CUTOFF_BEFORE_RETAINED_GENESIS"
+    elif cutoff > tip_at:
+        status = "CUTOFF_AFTER_RETAINED_TIP"
+    elif cutoff == instant(eligible[-1]["observed_at"]):
+        status = "CUTOFF_AT_RETAINED_CHECKPOINT"
+    else:
+        status = "CUTOFF_BETWEEN_RETAINED_CHECKPOINTS"
+    return {
+        "basis": "DECLARED_OBSERVED_AT",
+        "status": status,
+        "first_retained_checkpoint_observed_at": first_at.isoformat(),
+        "retained_tip_observed_at": tip_at.isoformat(),
+        "next_retained_checkpoint_observed_at": (
+            None if next_cp is None else instant(next_cp["observed_at"]).isoformat()
+        ),
+        "coverage_evidence": "UNKNOWN",
+    }
+
+
 def audit_checkpointed_revision_as_of(raw, *, log_id, custodian_id,
                                      checkpoint_journal_bytes, retained_tip_id,
                                      catalog_versions, venue, ticker, session, as_of):
@@ -83,6 +112,8 @@ def audit_checkpointed_revision_as_of(raw, *, log_id, custodian_id,
     tip/clock/custodian are NOT established here. An attacker controlling the
     pin and clock can still fabricate history. The result is a diagnostic
     candidate only, and the external provider evidence must be kept separately.
+    Schema 2 adds a declared checkpoint span and the genesis late-claim
+    limitation; it does not change candidate selection or authenticate time.
     """
     if not isinstance(raw, bytes) or not isinstance(catalog_versions, dict):
         raise ValueError("Expected original log bytes and catalog-version mapping")
@@ -91,11 +122,14 @@ def audit_checkpointed_revision_as_of(raw, *, log_id, custodian_id,
     chain = _chain(checkpoint_journal_bytes, retained_tip_id, log_id, custodian_id)
     eligible = [cp for cp in chain if instant(cp["observed_at"]) <= cutoff]
     result = {
-        "schema_version": 1, "log_id": log_id, "venue": key[0],
+        "schema_version": 2, "log_id": log_id, "venue": key[0],
         "ticker": key[1], "session": key[2], "as_of": cutoff.isoformat(),
         "status": "NO_CHECKPOINT_BY_CUTOFF", "selected_checkpoint": None,
         "retained_tip_id": retained_tip_id, "eligible_checkpoint_count": len(eligible),
         "checkpoint_integrity": "CHAIN_MATCHES_SUPPLIED_TIP",
+        "declared_checkpoint_span": _declared_checkpoint_span(chain, eligible, cutoff),
+        "genesis_late_claim_assessment": "NOT_INSPECTED",
+        "genesis_receipt_count": None,
         "custodian_verification": "NOT_PERFORMED",
         "checkpoint_time_evidence": "UNKNOWN", "temporal_evidence": "UNKNOWN",
         "source_verification": "NOT_PERFORMED", "rights": "UNKNOWN",
@@ -122,6 +156,10 @@ def audit_checkpointed_revision_as_of(raw, *, log_id, custodian_id,
         if receipts[:len(prior)] != prior:
             raise ValueError("Catalog removed, rewrote or reordered retained receipts")
         stamp = instant(cp["observed_at"])
+        if previous_stamp is None:
+            # No predecessor exists against which to flag genesis receipts.
+            result["genesis_late_claim_assessment"] = "NO_PRIOR_CHECKPOINT"
+            result["genesis_receipt_count"] = len(receipts)
         for receipt in receipts[len(prior):]:
             declared = instant(receipt["witnessed_at"])
             if declared > stamp:

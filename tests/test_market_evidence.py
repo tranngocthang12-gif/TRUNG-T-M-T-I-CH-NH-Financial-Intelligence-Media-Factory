@@ -776,5 +776,85 @@ class CatalogCheckpointTests(unittest.TestCase):
         with patch.object(market_custody, "MAX_TOTAL_CATALOG_BYTES", 1), self.assertRaises(ValueError):
             self.audit()
 
+    def test_declared_span_after_old_tip_is_not_coverage_proof(self):
+        out = self.audit(retained_tip_id=self.cp1["checkpoint_id"])
+        self.assertEqual(out["schema_version"], 2)
+        self.assertEqual(out["candidate_report"]["candidate"], self.a)
+        self.assertEqual(out["declared_checkpoint_span"], {
+            "basis": "DECLARED_OBSERVED_AT",
+            "status": "CUTOFF_AFTER_RETAINED_TIP",
+            "first_retained_checkpoint_observed_at": "2026-12-01T02:30:00+00:00",
+            "retained_tip_observed_at": "2026-12-01T02:30:00+00:00",
+            "next_retained_checkpoint_observed_at": None,
+            "coverage_evidence": "UNKNOWN",
+        })
+        self.assertEqual(out["temporal_evidence"], "UNKNOWN")
+        self.assertEqual(out["uses"]["pit_decision"], "BLOCKED")
+        self.assertFalse(out["real_case_authorized"])
+
+    def test_declared_span_between_checkpoints_does_not_read_future_catalog(self):
+        out = self.audit(raw=self.one + b"\xff", catalog_versions={sha256(self.cat1): self.cat1})
+        span = out["declared_checkpoint_span"]
+        self.assertEqual(span["status"], "CUTOFF_BETWEEN_RETAINED_CHECKPOINTS")
+        self.assertEqual(span["next_retained_checkpoint_observed_at"], "2026-12-01T05:00:00+00:00")
+        self.assertEqual(span["retained_tip_observed_at"], "2026-12-01T05:00:00+00:00")
+        self.assertEqual(span["coverage_evidence"], "UNKNOWN")
+        self.assertEqual(out["selected_checkpoint"], self.cp1)
+        self.assertEqual(out["candidate_report"]["candidate"], self.a)
+        self.assertFalse(out["real_case_authorized"])
+
+    def test_declared_span_before_genesis_no_catalog_inspected(self):
+        out = self.audit(as_of="2026-12-01T02:29:59Z", raw=b"invalid", catalog_versions={})
+        span = out["declared_checkpoint_span"]
+        self.assertEqual(span["status"], "CUTOFF_BEFORE_RETAINED_GENESIS")
+        self.assertEqual(span["next_retained_checkpoint_observed_at"], "2026-12-01T02:30:00+00:00")
+        self.assertEqual(span["coverage_evidence"], "UNKNOWN")
+        self.assertIsNone(out["candidate_report"])
+        self.assertIsNone(out["genesis_receipt_count"])
+        self.assertEqual(out["genesis_late_claim_assessment"], "NOT_INSPECTED")
+
+    def test_declared_span_exact_checkpoint_with_timezone_offsets(self):
+        for cutoff, cp, next_at in (
+                ("2026-12-01T09:30:00+07:00", self.cp1, "2026-12-01T05:00:00+00:00"),
+                ("2026-12-01T12:00:00+07:00", self.cp2, None)):
+            with self.subTest(cutoff=cutoff):
+                out = self.audit(as_of=cutoff)
+                self.assertEqual(out["selected_checkpoint"], cp)
+                span = out["declared_checkpoint_span"]
+                self.assertEqual(span["status"], "CUTOFF_AT_RETAINED_CHECKPOINT")
+                self.assertEqual(span["next_retained_checkpoint_observed_at"], next_at)
+                self.assertEqual(span["coverage_evidence"], "UNKNOWN")
+                self.assertEqual(out["checkpoint_time_evidence"], "UNKNOWN")
+                self.assertEqual(out["uses"]["pit_decision"], "BLOCKED")
+
+    def test_declared_span_pinned_tip_ignores_suffix_even_if_valid(self):
+        old = self.audit(checkpoint_journal_bytes=lines(self.cp1),
+                         retained_tip_id=self.cp1["checkpoint_id"])
+        with_suffix = self.audit(retained_tip_id=self.cp1["checkpoint_id"])
+        self.assertEqual(old, with_suffix)
+        later_pin = self.audit()
+        self.assertEqual(old["candidate_report"], later_pin["candidate_report"])
+        self.assertEqual(old["selected_checkpoint"], later_pin["selected_checkpoint"])
+        self.assertNotEqual(old["declared_checkpoint_span"], later_pin["declared_checkpoint_span"])
+
+    def test_genesis_receipts_have_no_prior_checkpoint_not_proven_timely(self):
+        out = self.audit()
+        self.assertEqual(out["genesis_receipt_count"], 1)
+        self.assertEqual(out["genesis_late_claim_assessment"], "NO_PRIOR_CHECKPOINT")
+        self.assertEqual(out["late_claim_receipt_ids"], [])
+        self.assertEqual(out["declared_checkpoint_span"]["coverage_evidence"], "UNKNOWN")
+
+    def test_self_declared_official_time_cannot_elevate_coverage(self):
+        cp = self.checkpoint(self.cat1, "2026-12-01T02:30:00Z",
+                             custodian_id="OfficialExchange", evidence_ref="claimed certified time")
+        out = self.audit(checkpoint_journal_bytes=lines(cp), retained_tip_id=cp["checkpoint_id"],
+                         custodian_id="OfficialExchange", as_of=cp["observed_at"])
+        self.assertEqual(out["declared_checkpoint_span"]["status"], "CUTOFF_AT_RETAINED_CHECKPOINT")
+        self.assertEqual(out["declared_checkpoint_span"]["coverage_evidence"], "UNKNOWN")
+        self.assertEqual(out["custodian_verification"], "NOT_PERFORMED")
+        self.assertEqual(out["checkpoint_time_evidence"], "UNKNOWN")
+        self.assertEqual(out["source_verification"], "NOT_PERFORMED")
+        self.assertFalse(out["real_case_authorized"])
+
 if __name__ == "__main__":
     unittest.main()
