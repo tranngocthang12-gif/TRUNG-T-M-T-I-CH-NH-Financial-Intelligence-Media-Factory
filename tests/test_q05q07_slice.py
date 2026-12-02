@@ -1,5 +1,10 @@
 """Lát cắt Q05 -> Q06 -> Q07: ca dương, phản ví dụ và phép thử điểm nghẽn (SYNTHETIC ONLY).
 
+INTEGRATION (MIGRATED to declaration v2 / adapter q05q07-slice-2): 25 ca giữ nguyên tên và ý nghĩa; chỉ đổi:
+World nhận decision_at; N07 dùng known_at và mã lý do v2 (PRICE_KNOWN_AFTER_DECISION,
+PRICE_KNOWN_BEFORE_REVISION_RECORDED); N10/N12 truyền rules của template vào market_gate. Bản gốc nguyên byte chạy
+hồi quy ngoài kho trên lát cắt v1 (xem docs/Q05Q07_INTEGRATION.md). Không cộng hai bộ thành mẫu số chung.
+
 Khóa trước khi viết q05q07_slice.py (xem khoa/). Chạy:
   python -I -B test_slice.py <v3 proto dir> <main dir> [<archive main dir>]
 Không sửa V3, không sửa main; mọi giá/ADV/NAV là số khai báo của fixture.
@@ -43,7 +48,8 @@ class World:
     """Một lần dựng đầy đủ: store V3 + xác minh tổng hợp + giả thuyết + lát cắt."""
 
     def __init__(self, *, price_mult=None, entry_kw=None, decl_kw=None, map_kw=None, hyp_entity=None, fy=F.FY,
-                 scope="CONSOLIDATED", entity=F.ENTITY, decide=True):
+                 scope="CONSOLIDATED", entity=F.ENTITY, decide=True, decision_at=F.DECISION_AT,
+                 valid_until=F.VALID_UNTIL):
         self.store, self.versions, self.meta = F.v3_store()
         F.verify(self.store, self.versions)
         self.price, self.value_range = calibrated_price(self.store, self.meta)
@@ -57,7 +63,7 @@ class World:
         self.slice = S.Slice(store=self.store, template=TEMPLATE, policy=POLICY, evaluate_case=evaluate_case,
                              enabled=F.FULL, policy_pin=POLICY_PIN)
         self.slice.register_hypothesis(self.h)
-        self.args = dict(entity=entity, decision_at=F.DECISION_AT, valid_until=F.VALID_UNTIL, fy=fy, scope=scope)
+        self.args = dict(entity=entity, decision_at=decision_at, valid_until=valid_until, fy=fy, scope=scope)
         self.v3_before = len(self.slice.v3_log.entries)
         if decide:
             self.rec, self.v3rec = self.slice.decide(k5_bundle=self.bundle, declaration=self.decl, mapping=self.mapping,
@@ -195,10 +201,10 @@ class N_PhanViDu(unittest.TestCase):
     def test_N07_thoi_diem(self):
         w = World(entry_kw={"cutoff": "2026-04-15T04:00:00Z"})
         assert_not_qualified(self, w, "K5_REPORT_AFTER_DECISION")
-        w = World(decl_kw={"available_at": "2026-04-15T03:30:00+00:00"})
-        assert_not_qualified(self, w, "PRICE_AVAILABLE_AFTER_DECISION")
-        w = World(decl_kw={"available_at": "2026-04-14T08:00:00+00:00"})
-        assert_not_qualified(self, w, "PRICE_AVAILABLE_BEFORE_SOURCE")
+        w = World(decl_kw={"known_at": "2026-04-15T03:30:00+00:00"})
+        assert_not_qualified(self, w, "PRICE_KNOWN_AFTER_DECISION")
+        w = World(decl_kw={"known_at": "2026-04-14T08:00:00+00:00"})
+        assert_not_qualified(self, w, "PRICE_KNOWN_BEFORE_REVISION_RECORDED")
 
     def test_N08_sai_thuc_the_ky_pham_vi_qua_V3(self):
         w = World(hyp_entity="SYNTH_ISS4")
@@ -225,7 +231,8 @@ class N_PhanViDu(unittest.TestCase):
                              ("schema_version", 2), ("source_verification", "VERIFIED"), ("total_return", {"numerator": 1, "denominator": 10})):
             with self.subTest(field=field):
                 bad = dict(report, **{field: value})
-                gate, market = S.market_gate(bad, w.bundle, w.decl, w.mapping, entity=F.ENTITY, at=F.DECISION_AT, purpose="ENTRY")
+                gate, market = S.market_gate(bad, w.bundle, w.decl, w.mapping, entity=F.ENTITY, at=F.DECISION_AT, purpose="ENTRY",
+                                             rules=TEMPLATE["rules"])
                 self.assertEqual(gate["status"], "BLOCKED")
                 self.assertIn("K5_CONTRACT_VIOLATION:" + field, gate["reasons"])
                 self.assertIsNone(market)
@@ -243,7 +250,7 @@ class N_PhanViDu(unittest.TestCase):
         d = copy.deepcopy(w.decl)
         d["price"]["value"] = "12345678901234567.8"
         gate, market = S.market_gate(S.run_k5(w.bundle)[0], w.bundle, d, w.mapping, entity=F.ENTITY, at=F.DECISION_AT,
-                                     purpose="ENTRY")
+                                     purpose="ENTRY", rules=TEMPLATE["rules"])
         self.assertIn("PRICE_NOT_REPRESENTABLE", gate["reasons"])
         self.assertIsNone(market)
 

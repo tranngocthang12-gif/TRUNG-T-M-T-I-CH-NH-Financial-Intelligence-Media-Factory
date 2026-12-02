@@ -1,5 +1,7 @@
 """Fixture TỔNG HỢP cho lát cắt Q05 -> Q06 -> Q07 (SYNTHETIC ONLY, không phải dữ liệu thật, không production).
 
+INTEGRATION: declaration() là khai báo v2 (D1); declaration_v1() giữ nguyên khai báo cũ để chứng minh nó bị chặn.
+
 K5: lịch, revision K3 (`seal_revision`), receipt catalog, checkpoint và context dựng bằng đúng API của main.
 V3: issuer/populate/verify/hypothesis/future facts dựng bằng API công khai của gói V3 đóng băng; các helper này
 mô phỏng helper trong tests/test_q0607_v3.py (World, hypothesis, future_fact), không sửa V3.
@@ -130,7 +132,7 @@ def mapping(entries=((VENUE, K5_TICKER, ENTITY),), status="DECLARED_SYNTHETIC_MA
             "entries": [{"venue": v, "k5_ticker": t, "entity": e} for v, t, e in entries]}
 
 
-def declaration(revision, *, price=None, purpose="ENTRY", entity=ENTITY, k5_ticker=K5_TICKER, venue=VENUE,
+def declaration_v1(revision, *, price=None, purpose="ENTRY", entity=ENTITY, k5_ticker=K5_TICKER, venue=VENUE,
                 period=None, adv=("50000000000", "VND_PER_DAY"), evidence="SYNTHETIC_FIXTURE", available_at=None,
                 revision_id=None, unit="VND_PER_SHARE", portfolio_evidence="SYNTHETIC_FIXTURE"):
     period = period or revision["session"]
@@ -145,6 +147,40 @@ def declaration(revision, *, price=None, purpose="ENTRY", entity=ENTITY, k5_tick
                                                    "evidence": "SYNTHETIC_FIXTURE"}
         d["portfolio"] = {"nav": "10000000000", "cash": "5000000000", "quantity": 0, "sector_value": "0",
                           "tradable": 1, "evidence": portfolio_evidence}
+    return d
+
+
+def _iso(value):
+    from decision_support.facts import instant
+    return instant(value).isoformat()
+
+
+def declaration(revision, *, price=None, purpose="ENTRY", entity=ENTITY, k5_ticker=K5_TICKER, venue=VENUE,
+                period=None, adv=("50000000000", "VND_PER_DAY"), evidence="SYNTHETIC_FIXTURE", known_at=None,
+                revision_id=None, unit="VND_PER_SHARE", portfolio_evidence="SYNTHETIC_FIXTURE", adv_kw=None,
+                portfolio_kw=None, price_extra=None):
+    """Khai báo v2 (D1): mỗi thành phần mang mốc và nguồn gốc RIÊNG. Mặc định:
+    giá biết lúc revision được GHI (recorded_at, không phải giờ nguồn); ADV tiền khai báo có cửa sổ, available_at sau
+    khi phiên cuối đóng; danh mục là ảnh chụp cùng kỳ thị trường, có available_at riêng. Mọi số là chuỗi thập phân."""
+    period = period or revision["session"]
+    d = {"schema": "Q05Q07_MARKET_DECLARATION_v2", "purpose": purpose, "entity": entity, "venue": venue,
+         "k5_ticker": k5_ticker, "period": period,
+         "price": {"value": str(price if price is not None else revision["ohlcv"]["close"]), "unit": unit,
+                   "revision_id": revision_id or revision["revision_id"],
+                   "known_at": known_at or revision["recorded_at"], "evidence": evidence}}
+    d["price"].update(price_extra or {})
+    if purpose == "ENTRY":
+        if adv is None:
+            d["adv_value"] = None
+        else:
+            d["adv_value"] = {"value": adv[0], "unit": adv[1], "window_start": "2026-03-16", "window_end": period,
+                              "available_at": period + "T10:00:00Z", "basis": "DECLARED_SYNTHETIC_FIXTURE",
+                              "evidence": "SYNTHETIC_FIXTURE", "provenance": "synthetic-fixture:adv-money-declared"}
+            d["adv_value"].update(adv_kw or {})
+        d["portfolio"] = {"nav": "10000000000", "cash": "5000000000", "quantity": 0, "sector_value": "0",
+                          "tradable": 1, "period": period, "available_at": period + "T12:00:00Z",
+                          "evidence": portfolio_evidence, "provenance": "synthetic-fixture:portfolio-snapshot"}
+        d["portfolio"].update(portfolio_kw or {})
     return d
 
 
