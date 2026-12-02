@@ -1,0 +1,287 @@
+# Q06 → Q08 → Q09 → Q10 — lát cắt phân tích synthetic (hợp đồng tích hợp)
+
+Lệnh 09 (#148/7352185684), kế thừa #148/7332690571, 7345500418, 7345581463, 7346484864, 7351845835. Phạm vi **synthetic,
+diagnostic_only**. Không mở REAL, Ledger, legacy, QĐ-B1, Q11–Q15, tiền hay API.
+
+| Nhãn bắt buộc | Giá trị |
+|---|---|
+| `economic_edge` | `NOT_VALIDATED` |
+| `real_case_authorized` | `false` |
+| `real_case` | `REAL_CASE_PIT_ADAPTER_NOT_READY` |
+| `causal_attribution` | `NOT_IDENTIFIED` |
+| `decision_authorized` | `false` |
+| `diagnostic_only` | `true` |
+| `q07_gate` | `NOT_INVOKED_UNCHANGED` |
+
+Thẻ phân tích không có hành động, khối lượng hay giao dịch. Cổng Q07 không bị gọi, không bị sửa.
+
+## 1. Bố trí
+
+| Đường dẫn | Vai trò | Quy tắc |
+|---|---|---|
+| `decision_support/valuation_constrained.py` | Q09: port STEADY_STATE và TWO_STAGE_LEAD từ gói Claude Q09 (`9fb287da…01f9`), sửa D01–D06 | Hàm thuần, `Fraction` chính xác. **Không FIXED_RR**: `dcf`/`implied_growth` của main đủ cho FCFF tăng trưởng cố định |
+| `decision_support/macro_bridge.py` | Q08: cơ chế FX/lãi suất hai kỳ, cầu EBIT → NOPAT → FCFF theo kỳ, lịch lãi vay, so baseline `propagate` | Hàm thuần. `propagate` giữ nguyên, chỉ dùng làm baseline so sánh theo kỳ |
+| `decision_support/q08q10_slice.py` | Consumer read-only duy nhất: đọc Q06 as-of, gọi Q08/Q09/Q10, thẻ có phiên bản, phát lại, CLI `--demo` | Không ghi store, không gọi evaluator/PaperDesk, không khóa giả thuyết |
+| `tests/_q08q10_oracle.py` | Oracle độc lập (`Fraction`, không import mã thực thi) | Cùng ghế tác giả: kiểm tính toán, **không** phải holdout |
+| `tests/test_q09_constrained.py`, `tests/test_q08q10_slice.py` | Ca khóa trước mã | Chạy đỏ trước khi có mã |
+
+Không sửa: 12 tệp `decision_support/q0607/` (pin trong test), `decision.py`, `policy.py`, `q05q07_slice.py`, K5
+(`market_window.py`), `scenarios.py`, `valuation.py`, `experience.py`, `facts.py`, ledger, legacy, ruleset, safety, schema.
+
+## 2. Q06 as-of (đầu vào)
+
+- Đọc bằng API công khai: khung `{version_id: interp_from(v)}` của `FactStore.known_observations(cutoff)` rồi
+  `paper.resolve_key(frame, key, period, cutoff, store, entity, scope, currency, dim=…)` với **khóa kinh tế đầy đủ**
+  (statement, row, basis, kỳ đầy đủ start/end, entity, scope, dim, currency).
+- Chỉ nhận `RESOLVED`. `NONE` ⇒ `NOT_AVAILABLE:<tên>`; cùng dòng/kỳ nhưng khác dim/currency ⇒ `UNIT_MISMATCH:<tên>`;
+  `AMBIGUOUS` ⇒ `AMBIGUOUS:<tên>`; chiều bằng chứng `CONTRADICTED`/`CONFLICTED` ⇒ `EVIDENCE_CONTRADICTED:<tên>`.
+  Không lùi về kỳ cũ, không tự điền.
+- Lineage mỗi dữ kiện: khóa đầy đủ, `version_id`, `doc_sha256`, `available_at`, `recorded_at`, trạng thái chiều bằng
+  chứng `store.status(…, at=cutoff)`. Nhãn `SYNTHETIC_UNVERIFIED`. Không thêm trust, verifier hay sự kiện xác minh.
+- Revision ghi sau cutoff không nhìn thấy (`require_recorded`), nên sửa dữ liệu tương lai không đổi thẻ as-of.
+
+Fixture `SYNTH_STEEL` FY2025 hợp nhất (một báo cáo năm hư cấu, ghi 2026-03-30). Đơn vị Q06: `VND_BN` = money/VND/10^9,
+`USD_MN` = money/USD/10^6, `MN_SHARES` = shares/10^6, `RATIO`.
+
+| Tên | Dòng | Kỳ | Đơn vị | Giá trị |
+|---|---|---|---|---|
+| revenue | B02.10 | FY2025 | VND_BN | 60000 |
+| revenue_domestic, revenue_export | NOTE_SEGMENT.REV_DOM, REV_EXP | FY2025 | VND_BN | 42000, 18000 |
+| revenue_export_usd | NOTE_SEGMENT.REV_EXP_USD | FY2025 | USD_MN | 720 |
+| import_cost, import_cost_usd | NOTE_COST.IMPORT_MATERIALS, IMPORT_MATERIALS_USD | FY2025 | VND_BN, USD_MN | 30000, 1200 |
+| other_cash_opex | NOTE_COST.OTHER_CASH_OPEX | FY2025 | VND_BN | 15000 |
+| da, capex_cash | B03.02, B03.21 | FY2025 | VND_BN | 5000, −9000 |
+| chg_receivables, chg_inventory, chg_payables | B03.09, B03.10, B03.11 | FY2025 | VND_BN | −1000, −1500, 1000 |
+| interest_expense | B02.23 | FY2025 | VND_BN | 1750 |
+| cit_rate | NOTE_TAX.CIT_RATE | FY2025 | RATIO | 0.2 |
+| cash, receivables, inventory, payables | B01.110, 130, 140, 311 | 31/12/2025 | VND_BN | 5000, 7000, 8000, 5000 |
+| debt_fixed, debt_floating | NOTE_DEBT.FIXED_PRINCIPAL, FLOATING_PRINCIPAL | 31/12/2025 | VND_BN | 15000, 10000 |
+| debt_fixed_rate, debt_floating_spread | NOTE_DEBT.FIXED_RATE, FLOATING_SPREAD | 31/12/2025 | RATIO | 0.07, 0.02 |
+| shares_out, dilutive_shares | NOTE_SHARES.SHARES_OUT, DILUTIVE_POTENTIAL | 31/12/2025 | MN_SHARES | 6000, 150 |
+
+**Dẫn xuất (công thức ghi trong thẻ):**
+- EBIT = revenue − import_cost − other_cash_opex − da.
+- Capex = −capex_cash.
+- ΔNWC = −(chg_receivables + chg_inventory + chg_payables).
+- Nợ gộp = debt_fixed + debt_floating; cổ phiếu pha loãng = shares_out + dilutive_shares (pha loãng do người khai, không
+  tính treasury method).
+- Tỷ lệ NWC = (receivables + inventory − payables) / revenue; tỷ trọng nội địa α = revenue_domestic / revenue.
+
+**Kiểm nhất quán (chặn):**
+- `SEGMENT_SUM_MISMATCH`: REV_DOM + REV_EXP ≠ revenue.
+- `EXPOSURE_INCONSISTENT`: tỷ giá ngầm định revenue_export/revenue_export_usd hoặc import_cost/import_cost_usd khác giả định
+  `A_FX_BASE`.
+
+V3 `derive_inputs` (`fcff_proxy` = CFO + CFI, nợ ròng giả định không nợ) **không** được dùng hay đổi tên thành FCFF.
+
+## 3. Q09 — `valuation_constrained` (port + D01–D06)
+
+### 3.1 Đầu vào typed (D04)
+- Ngữ cảnh: `entity`, `scope`, `currency`=`VND`, `base_period` {start, end, basis=`FY`}, `balance_date`, `valuation_date`,
+  `cutoff` (có múi giờ). Thiếu, rỗng, sai kiểu ⇒ `METADATA_INVALID`.
+- Đại lượng: `value`, `unit`, `currency`, `entity`, `scope`, `period` {start, end, basis}, `available_at`, `provenance` {kind, ref}.
+  - Dòng chảy dùng đúng `base_period`; số dư là INSTANT tại `balance_date`.
+  - `NONE` là `currency` của đại lượng không phải tiền.
+  - `kind` thuộc {`Q06_RESOLVED_SYNTHETIC`, `DERIVED_FROM_Q06`, `DERIVED_FROM_BRIDGE`, `SYNTHETIC_ASSUMPTION`,
+    `SCENARIO_ASSUMPTION`, `SYNTHETIC_FIXTURE`}. Nhãn khác, ví dụ `VERIFIED`, ⇒ `CLAIM_NOT_ACCEPTED`. Lời khai không thành
+    chứng cứ.
+- Lỗi:
+  - thiếu/rỗng/sai kiểu/khung kỳ sai cơ sở ⇒ `METADATA_INVALID`;
+  - đúng kiểu nhưng khác thực thể/kỳ/phạm vi ⇒ `PERIOD_SCOPE_MISMATCH`;
+  - đơn vị/tiền tệ ⇒ `UNIT_MISMATCH`;
+  - `available_at` > cutoff ⇒ `AS_OF_VIOLATION`.
+- Giá: `price_date` = `valuation_date`, `available_at` ≤ cutoff.
+- Số: int, chuỗi thập phân/phân số chuẩn (không khoảng trắng, `_`, NaN/Inf, số mũ > 30), `Decimal` hữu hạn hoặc `Fraction`.
+  `float`/`bool` ⇒ `INVALID_INPUT`; `None` ⇒ `MISSING_INPUT`.
+
+### 3.2 Cầu (D02)
+- `fcff_identity(ebit, t, da, capex, ΔNWC)` là công thức duy nhất: NOPAT = EBIT(1 − t), FCFF = NOPAT + D&A − Capex − ΔNWC,
+  tái đầu tư ròng = Capex − D&A + ΔNWC. Q08 dùng lại đúng hàm này.
+- Lãi vay **không** vào FCFF:
+  - `INTEREST_DOUBLE_COUNT` chỉ khi lãi > 0 **và** FCFF báo cáo = FCFF − lãi(1 − t);
+  - lãi = 0 không bị chặn.
+- NOPAT khác EBIT(1 − t) ⇒ `BRIDGE_INCONSISTENT`.
+- FCFF gốc ≤ 0 với NOPAT > 0 được giữ, kèm cờ `BASE_FCFF_NONPOSITIVE`.
+- Vốn chủ (mỗi thành phần đúng một lần, cùng phạm vi):
+  - `net_debt` hoặc (`gross_debt` + `cash`); khai cả hai ⇒ `CASH_DOUBLE_COUNT_RISK`.
+  - `diluted_shares` hoặc (`basic_shares` + `dilutive_shares`); khai cả hai ⇒ `DILUTION_DOUBLE_COUNT_RISK`.
+  - `minority_interest`, `preferred` mỗi khoản một lần.
+
+### 3.3 Miền (D01) và ổn định (D03)
+- Một hàm `domain_check` dùng chung cho xuôi (g_lo = g_hi = g) và ngược. Miền **khai báo của mô hình, không phải luật kinh tế**:
+  - `G_FLOOR` ⇒ g ≥ −0,10;
+  - `SELF_FINANCING` ⇒ g/ROIC_mới ≤ 1;
+  - 0 ≤ g_T/ROIC_T ≤ 1; 0 < ROIC ≤ 1; NOPAT₁ > 0.
+  - Vi phạm ⇒ `OUTSIDE_DOMAIN` (hoặc `UNSUPPORTED` với tham số mô hình), kèm `domain_rule` giống nhau cho xuôi và ngược.
+- Sàn chênh lệch (D06): `SPREAD_FLOOR` = `Fraction(str(MIN_DECISION_SPREAD))` = 1/100; trần terminal `TERMINAL_CAP` = 99/100.
+  - Một giai đoạn: W − g ≥ 1/100. Hai giai đoạn: W − g_T ≥ 1/100.
+  - Chính xác hữu tỷ, cùng nghĩa với `decision_spread_ok` của main; không nới cổng.
+  - Vi phạm ⇒ xuôi `NEEDS_REVIEW` (vẫn kèm số), ngược `NEEDS_REVIEW` (không giải).
+- `stability(m, g)` (một hàm, cùng nghĩa ở xuôi và ở từng nghiệm ngược) trả: g, tỷ trọng terminal, chênh lệch, RR tại g, và lý do
+  (`TERMINAL_FRACTION_ABOVE_CAP`, `SPREAD_BELOW_FLOOR`, `EV_NONPOSITIVE`).
+- Mỗi nghiệm:
+  - mang thêm `root_flags` (`BOUNDARY_ROOT`, `TANGENT_ROOT`);
+  - `eligibility` = `STABLE_FOR_DIAGNOSTIC` hoặc `NEEDS_REVIEW`.
+- Kết quả ngược tách:
+  - `status` = chứng nhận toán học (`UNIQUE_ROOT`/`MULTIPLE_ROOTS`/`NO_ROOT_PROVEN`/`ROOT_CONTINUUM`);
+  - `eligibility.status` = `ALL_ROOTS_STABLE`/`ROOTS_NEED_REVIEW`/`NOT_APPLICABLE`.
+- Không có quyền quyết định ở bất kỳ nhánh nào.
+
+### 3.4 Chứng nhận nghiệm (D05)
+- Sturm trên phần square-free, hệ số hữu tỷ. Bội nghiệm lấy từ phân rã square-free Yun:
+  - nghiệm chính xác: đánh giá từng nhân tử tại đúng điểm;
+  - nghiệm khoảng: đếm Sturm từng nhân tử trên đúng khoảng (lo, hi] đã cô lập.
+  - Không dùng cửa sổ lấn sang nghiệm kề.
+- Nhân tử square-free bậc 1 ⇒ nghiệm hữu tỷ chính xác.
+- Đa thức hằng:
+  - 0 ⇒ `ROOT_CONTINUUM`;
+  - khác 0 ⇒ `NO_ROOT_PROVEN`, `proof` = `CONSTANT_NONZERO`.
+- N = 1 ⇒ `proof.shape` = `CONSTANT_IN_G` (không còn nhãn `MONOTONE`).
+- Giới hạn:
+  - bậc ≤ 30;
+  - độ dài bit hệ số ≤ 20000;
+  - ngân sách bước hữu hạn;
+  - vượt giới hạn ⇒ `INCOMPLETE_UNCERTIFIED_MODEL`, không trả `NO_ROOT` giả.
+
+### 3.5 Cầu → dự báo (D06)
+- `nopat_next_from_bridge`: NOPAT₁ = NOPAT₀ + ρ × tái đầu tư ròng₀ + ΔNOPAT₁(Q08). ρ là giả định chuyển kỳ khai rõ, nhất quán
+  quy ước "vốn năm t tạo NOPAT năm t+1" của TWO_STAGE_LEAD.
+  - `provenance.kind` = `DERIVED_FROM_BRIDGE`, có công thức và tham chiếu cầu.
+  - Thiếu ρ ⇒ `MISSING_INPUT`; NOPAT₀ ≤ 0 ⇒ `UNSUPPORTED`.
+- Phương pháp chính: TWO_STAGE_LEAD từ NOPAT₁. Xuôi (g giả định) và ngược (giá) dùng cùng đầu vào, cùng `input_digest`.
+- Đối soát: `reconcile_explicit_path` thay hai kỳ đầu bằng ΔFCFF/ΔNOPAT tường minh của Q08 rồi tiếp nối cùng mô hình. Chỉ báo
+  chênh lệch (`RECONCILIATION_ONLY_NOT_ADDED`), **không** cộng vào EV chính.
+- Không trung bình nghiệm; báo vùng điều kiện (lưới W × ROIC_mới, miền g_hi giới hạn ở ROIC_mới) và đối soát làm phản chứng.
+
+### 3.6 Mapping hồi quy với gói Q09 gốc
+- 50 ca gốc chạy **ngoài kho** bằng harness gốc nguyên byte (`chay_q09.py`) với một shim dịch hợp đồng:
+  - `CTX`/kỳ `FY2025` → khung đầy đủ;
+  - số dư → INSTANT 31/12/2025;
+  - thêm entity `SYNTH_STEEL`, mốc as-of, provenance `SYNTHETIC_ASSUMPTION`.
+- Oracle gốc và fixture gốc không sửa.
+- Bảy ca FIXED_RR (A2×6, A3) **ngoài phạm vi port**:
+  - chúng kiểm tương đương với `dcf`/`implied_growth` main;
+  - main không đổi, nên được chạy riêng trên solver gốc làm baseline.
+- Đột biến M01–M10 port sang mã mới, mỗi đột biến một dòng tương ứng. M07 (terminal FIXED_RR) ánh xạ sang terminal TWO_STAGE.
+- Thêm đột biến D01–D06 riêng. Kết quả ở gói bàn giao, không phải holdout.
+
+## 4. Q08 — `macro_bridge` (hai kỳ FY2026, FY2027)
+
+**Cú sốc chung:**
+- VND mất giá s = 10% so với USD từ đầu FY2026 (tỷ giá gốc S₀ = 25000 VND/USD);
+- lãi tham chiếu +2 điểm % từ đầu FY2026.
+- Cả hai là `SCENARIO_ASSUMPTION`, không phải dự báo.
+
+**Hai kịch bản cạnh tranh** (cơ chế khác nhau, có điều kiện, không nhân quả):
+
+| Kịch bản | Pass-through π | Trễ | Độ co giãn cầu nội địa ε |
+|---|---|---|---|
+| `S1_IMPORT_PARITY` | 0,9 | 1 kỳ | −0,5 |
+| `S2_DOMESTIC_COMPETITION` | 0,2 | 0 | −1,5 |
+
+`BASELINE` là không có cú sốc.
+
+**ΔEBIT kỳ t** (exposure giữ ở mức FY2025, khai báo `FY2025_STRUCTURE_HELD`; quy đổi VND_BN = USD_MN × tỷ giá/1000).
+Tổng các đóng góp đúng bằng ΔEBIT:
+
+| Đóng góp | Công thức |
+|---|---|
+| `export_translation` | REV_EXP_USD·S₀·s |
+| `import_cost_spot` | −IMP_USD·S₀·s |
+| `hedge_settlement` | h·(IMP_USD − REV_EXP_USD)·S₀·s, chỉ FY2026 (forward = S₀, không điểm kỳ hạn); h = 0,5 |
+| `commercial_pass_through` | REV_DOM·p, với p = π·α·IMP_USD·S₀·s/REV_DOM từ kỳ 1 + trễ |
+| `demand_volume` | v·[REV_DOM(1 + p) − α(IMP_USD·S₀(1 + s) + OPEX)], với v = ε·p |
+
+- Phòng hộ tài chính và chuyển giá thương mại là hai cơ chế riêng trên hai dòng khác nhau. Pass-through tính trên chi phí giao
+  ngay của thị trường. Không lấy tích (1 − h)(1 − π) trên cùng một exposure.
+- ΔDoanh thu = REV_DOM[(1 + p)(1 + v) − 1] + REV_EXP_USD·S₀·s.
+- ΔNWC_t = tỷ lệ NWC × (ΔDoanh thu_t − ΔDoanh thu_{t−1}).
+- ΔD&A = ΔCapex = 0 là giả định khai rõ (`A_DA_SHOCK`, `A_CAPEX_SHOCK`), không phải mặc định.
+- `period_bridge(base, delta, t)` trả mức cơ sở / delta / mức kịch bản. Mọi khoản phải khai; thiếu ⇒ `MISSING_INPUT`, không tự
+  điền 0.
+- Thiếu π, trễ hoặc ε của một kịch bản ⇒ kịch bản đó `UNKNOWN` (`missing`), Q09 của nó `NOT_COMPUTED_Q08_UNKNOWN`. 0 khai rõ là
+  hợp lệ.
+- Kênh không mô hình hóa (`RATE_TO_DEMAND`, `EXPORT_PRICING_TO_MARKET`) liệt kê `UNKNOWN`, không gán 0 ngầm.
+
+**Lãi vay:**
+- Tranche cố định 15000 @7% đáo hạn cuối FY2026, tái tài trợ ở lãi tham chiếu + spread (giả định `A_DEBT_FIXED_MATURITY`).
+- Tranche thả nổi 10000 tái giá đầu mỗi kỳ.
+- Lịch lãi tách khỏi FCFF (`included_in_fcff=false`). WACC là giả định kịch bản riêng, không suy từ lãi vay.
+
+**Baseline `propagate` theo kỳ:**
+- Cùng exposure/cú sốc/đơn vị. Horizon = 365 (FY2026), 730 (FY2027) ngày từ 31/12/2025; trễ cạnh = 1 + 365·L. Hết hạn phòng hộ
+  là một cạnh âm trễ 366.
+- So sánh: bậc nhất chính xác + tương tác bậc hai chính xác = ΔEBIT; `propagate` khớp phần bậc nhất.
+- Giá trị thêm của Q08 chỉ là: tương tác chính xác, ΔNWC theo kỳ, cầu EBIT→NOPAT→FCFF, tách lãi vay, thiếu ⇒ UNKNOWN.
+  `propagate` không phải tổng FCFF nhiều kỳ.
+
+## 5. Q10 — BH-21, BH-25, BH-48 (sổ hiện hành, cấp NHỚ)
+
+- Đọc `library/kinh_nghiem/SO_KINH_NGHIEM.md` bằng `tools.experience_audit.parse_lessons`, ghim SHA-256. Ba dòng phải ở cấp
+  `NHỚ`.
+- `SourceAttribution("NHỚ", tác giả, tên sách)` tách từ cột nguồn. Đánh giá bằng `experience.evaluate_application`. Kho fact id:
+  `Q06:<tên>` đã RESOLVED và `ASSUMPTION:<id>` đã kiểm nhãn.
+
+| Bài | Đầu vào bắt buộc | Kết quả demo | Ảnh hưởng |
+|---|---|---|---|
+| BH-21 | trạng thái tín dụng/lãi suất as-of (`MARKET:CREDIT_CONDITIONS_ASOF`) | `INSUFFICIENT_EVIDENCE` | lịch lãi chỉ là số học kịch bản, không nói vị trí chu kỳ |
+| BH-25 | nhóm so sánh có quyền, cohort trưởng thành, khóa thời điểm (`PEER:ROIC_PERSISTENCE_COHORT_ASOF`) | `INSUFFICIENT_EVIDENCE`, `base_rate=UNKNOWN`, không tạo prior | nghiệm g không xếp hạng theo độ hợp lý |
+| BH-48 | nhãn giả định của mọi đầu vào FX/lãi suất | `APPLICABLE_FOR_RESEARCH` (attribution `UNVERIFIED`) | đầu vào vĩ mô gắn nhãn khác giả định ⇒ thẻ `BLOCKED` (`MACRO_INPUT_NOT_ASSUMPTION`) |
+
+- Mỗi bài: điều kiện/ngoại lệ, câu hỏi có thể bác bỏ, ảnh hưởng tới phân tích. `probability_adjustment=NONE`,
+  `decision_effect=NONE`.
+- Ba bài **không** là Q10 hoàn thành (`PARTIAL_3_LESSONS_NOT_Q10_COMPLETE`). Không học lại sách, không tăng quota.
+
+## 6. Thẻ, phát lại, CLI
+
+- `analyze(store, cutoff, assumptions, price, ledger)` ⇒ thẻ `Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1`, adapter `q08q10-slice-1`.
+  - `status` = `DIAGNOSTIC_ONLY`. Nếu một cổng chặn ⇒ `BLOCKED`, kèm `blocked_reasons`, không có `q09`.
+  - Các mục: `limits`, `as_of`, `q06` (facts + derived), `assumptions`, `q08`, `q09`, `q10`, `trace` (pin mã, gồm 12 tệp
+    q0607; pin đầu vào: chain head as-of, SHA giả định/giá/sổ), `card_sha256`.
+- Số hữu tỷ tuần tự hóa chính xác:
+  - thập phân hữu hạn khi mẫu số chỉ có ước 2 và 5;
+  - ngược lại `p/q` tối giản.
+- Đầu ra không có khóa chứa mean/average/point/action/buy/sell/target/quantity/order/trade (trừ `target_enterprise_value`,
+  `target_price`).
+- `replay(card, store, …)`:
+  - `REPLAY_MATCH` khi tính lại trùng SHA;
+  - `CARD_HASH_MISMATCH` khi thẻ bị sửa;
+  - `INPUT_PIN_MISMATCH` khi đầu vào đổi;
+  - `RUNNING_CODE_DIFFERS` khi mã đổi.
+- `python -m decision_support.q08q10_slice --demo`: in thẻ demo ra stdout, tất định, không ghi tệp.
+
+## 7. Bảng ca (khóa trước mã)
+
+| Nhóm | Ca | Kỳ vọng |
+|---|---|---|
+| Seed cầu | EBIT 10000, t 0,2, D&A 5000, Capex 9000, ΔNWC 1500; Δ(−1000, 0, +200, +100) | NOPAT 8000 → 7200, FCFF 2500 → 1400, ΔNOPAT −800, ΔFCFF −1100; thiếu Δ ⇒ `MISSING_INPUT` |
+| Q08 | ΔEBIT S1 FY2026/27 | −600 / +458,475 |
+| Q08 | ΔEBIT S2 FY2026/27 | −312,3 / −912,3 (trái dấu S1 ở FY2027) |
+| Q08 | ΔNWC S1 / S2 | 300, 150,4125 / 263,95, 0 |
+| Q08 | phòng hộ, pass-through | phòng hộ 600 chỉ FY2026; S1 pass-through FY2026 = 0 |
+| Q08 | lãi vay Δ FY2026/27 | 200 / 500, không vào FCFF; cú sốc lãi = 0 không đổi ΔFCFF |
+| Q08 | biên | thiếu ε ⇒ UNKNOWN; ε = 0 khai rõ ⇒ OK; cú sốc 0 ⇒ mọi Δ = 0; NaN/Inf/float/bool ⇒ `INVALID_INPUT` |
+| Q09 NOPAT₁ | BASELINE / S1 / S2 | 8660 / 8180 / 8410,16 (`DERIVED_FROM_BRIDGE`) |
+| Q09 | xuôi g = 0,05, ngược giá 12800 | EV và nghiệm khớp oracle; đối soát khác EV chính ở S1, không cộng |
+| D01 | P01 g 0,16 > ROIC 0,15; P02 g −0,2 | `OUTSIDE_DOMAIN` cả xuôi và ngược, cùng `domain_rule` |
+| D02 | P03 lãi 0 | OK; FCFF báo cáo 1060 với lãi 1800 ⇒ `INTEREST_DOUBLE_COUNT` |
+| D03 | P04 N 2, W 0,02, g_T 0,01, g 0,15 | xuôi `NEEDS_REVIEW` (101/102); ngược `UNIQUE_ROOT` + `ROOTS_NEED_REVIEW`, cùng `stability` |
+| D04 | P05 bỏ period/scope | `METADATA_INVALID`; nhãn tự khai `VERIFIED` ⇒ `CLAIM_NOT_ACCEPTED` |
+| D05 | P08 x(x + 10⁻¹⁶)² | −10⁻¹⁶ bội 2, 0 bội 1; P07 N = 1 ⇒ `CONSTANT_IN_G` |
+| D06 | P06 W 0,1, g_hi 0,09 | không `NEEDS_REVIEW`, nghiệm chính xác 0,05; g_hi 0,0901 ⇒ `NEEDS_REVIEW` |
+| Hồi quy | B1, B2, B3, B3b, B4, B6, B6m, B7, B8, B10, C1, C2, C4, C5, D1, D2, D9, D11, D12, B12 | như gói gốc (port) |
+| Cổng Q06 | thiếu, cutoff cũ, ambiguous, sai đơn vị, sai cơ sở kỳ, tỷ giá ngầm định lệch, tổng segment lệch | `BLOCKED` đúng mã |
+| As-of | revision ghi sau cutoff | thẻ cùng cutoff trùng SHA; cutoff sau dùng trị mới |
+| Phát lại | trùng / sửa thẻ / đổi giả định | `REPLAY_MATCH` / `CARD_HASH_MISMATCH` / `INPUT_PIN_MISMATCH` |
+| Bất biến | q0607 12/12 pin, store chỉ đọc, đầu vào không bị sửa, CLI tất định | đúng |
+
+## 8. Giới hạn
+
+- Exposure giữ ở mức FY2025 (không co giãn theo tăng trưởng). Không có stub kỳ:
+  - dòng tiền cuối năm t = 1..N tính từ ngày định giá;
+  - lệch giữa ngày định giá và 31/12 được ghi, không mô hình hóa.
+- Phương pháp chính một NOPAT₁ mang tác động FY2026 sang mọi năm sau. Đối soát hai kỳ cho thấy chênh lệch đó; không tự chọn
+  phương pháp "đúng".
+- Pass-through, độ trễ, độ co giãn, phòng hộ, ρ, WACC, ROIC đều là giả định synthetic chưa hiệu chỉnh. Không có dữ liệu thị
+  trường, nhóm so sánh hay quyền nguồn thật.
+- Oracle và fixture cùng ghế tác giả: hồi quy/kiểm tính toán, không phải holdout, không phải review khác hãng.

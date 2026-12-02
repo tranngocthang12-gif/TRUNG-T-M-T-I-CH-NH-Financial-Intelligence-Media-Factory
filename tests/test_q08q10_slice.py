@@ -1,0 +1,446 @@
+"""Lát cắt Q06 -> Q08 -> Q09 -> Q10 (SYNTHETIC ONLY, diagnostic_only) — khóa TRƯỚC mã thực thi.
+
+Hợp đồng: docs/Q08Q10_INTEGRATION.md. Kỳ vọng số học từ oracle độc lập `tests/_q08q10_oracle.py` (Fraction, không import
+mã thực thi) và số tính tay của seed cầu thống nhất #148/7351845835. Ca dương/âm/tamper/as-of/replay. Không phải holdout.
+"""
+import copy
+from dataclasses import replace
+from decimal import Decimal
+from fractions import Fraction as F
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import _q08q10_oracle as O                                                   # noqa: E402
+from decision_support import macro_bridge as M                               # noqa: E402
+from decision_support import q08q10_slice as S                               # noqa: E402
+from decision_support import valuation_constrained as V                      # noqa: E402
+from decision_support.q0607.facts_v2 import Times                            # noqa: E402
+from decision_support.q0607.registry import DocMeta                          # noqa: E402
+from decision_support.q0607.units import Quantity, Unit                      # noqa: E402
+
+CUTOFF = "2026-04-15T09:00:00+07:00"
+FORBIDDEN = {"mean", "average", "avg", "point", "recommend", "recommendation", "action", "buy", "sell", "target",
+             "quantity", "order", "trade"}
+ALLOWED_TARGET_KEYS = {"target_enterprise_value", "target_price"}
+Q0607_PINS = {
+    "__init__.py": "d1a344b6ab6a9c1499323c7a2063872f559987983b4d3bf67537fd550e23a4a6",
+    "ablation.py": "1a3709ab0c30e9ab5d534873c86e2df9f991a3d256a167bfd0c78616b308a229",
+    "constraints.py": "63b78940c1b3b7fdc81936359997288ed03baa693e59c8e014ceea4ef3e4ebeb",
+    "facts_v2.py": "b232f084ba24b6c745c444b339efab224e2b32bc5d952da66c125d12206febfb",
+    "hypothesis.py": "8c45e0dd8b23185fd5267d58b2e7fc7cf456267232c152b257da382470613165",
+    "kernel.py": "759bfeaeefc75f9f522e3daa1f91af673ddd1bd675bf39415e98421df2a7bde2",
+    "paper.py": "e78d3c290c6fa194307fd70343dbc07f3aaa481bb3a498b9435cd013937c7690",
+    "postmortem.py": "54053bbd799e46ff5966ab300488e8d098f8c3bb81d38b9f39877e4f51f4bd62",
+    "registry.py": "d949b0a5b741f092b89db76084c189a1d22493650a540254b8503e5feece1601",
+    "synth.py": "93ac37e5745f4662b7dc91beb7b1cf0e98584b529f931aa9e05d25557de9fb37",
+    "units.py": "10563978677fe0e98dedbef8478c766e65aa329618959a26c65f721c37b702f5",
+    "view.py": "ff49b21e54d5ca65242780c6399d4c7db2263ec6efd4101b82909acb4f09ad01",
+}
+X = O.exact_str
+P = O.parse_exact
+
+
+def keys(o):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield k
+            yield from keys(v)
+    elif isinstance(o, (list, tuple)):
+        for v in o:
+            yield from keys(v)
+
+
+_CACHE = {}
+
+
+def demo_card():
+    if "card" not in _CACHE:
+        store = S.demo_store()
+        _CACHE["card"] = S.analyze(store, cutoff=CUTOFF, assumptions=S.demo_assumptions(), price=S.demo_price(),
+                                   ledger=S.load_ledger())
+    return copy.deepcopy(_CACHE["card"])
+
+
+def run(versions=None, docmeta=None, known=None, *, cutoff=CUTOFF, assumptions=None, price=None):
+    v0, d0, k0 = S.steel_fixture()
+    store = S.build_store(v0 if versions is None else versions, d0 if docmeta is None else docmeta,
+                          k0 if known is None else known)
+    return S.analyze(store, cutoff=cutoff, assumptions=S.demo_assumptions() if assumptions is None else assumptions,
+                     price=S.demo_price() if price is None else price, ledger=S.load_ledger())
+
+
+class AcceptanceSeedTests(unittest.TestCase):
+    """#148/7351845835: kiểm cầu, không phải NOPAT_1."""
+
+    def test_unified_bridge_seed(self):
+        base = {"ebit": F(10000), "da": F(5000), "capex": F(9000), "delta_nwc": F(1500)}
+        delta = {"ebit": F(-1000), "da": F(0), "capex": F(200), "delta_nwc": F(100)}
+        out = M.period_bridge(base, delta, F(1, 5))
+        self.assertEqual((out["base"]["nopat"], out["base"]["fcff"]), (F(8000), F(2500)))
+        self.assertEqual((out["scenario"]["nopat"], out["scenario"]["fcff"]), (F(7200), F(1400)))
+        self.assertEqual((out["delta"]["nopat"], out["delta"]["fcff"]), (F(-800), F(-1100)))
+        self.assertEqual(out, O.bridge(base, delta, F(1, 5)))
+
+    def test_missing_delta_is_not_zero(self):
+        base = {"ebit": F(10000), "da": F(5000), "capex": F(9000), "delta_nwc": F(1500)}
+        with self.assertRaises(V.Refuse) as cm:
+            M.period_bridge(base, {"ebit": F(-1000), "capex": F(200), "delta_nwc": F(100)}, F(1, 5))
+        self.assertEqual(cm.exception.status, "MISSING_INPUT")
+        for bad in (float("nan"), 0.5, True, None):
+            with self.subTest(bad=bad), self.assertRaises(V.Refuse) as cm:
+                M.period_bridge(base, {"ebit": bad, "da": F(0), "capex": F(0), "delta_nwc": F(0)}, F(1, 5))
+            self.assertIn(cm.exception.status, {"INVALID_INPUT", "MISSING_INPUT"})
+
+
+class DemoCardTests(unittest.TestCase):
+    def test_card_identity_and_limits(self):
+        card = demo_card()
+        self.assertEqual(card["schema"], "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1")
+        self.assertEqual(card["adapter_version"], "q08q10-slice-1")
+        self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
+        lim = card["limits"]
+        self.assertEqual((lim["economic_edge"], lim["real_case"], lim["causal_attribution"]),
+                         ("NOT_VALIDATED", "REAL_CASE_PIT_ADAPTER_NOT_READY", "NOT_IDENTIFIED"))
+        self.assertIs(lim["real_case_authorized"], False)
+        self.assertIs(lim["decision_authorized"], False)
+        self.assertIs(lim["diagnostic_only"], True)
+        self.assertEqual(lim["q07_gate"], "NOT_INVOKED_UNCHANGED")
+        bad = {k for k in keys(card) if k not in ALLOWED_TARGET_KEYS and FORBIDDEN & set(k.lower().split("_"))}
+        self.assertFalse(bad, bad)
+        json.dumps(card, allow_nan=False)
+
+    def test_q06_facts_resolved_as_of_with_lineage_and_no_trust_upgrade(self):
+        card = demo_card()
+        facts = card["q06"]["facts"]
+        self.assertEqual(set(facts), set(O.FACTS) | {"interest_expense"})
+        for name, f in facts.items():
+            with self.subTest(name=name):
+                self.assertEqual(f["resolution"], "RESOLVED")
+                self.assertRegex(f["version_id"], r"^[0-9a-f]{64}$")
+                self.assertRegex(f["doc_sha256"], r"^[0-9a-f]{64}$")
+                self.assertLessEqual(V_ts(f["available_at"]), V_ts(CUTOFF))
+                self.assertLessEqual(V_ts(f["recorded_at"]), V_ts(CUTOFF))
+                self.assertEqual(f["key"][0], "SYNTHETIC")
+                self.assertEqual(f["key"][1], "SYNTH_STEEL")
+                self.assertEqual(f["evidence_label"], "SYNTHETIC_UNVERIFIED")
+                self.assertFalse(any(str(s).startswith("VERIFIED") for s in f["evidence_status"].values()))
+                if name in O.FACTS:
+                    self.assertEqual(P(f["value"]), O.FACTS[name])
+
+    def test_base_bridge_matches_oracle_and_names_formulas(self):
+        card = demo_card()
+        base = card["q08"]["base_bridge"]
+        want = O.base_bridge()
+        for k in ("ebit", "nopat", "da", "capex", "delta_nwc", "fcff", "net_reinvestment"):
+            self.assertEqual(P(base[k]), want[k], k)
+        d = card["q06"]["derived"]
+        for k in ("ebit", "capex", "delta_nwc", "gross_debt", "diluted_shares", "nwc_ratio", "domestic_allocation"):
+            self.assertTrue(d[k]["formula"] and d[k]["inputs"], k)
+        self.assertEqual(P(d["nwc_ratio"]["value"]), O.nwc_ratio())
+        self.assertNotIn("fcff_proxy", json.dumps(card))                  # không đổi tên proxy V3 thành FCFF
+
+    def test_q08_periodized_deltas_match_oracle(self):
+        card = demo_card()
+        for sid in O.SCENARIOS:
+            sc = card["q08"]["scenarios"][sid]
+            self.assertEqual(sc["status"], "OK")
+            want = O.scenario_periods(sid)
+            for per in O.PERIODS:
+                with self.subTest(sid=sid, per=per):
+                    got = sc["periods"][per]
+                    for part, v in want[per]["contributions"].items():
+                        self.assertEqual(got["contributions"][part], X(v), part)
+                    self.assertEqual(sum(P(v) for v in got["contributions"].values()), P(got["bridge"]["delta"]["ebit"]))
+                    for level in ("base", "delta", "scenario"):
+                        for k, v in want[per]["bridge"][level].items():
+                            self.assertEqual(got["bridge"][level][k], X(v), (level, k))
+                    self.assertEqual(got["delta_revenue"], X(want[per]["delta_revenue"]))
+                    self.assertEqual(got["bridge"]["level_basis"], "FY2025_STRUCTURE_HELD")
+
+    def test_competing_mechanisms_give_opposite_signs_conditionally(self):
+        card = demo_card()
+        s1 = P(card["q08"]["scenarios"]["S1_IMPORT_PARITY"]["periods"]["FY2027"]["bridge"]["delta"]["ebit"])
+        s2 = P(card["q08"]["scenarios"]["S2_DOMESTIC_COMPETITION"]["periods"]["FY2027"]["bridge"]["delta"]["ebit"])
+        self.assertEqual((s1, s2), (F("458.475"), F("-912.3")))
+        self.assertGreater(s1, 0)
+        self.assertLess(s2, 0)
+        s1p = card["q08"]["scenarios"]["S1_IMPORT_PARITY"]["periods"]
+        self.assertEqual(s1p["FY2026"]["contributions"]["commercial_pass_through"], "0")       # trễ 1 kỳ
+        self.assertEqual(s1p["FY2026"]["contributions"]["hedge_settlement"], "600")            # phòng hộ chỉ FY2026
+        self.assertEqual(s1p["FY2027"]["contributions"]["hedge_settlement"], "0")
+        self.assertEqual(card["q08"]["causal_status"], "CONDITIONAL_SCENARIO_NOT_CAUSAL")
+        for sid in ("S1_IMPORT_PARITY", "S2_DOMESTIC_COMPETITION"):
+            self.assertTrue(card["q08"]["scenarios"][sid]["refutation_conditions"])
+
+    def test_interest_is_separate_from_fcff_and_wacc(self):
+        card = demo_card()
+        sched = card["q08"]["interest_schedule"]
+        for per, rows in O.interest_schedule().items():
+            for k, v in rows.items():
+                self.assertEqual(sched["periods"][per][k], X(v), (per, k))
+        self.assertIs(sched["included_in_fcff"], False)
+        self.assertEqual(sched["wacc_link"], "NONE_WACC_IS_SEPARATE_SCENARIO_ASSUMPTION")
+        a = S.demo_assumptions()
+        a["A_RATE_SHOCK"]["value"] = "0"
+        card0 = run(assumptions=a)
+        for sid in O.SCENARIOS:
+            for per in O.PERIODS:
+                self.assertEqual(card0["q08"]["scenarios"][sid]["periods"][per]["bridge"]["delta"]["fcff"],
+                                 card["q08"]["scenarios"][sid]["periods"][per]["bridge"]["delta"]["fcff"])
+        self.assertEqual(card0["q08"]["interest_schedule"]["periods"]["FY2027"]["delta"], "0")
+
+    def test_periodized_propagate_baseline_comparison(self):
+        card = demo_card()
+        comp = card["q08"]["propagate_comparison"]
+        self.assertEqual(comp["baseline_function"], "decision_support.scenarios.propagate")
+        for sid in ("S1_IMPORT_PARITY", "S2_DOMESTIC_COMPETITION"):
+            for per in O.PERIODS:
+                row = comp["scenarios"][sid][per]
+                first, inter = P(row["first_order_exact"]), P(row["interaction_exact"])
+                self.assertEqual(first + inter, P(card["q08"]["scenarios"][sid]["periods"][per]["bridge"]["delta"]["ebit"]))
+                self.assertLessEqual(abs(F(row["propagate_delta_ebit"]) - first), F(1, 10 ** 6))
+                self.assertEqual(row["horizon_days"], {"FY2026": 365, "FY2027": 730}[per])
+        self.assertTrue(comp["value_added_note"])
+
+    def test_q09_uses_q06_and_q08_through_nopat1(self):
+        card = demo_card()
+        q9 = card["q09"]
+        for sid in O.SCENARIOS:
+            sc = q9["scenarios"][sid]
+            with self.subTest(sid=sid):
+                self.assertEqual(sc["nopat_next"]["value"], X(O.nopat_next(sid)))
+                self.assertEqual(sc["nopat_next"]["provenance"]["kind"], "DERIVED_FROM_BRIDGE")
+                self.assertEqual(sc["forward"]["status"], "OK")
+                self.assertEqual(P(sc["forward"]["enterprise_value"]), O.ev_two_stage(O.nopat_next(sid), O.G_FWD)[0])
+                self.assertEqual(P(sc["reconciliation"]["reconciliation_enterprise_value"]), O.reconciliation(sid))
+                self.assertEqual(sc["reconciliation"]["role"], "RECONCILIATION_ONLY_NOT_ADDED")
+                rv = sc["reverse"]
+                self.assertEqual(rv["status"], "UNIQUE_ROOT")
+                want = O.roots_by_scan(lambda g: O.ev_two_stage(O.nopat_next(sid), g)[0] - O.target_ev(),
+                                       *O.REVERSE_DOMAIN, steps=200)
+                self.assertLessEqual(abs(P(rv["roots"][0]["g_mid"]) - want[0]), F(1, 10 ** 12))
+                self.assertEqual(P(rv["target_enterprise_value"]), O.target_ev())
+        self.assertNotEqual(q9["scenarios"]["S1_IMPORT_PARITY"]["forward"]["enterprise_value"],
+                            q9["scenarios"]["S1_IMPORT_PARITY"]["reconciliation"]["reconciliation_enterprise_value"])
+        self.assertEqual(q9["primary_method"], "Q09_TWO_STAGE_LEAD_FROM_Q08_NOPAT1")
+        self.assertEqual(q9["interpretation_guard"], "NO_ROOT_AVERAGING_ROOTS_ARE_NOT_MARKET_BELIEF")
+
+    def test_sensitivity_region_not_a_single_answer(self):
+        card = demo_card()
+        grid = card["q09"]["sensitivity"]
+        self.assertEqual(len(grid["cells"]), 3 * 3 * 3)
+        for cell in grid["cells"]:
+            self.assertIn(cell["status"], {"UNIQUE_ROOT", "MULTIPLE_ROOTS", "NO_ROOT_PROVEN", "ROOT_CONTINUUM",
+                                           "NEEDS_REVIEW", "OUTSIDE_DOMAIN"})
+            self.assertLessEqual(P(cell["domain"][1]), P(cell["roic_new"]))      # miền tự tài trợ khai báo
+        self.assertEqual(grid["rule"], "DOMAIN_G_HI_CAPPED_AT_ROIC_NEW_DECLARED_MODEL_DOMAIN")
+
+    def test_q10_three_lessons_used_without_promotion(self):
+        card = demo_card()
+        q10 = card["q10"]
+        self.assertRegex(q10["ledger_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(q10["ledger_sha256"], hashlib.sha256(
+            (ROOT / "library/kinh_nghiem/SO_KINH_NGHIEM.md").read_bytes()).hexdigest())
+        les = q10["lessons"]
+        self.assertEqual(set(les), {"BH-21", "BH-25", "BH-48"})
+        self.assertEqual(les["BH-21"]["status"], "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(les["BH-25"]["status"], "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(les["BH-25"]["base_rate"], "UNKNOWN")
+        self.assertIs(les["BH-25"]["prior_created"], False)
+        self.assertEqual(les["BH-48"]["status"], "APPLICABLE_FOR_RESEARCH")
+        for lid, row in les.items():
+            with self.subTest(lid=lid):
+                self.assertEqual(row["source_tier"], "NHỚ")
+                self.assertEqual(row["attribution_status"], "UNVERIFIED")
+                self.assertEqual(row["profitability_status"], "UNTESTED")
+                self.assertEqual(row["probability_adjustment"], "NONE")
+                self.assertEqual(row["decision_effect"], "NONE")
+                self.assertTrue(row["falsifiable_question"] and row["effect_on_analysis"] and row["conditions"])
+        self.assertEqual(q10["completeness"], "PARTIAL_3_LESSONS_NOT_Q10_COMPLETE")
+
+    def test_q0607_tree_untouched_and_pinned_in_trace(self):
+        here = ROOT / "decision_support/q0607"
+        self.assertEqual({p.name for p in here.glob("*.py")}, set(Q0607_PINS))
+        for name, digest in Q0607_PINS.items():
+            self.assertEqual(hashlib.sha256((here / name).read_bytes()).hexdigest(), digest, name)
+        self.assertEqual(demo_card()["trace"]["code_pins"]["q0607"], Q0607_PINS)
+
+
+def V_ts(value):
+    from decision_support.q0607.facts_v2 import ts
+    return ts(value)
+
+
+class GateTests(unittest.TestCase):
+    """Cổng Q06/as-of/đơn vị/miền: fail closed, không tính Q08/Q09 khi thiếu điều kiện."""
+
+    def assertBlocked(self, card, token):
+        self.assertEqual(card["status"], "BLOCKED")
+        self.assertTrue(any(token in r for r in card["blocked_reasons"]), card["blocked_reasons"])
+        self.assertNotIn("q09", card)
+        self.assertIs(card["limits"]["decision_authorized"], False)
+
+    def test_missing_fact(self):
+        v, d, k = S.steel_fixture()
+        del v["import_cost_usd"]
+        self.assertBlocked(run(v, d, k), "NOT_AVAILABLE:import_cost_usd")
+
+    def test_stale_cutoff_does_not_fall_back(self):
+        self.assertBlocked(run(cutoff="2026-03-01T09:00:00+07:00"), "NOT_AVAILABLE:")
+
+    def test_ambiguous_observation(self):
+        v, d, k = S.steel_fixture()
+        orig = v["import_cost"]
+        doc = hashlib.sha256(b"SYNTHETIC_STEEL_PRESS_2026").hexdigest()
+        t = Times("2026-04-01T09:00:00+07:00", "2026-04-01T10:00:00+07:00", "2026-04-01T11:00:00+07:00",
+                  "2026-04-01T11:05:00+07:00")
+        v["import_cost_press"] = replace(orig, quantity=Quantity(Decimal(31000), orig.quantity.unit),
+                                         locator=replace(orig.locator, doc_sha256=doc), times=t,
+                                         source_doc_id="SYNTHETIC_STEEL_PRESS_2026")
+        self.assertBlocked(run(v, d, k), "AMBIGUOUS:import_cost")
+
+    def test_unit_and_currency_mismatch(self):
+        v, d, k = S.steel_fixture()
+        f = v["revenue_export_usd"]
+        v["revenue_export_usd"] = replace(f, quantity=Quantity(f.quantity.value, Unit("money", "VND", 6)))
+        self.assertBlocked(run(v, d, k), "UNIT_MISMATCH:revenue_export_usd")
+
+    def test_exposure_inconsistent_with_declared_fx(self):
+        v, d, k = S.steel_fixture()
+        f = v["revenue_export_usd"]
+        v["revenue_export_usd"] = replace(f, quantity=Quantity(Decimal(700), f.quantity.unit))
+        self.assertBlocked(run(v, d, k), "EXPOSURE_INCONSISTENT")
+
+    def test_segment_sum_mismatch(self):
+        v, d, k = S.steel_fixture()
+        f = v["revenue_domestic"]
+        v["revenue_domestic"] = replace(f, quantity=Quantity(Decimal(41000), f.quantity.unit))
+        self.assertBlocked(run(v, d, k), "SEGMENT_SUM_MISMATCH")
+
+    def test_period_basis_mismatch(self):
+        v, d, k = S.steel_fixture()
+        f = v["revenue_export_usd"]
+        from decision_support.q0607.facts_v2 import Period
+        v["revenue_export_usd"] = replace(f, period=Period("2025-10-01", "2025-12-31", "Q"))
+        self.assertBlocked(run(v, d, k), "NOT_AVAILABLE:revenue_export_usd")
+
+    def test_future_price_and_future_assumption_dates(self):
+        p = S.demo_price()
+        p["available_at"] = "2026-04-16T09:00:00+07:00"
+        self.assertBlocked(run(price=p), "AS_OF_VIOLATION")
+
+    def test_macro_inputs_must_be_assumptions_bh48(self):
+        a = S.demo_assumptions()
+        a["A_FX_SHOCK"]["kind"] = "Q06_RESOLVED_SYNTHETIC"
+        self.assertBlocked(run(assumptions=a), "MACRO_INPUT_NOT_ASSUMPTION:A_FX_SHOCK")
+        a = S.demo_assumptions()
+        a["A_RATE_SHOCK"]["kind"] = "FORECAST"
+        self.assertBlocked(run(assumptions=a), "MACRO_INPUT_NOT_ASSUMPTION:A_RATE_SHOCK")
+
+    def test_nonfinite_assumptions_are_structured(self):
+        for bad in ("NaN", "Infinity", 0.1, True, "1e400"):
+            a = S.demo_assumptions()
+            a["A_FX_SHOCK"]["value"] = bad
+            with self.subTest(bad=bad):
+                self.assertBlocked(run(assumptions=a), "INVALID_INPUT:A_FX_SHOCK")
+
+    def test_missing_elasticity_is_unknown_not_zero(self):
+        a = S.demo_assumptions()
+        del a["scenarios"]["S2_DOMESTIC_COMPETITION"]["demand_elasticity"]
+        card = run(assumptions=a)
+        self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
+        s2 = card["q08"]["scenarios"]["S2_DOMESTIC_COMPETITION"]
+        self.assertEqual(s2["status"], "UNKNOWN")
+        self.assertEqual(s2["missing"], ["demand_elasticity"])
+        self.assertNotIn("periods", s2)
+        self.assertEqual(card["q09"]["scenarios"]["S2_DOMESTIC_COMPETITION"]["status"], "NOT_COMPUTED_Q08_UNKNOWN")
+        self.assertEqual(card["q09"]["scenarios"]["S1_IMPORT_PARITY"]["forward"]["status"], "OK")
+        a = S.demo_assumptions()
+        a["scenarios"]["S2_DOMESTIC_COMPETITION"]["demand_elasticity"]["value"] = "0"     # 0 khai rõ là hợp lệ
+        card = run(assumptions=a)
+        self.assertEqual(card["q08"]["scenarios"]["S2_DOMESTIC_COMPETITION"]["status"], "OK")
+        self.assertEqual(card["q08"]["scenarios"]["S2_DOMESTIC_COMPETITION"]["periods"]["FY2026"]["contributions"]
+                         ["demand_volume"], "0")
+
+    def test_zero_shock_gives_exact_zero_deltas(self):
+        a = S.demo_assumptions()
+        a["A_FX_SHOCK"]["value"] = "0"
+        a["A_RATE_SHOCK"]["value"] = "0"
+        card = run(assumptions=a)
+        base = card["q09"]["scenarios"]["BASELINE"]["nopat_next"]["value"]
+        for sid in O.SCENARIOS:
+            for per in O.PERIODS:
+                self.assertTrue(all(v == "0" for v in card["q08"]["scenarios"][sid]["periods"][per]["bridge"]["delta"].values()))
+            self.assertEqual(card["q09"]["scenarios"][sid]["nopat_next"]["value"], base)
+
+
+class ReplayAndAsOfTests(unittest.TestCase):
+    def test_deterministic_and_read_only(self):
+        store = S.demo_store()
+        a, p, led = S.demo_assumptions(), S.demo_price(), S.load_ledger()
+        a0, p0 = copy.deepcopy(a), copy.deepcopy(p)
+        n, head = len(store.log), store.chain_head()
+        c1 = S.analyze(store, cutoff=CUTOFF, assumptions=a, price=p, ledger=led)
+        c2 = S.analyze(store, cutoff=CUTOFF, assumptions=a, price=p, ledger=led)
+        self.assertEqual(c1, c2)
+        self.assertEqual((len(store.log), store.chain_head()), (n, head))
+        self.assertEqual((a, p), (a0, p0))
+        self.assertRegex(c1["card_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_replay_match_and_tamper(self):
+        store = S.demo_store()
+        kw = dict(assumptions=S.demo_assumptions(), price=S.demo_price(), ledger=S.load_ledger())
+        card = S.analyze(store, cutoff=CUTOFF, **kw)
+        self.assertEqual(S.replay(card, store, **kw)["status"], "REPLAY_MATCH")
+        bad = copy.deepcopy(card)
+        bad["q08"]["scenarios"]["S1_IMPORT_PARITY"]["periods"]["FY2026"]["bridge"]["delta"]["ebit"] = "-1"
+        self.assertEqual(S.replay(bad, store, **kw)["status"], "CARD_HASH_MISMATCH")
+        a = S.demo_assumptions()
+        a["A_RHO"]["value"] = "0.13"
+        self.assertEqual(S.replay(card, store, **dict(kw, assumptions=a))["status"], "INPUT_PIN_MISMATCH")
+
+    def test_future_restatement_does_not_change_as_of_card(self):
+        v, d, k = S.steel_fixture()
+        orig = v["import_cost"]
+        doc = hashlib.sha256(b"SYNTHETIC_STEEL_FY2025_RESTATED").hexdigest()
+        t = Times("2026-06-28T09:00:00+07:00", "2026-06-30T08:00:00+07:00", "2026-06-30T10:00:00+07:00",
+                  "2026-06-30T10:05:00+07:00")
+        restated = replace(orig, quantity=Quantity(Decimal(30500), orig.quantity.unit),
+                           locator=replace(orig.locator, doc_sha256=doc), times=t,
+                           source_doc_id="SYNTHETIC_STEEL_FY2025_RESTATED", relation="RESTATEMENT",
+                           relates_to=orig.version_id)
+        d2 = list(d) + [DocMeta(doc, "2025-12-31", "CONSOLIDATED", "SYNTHETIC_FILING_INDEX", amends=d[0].doc_sha256)]
+        k2 = dict(k, **{doc: t.recorded_at})
+        before = run()
+        v2 = dict(v, import_cost_restated=restated)
+        after_same_cutoff = run(v2, d2, k2)
+        self.assertEqual(after_same_cutoff["card_sha256"], before["card_sha256"])
+        later = run(v2, d2, k2, cutoff="2026-07-01T09:00:00+07:00",
+                    price=dict(S.demo_price(), price_date="2026-06-30", available_at="2026-06-30T15:30:00+07:00"))
+        self.assertEqual(later["status"], "BLOCKED")          # trị mới phá đối chiếu tỷ giá ngầm định khai báo
+        self.assertTrue(any("EXPOSURE_INCONSISTENT" in r for r in later["blocked_reasons"]))
+        self.assertEqual(later["q06"]["facts"]["import_cost"]["value"], "30500")
+        self.assertEqual(later["q06"]["facts"]["import_cost"]["version_id"], restated.version_id)
+
+
+class CliTests(unittest.TestCase):
+    def test_demo_entrypoint_is_deterministic(self):
+        cmd = [sys.executable, "-m", "decision_support.q08q10_slice", "--demo"]
+        a = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=300)
+        b = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=300)
+        self.assertEqual(a.returncode, 0, a.stderr)
+        self.assertEqual(a.stdout, b.stdout)
+        card = json.loads(a.stdout)
+        self.assertEqual((card["schema"], card["status"]), ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1", "DIAGNOSTIC_ONLY"))
+
+
+if __name__ == "__main__":
+    unittest.main()
