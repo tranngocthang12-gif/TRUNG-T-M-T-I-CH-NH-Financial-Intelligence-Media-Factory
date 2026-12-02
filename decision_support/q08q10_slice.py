@@ -32,8 +32,12 @@ from .q0607.registry import DocMeta
 from .q0607.synth import populate
 from .q0607.units import Quantity, Rounding, Unit
 
-ADAPTER_VERSION = "q08q10-slice-1"
-CARD_SCHEMA = "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1"
+ADAPTER_VERSION = "q08q10-slice-2"           # lệnh 12: miền 1+p/1+v, truyền lý do Q08→Q09, ngữ nghĩa g, đối soát lãi
+CARD_SCHEMA = "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2"
+SUPERSEDED_SCHEMAS = ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1",)
+BLOCKED_NOTES = {"UNKNOWN": "thiếu tham số cơ chế: không tính, không gán 0",
+                 "OUTSIDE_DOMAIN": "ngoài miền mô hình tuyến tính (1+p > 0, 1+v > 0 mọi kỳ): không tính kịch bản, không clamp",
+                 "UNSUPPORTED": "cơ chế không xác định cho exposure này: fail closed, không phải dữ liệu thiếu"}
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LEDGER_PATH = ROOT / "library/kinh_nghiem/SO_KINH_NGHIEM.md"
 ENTITY, SCOPE, NAMESPACE = "SYNTH_STEEL", "CONSOLIDATED", "SYNTHETIC"
@@ -82,6 +86,8 @@ ASSUMPTION_UNITS = {"A_FX_BASE": "VND_PER_USD", "A_FX_SHOCK": "FRACTION", "A_RAT
                     "A_RT": "RATE_PER_YEAR", "A_G_FORWARD": "RATE_PER_YEAR", "A_DA_SHOCK": "VND_BN",
                     "A_CAPEX_SHOCK": "VND_BN"}
 SCENARIO_PARAM_UNITS = {"pass_through": "FRACTION", "pass_through_lag_periods": "PERIODS", "demand_elasticity": "ELASTICITY"}
+ALLOWED_EXACT_KEYS = frozenset({"target_enterprise_value", "target_price",   # định danh đại lượng, không phải lệnh/khối lượng
+                                "implied_growth_quantity"})                     # tên trường do lệnh 12 chỉ định
 FORBIDDEN_KEY_TOKENS = frozenset({"mean", "average", "avg", "point", "recommend", "recommendation", "action", "buy", "sell",
                                   "target", "quantity", "order", "trade"})
 
@@ -532,19 +538,26 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
            "excluded_channels": assumptions.get("excluded_channels", {}), "scenarios": {}}
     paths, comparisons = {}, {}
     for sid in SCENARIO_IDS:
+        declared = "NO_SHOCK" if mechs[sid] is None else {
+            "label": assumptions["scenarios"][sid].get("label"), **{k: mechs[sid][k] for k in M.MECHANISM_PARAMS},
+            "hedge_ratio": mechs[sid]["hedge_ratio"], "hedge_periods": mechs[sid]["hedge_periods"]}
         try:
             mo = M.mechanism_deltas(expo, a["A_FX_SHOCK"], mechs[sid])
-            if mo["status"] == "UNKNOWN":
-                q08["scenarios"][sid] = {"status": "UNKNOWN", "missing": mo["missing"],
-                                         "note": "thiếu tham số cơ chế: không tính, không gán 0"}
-                comparisons[sid] = {"status": "NOT_COMPUTED_Q08_UNKNOWN"}
+            if mo["status"] != "OK":                      # UNKNOWN / OUTSIDE_DOMAIN / UNSUPPORTED: chặn cả kịch bản
+                q08["scenarios"][sid] = {
+                    "status": mo["status"], "reason": mo.get("reason") or "MISSING_MECHANISM_PARAMETERS: "
+                    + ",".join(mo.get("missing", [])), "missing": mo.get("missing", []),
+                    "violations": mo.get("violations", []), "mechanism": declared,
+                    "note": BLOCKED_NOTES.get(mo["status"], "kịch bản bị chặn")}
+                comparisons[sid] = {"status": f"NOT_COMPUTED_Q08_{mo['status']}"}
                 continue
             path = M.scenario_path(base_levels, mo, d["nwc_ratio"]["value"], tax, da_shock=a["A_DA_SHOCK"],
                                    capex_shock=a["A_CAPEX_SHOCK"])
             comparisons[sid] = M.propagate_comparison(expo, a["A_FX_SHOCK"], mechs[sid], mo)
         except V.Refuse as exc:
-            q08["scenarios"][sid] = {"status": exc.status, "missing": [], "note": exc.reason}
-            comparisons[sid] = {"status": "NOT_COMPUTED"}
+            q08["scenarios"][sid] = {"status": exc.status, "reason": exc.reason, "missing": [], "violations": [],
+                                     "mechanism": declared, "note": BLOCKED_NOTES.get(exc.status, "kịch bản bị chặn")}
+            comparisons[sid] = {"status": f"NOT_COMPUTED_Q08_{exc.status}"}
             continue
         paths[sid] = path
         per = {}
@@ -553,10 +566,7 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
                           "domestic_price_change": row["domestic_price_change"],
                           "domestic_volume_change": row["domestic_volume_change"],
                           "bridge": dict(row["bridge"], level_basis="FY2025_STRUCTURE_HELD")}
-        entry = {"status": "OK", "mechanism": "NO_SHOCK" if mechs[sid] is None else
-                 {"label": assumptions["scenarios"][sid].get("label"), **{k: mechs[sid][k] for k in M.MECHANISM_PARAMS},
-                  "hedge_ratio": mechs[sid]["hedge_ratio"], "hedge_periods": mechs[sid]["hedge_periods"]},
-                 "periods": per, "refutation_conditions": []}
+        entry = {"status": "OK", "mechanism": declared, "periods": per, "refutation_conditions": []}
         if mechs[sid] is not None:
             for label, row in path.items():
                 entry["refutation_conditions"].append({
@@ -569,10 +579,20 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
         {"fixed": facts["debt_fixed"]["value"], "floating": facts["debt_floating"]["value"],
          "fixed_rate": facts["debt_fixed_rate"]["value"], "floating_spread": facts["debt_floating_spread"]["value"]},
         a["A_RATE_REF_BASE"], a["A_RATE_SHOCK"], a["A_DEBT_FIXED_MATURITY"])
-    q08["interest_schedule"]["fy2025_fact_check"] = {
-        "interest_expense_fact": facts["interest_expense"]["value"],
-        "schedule_at_base_rates": facts["debt_fixed"]["value"] * facts["debt_fixed_rate"]["value"]
-        + facts["debt_floating"]["value"] * (a["A_RATE_REF_BASE"] + facts["debt_floating_spread"]["value"])}
+    fact = facts["interest_expense"]
+    sched = facts["debt_fixed"]["value"] * facts["debt_fixed_rate"]["value"] \
+        + facts["debt_floating"]["value"] * (a["A_RATE_REF_BASE"] + facts["debt_floating_spread"]["value"])
+    q08["interest_schedule"]["fy2025_fact_check"] = {          # N2: đối soát có trạng thái; không truyền vào FCFF/WACC
+        "interest_expense_fact": {"value": fact["value"], "period": {"start": BASE_START, "end": BASE_END, "basis": "FY"},
+                                  "version_id": fact["version_id"], "evidence_label": fact["evidence_label"]},
+        "schedule_at_base_rates": {"value": sched, "basis": "dư nợ 31/12/2025 × (lãi cố định | A_RATE_REF_BASE + spread)",
+                                   "inputs": ["debt_fixed", "debt_fixed_rate", "debt_floating", "debt_floating_spread",
+                                              "ASSUMPTION:A_RATE_REF_BASE"]},
+        "difference": sched - fact["value"],
+        "status": "CONSISTENT_AT_DECLARED_BASIS" if sched == fact["value"] else "MISMATCH_NEEDS_REVIEW",
+        "comparability": "dòng chảy FY2025 so với dư nợ cuối kỳ và lãi tham chiếu giả định cho kỳ dự báo: khớp không chứng "
+                         "minh lịch đúng, lệch không tự kết luận dữ kiện sai",
+        "effect_on_fcff_wacc": "NONE"}
     q08["propagate_comparison"] = {
         "baseline_function": "decision_support.scenarios.propagate", "scenarios": {
             sid: (c["periods"] if c.get("status") == "OK" else c) for sid, c in comparisons.items() if sid != "BASELINE"},
@@ -605,8 +625,10 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
         return s
     dom = a["A_REVERSE_DOMAIN"]
     for sid in SCENARIO_IDS:
-        if sid not in paths:
-            q09["scenarios"][sid] = {"status": "NOT_COMPUTED_Q08_UNKNOWN", "missing": q08["scenarios"][sid].get("missing")}
+        if sid not in paths:                         # N1: giữ nguyên lý do Q08; không gọi Q09 cho kịch bản bị chặn
+            src = q08["scenarios"][sid]
+            q09["scenarios"][sid] = {"status": f"NOT_COMPUTED_Q08_{src['status']}", "source_status": src["status"],
+                                     "source_reason": src.get("reason"), "missing": src.get("missing", [])}
             continue
         d1, d2 = paths[sid]["FY2026"]["bridge"]["delta"], paths[sid]["FY2027"]["bridge"]["delta"]
         try:
@@ -643,7 +665,9 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
                 "reconciliation_enterprise_value": decimal12(rc["reconciliation_enterprise_value"])
                 if rc["status"] == "OK" else None,
                 "reconciliation_difference": decimal12(rc["difference"]) if rc["status"] == "OK" else None}
-    q09["baseline_main"] = _baseline_main(base_br, d, price, a)
+    base_sc = q09["scenarios"].get("BASELINE", {})
+    q09["baseline_main"] = _baseline_main(base_br, d, price, a, nopat_next_baseline=(
+        base_sc["nopat_next"]["value"] if base_sc.get("status") == "COMPUTED" else None))
     card["q09"] = q09
 
     # ---------------- Q10
@@ -651,22 +675,32 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
                        roic_new=a["A_ROIC_NEW"], rate_shock=a["A_RATE_SHOCK"])
     card["status"] = "DIAGNOSTIC_ONLY"
     out = _finish(card, store, cutoff, assumptions, price, ledger)
-    bad = sorted({k for k in _keys(out) if k not in ("target_enterprise_value", "target_price")
-                  and FORBIDDEN_KEY_TOKENS & set(k.lower().split("_"))})
+    bad = sorted({k for k in _keys(out) if k not in ALLOWED_EXACT_KEYS and FORBIDDEN_KEY_TOKENS & set(k.lower().split("_"))})
     if bad:                                                   # bất biến: không bao giờ phát khóa hành động/khối lượng
         raise AssertionError(f"forbidden output keys: {bad}")
     return out
 
 
-def _baseline_main(base_br, d, price, a):
+def _baseline_main(base_br, d, price, a, *, nopat_next_baseline=None):
     """Baseline thực của main (`valuation.dcf`/`implied_growth`/`expectation_surface`, float, FCFF tăng trưởng cố định với
-    tái đầu tư ngầm định) trên CÙNG giá, nợ ròng, cổ phiếu, WACC, g_T, số năm. Mô hình khác nên chỉ đối chiếu, không chấm đúng/sai."""
-    fcff0, rr0 = base_br["fcff"], base_br["reinvestment_rate"]
+    tái đầu tư ngầm định) trên CÙNG giá, nợ ròng, cổ phiếu, WACC, g_T, số năm. Mô hình khác nên chỉ đối chiếu, không chấm đúng/sai.
+
+    Lệnh 12 (E163-2): nghiệm của main là tăng trưởng FCFF, không phải tăng trưởng NOPAT. Ánh xạ sang RR/ROIC chỉ có nghĩa dưới
+    giả định phản thực tế (g_NOPAT = g_FCFF, RR ổn định, ROIC_mới cho tái đầu tư, g = ROIC × RR), không phải yêu cầu của baseline."""
+    fcff0, rr0, nopat0 = base_br["fcff"], base_br.get("reinvestment_rate"), base_br.get("nopat")
     kw = {"base_fcff": float(fcff0), "years": a["A_YEARS"], "net_debt": float(d["net_debt"]["value"]),
           "shares": float(d["diluted_shares"]["value"] / 1000)}                       # tỷ cp: VND_BN / tỷ cp = VND/cp
+    if nopat_next_baseline is None or nopat0 is None or nopat0 <= 0:
+        step = {"value": None, "status": "NOT_AVAILABLE", "note": "không có NOPAT_1 BASELINE hoặc NOPAT_0 không dương"}
+    else:
+        step = {"value": nopat_next_baseline / nopat0 - 1,
+                "from": {"measure": "NOPAT_0", "period": "FY2025", "source": "Q06 -> fcff_bridge"},
+                "to": {"measure": "NOPAT_1_BASELINE", "period": "FY2026",
+                       "source": "chuyển kỳ NOPAT_0 + rho * NR_0 (giả định A_RHO)"},
+                "note": "một bước chuyển kỳ, không phải tăng trưởng dài hạn; không so trực tiếp với g FCFF của baseline"}
     out = {"functions": "decision_support.valuation.dcf / implied_growth / expectation_surface (main, không đổi)",
            "model": "FCFF_0 tăng trưởng cố định g trong N năm, tái đầu tư ngầm định; không ràng buộc ROIC",
-           "base_fcff_fy2025": fcff0, "base_reinvestment_rate_fy2025": rr0}
+           "base_fcff_fy2025": fcff0, "base_reinvestment_rate_fy2025": rr0, "nopat_growth_first_step": step}
     if fcff0 <= 0:
         out["status"] = "BASELINE_REJECTS_NONPOSITIVE_FCFF"
         return out
@@ -681,15 +715,28 @@ def _baseline_main(base_br, d, price, a):
         out["status"] = f"BASELINE_REFUSED:{exc}"
         return out
     g = rev.get("growth")
+    if rr0 is None:
+        roic_cf, roic_reason = None, "BASE_REINVESTMENT_RATE_UNDEFINED"
+    elif rr0 == 0:
+        roic_cf, roic_reason = None, "BASE_REINVESTMENT_RATE_ZERO"
+    else:
+        roic_cf, roic_reason = (None if g is None else g / float(rr0)), (None if g is not None else "NO_BASELINE_SOLUTION")
+    counterfactual = {
+        "label": "COUNTERFACTUAL_ONLY_NOT_A_REQUIREMENT", "is_requirement_of_baseline": False,
+        "conditions": ["g_NOPAT = g_FCFF (cùng tốc độ)", "RR ổn định qua các kỳ", "ROIC_mới áp dụng cho tái đầu tư ròng",
+                       "g = ROIC × RR"],
+        "rr_if_conditions_hold_at_roic_new": None if g is None else g / float(a["A_ROIC_NEW"]),
+        "roic_if_conditions_hold_at_base_rr": roic_cf, "roic_if_conditions_hold_at_base_rr_reason": roic_reason,
+        "counterexample_note": "NOPAT 100 -> 100 với RR 0,5 -> 0,36 cho FCFF 50 -> 64 (+28%) dù g_NOPAT = 0: g của FCFF "
+                               "không suy ra RR hay ROIC bắt buộc"}
     out.update(status="COMPUTED", forward_value_per_share=fwd["value_per_share"],
                forward_pv_terminal_fraction=fwd["pv_terminal_fraction"], implied_growth_status=rev["status"],
-               implied_growth=g,
-               required_roic_at_base_reinvestment_rate=None if g is None else g / float(rr0),
-               reinvestment_rate_needed_at_constrained_roic_new=None if g is None else g / float(a["A_ROIC_NEW"]),
+               implied_growth_quantity="FCFF", implied_fcff_growth=g, counterfactual_mapping=counterfactual,
                surface=[{"discount_rate": x.get("discount_rate"), "status": x["status"], "growth": x.get("growth")}
                         for x in surface],
-               reading="Baseline cho một g của FCFF; nếu g/ROIC_new > 1 thì g đó vượt miền tự tài trợ khai báo của mô hình "
-                       "ràng buộc. Hai mô hình khác giả định; không kết luận mô hình nào đúng hay có lợi thế kinh tế.")
+               reading="Baseline cho một g của FCFF (tái đầu tư ngầm định, không ràng buộc ROIC); mô hình ràng buộc cho g của "
+                       "NOPAT. Hai đại lượng và hai giả định khác nhau; không kết luận mô hình nào đúng, không suy RR bắt buộc, "
+                       "không kết luận lợi thế kinh tế.")
     return out
 
 
@@ -705,6 +752,11 @@ def _keys(o):
 
 def replay(card, store, *, assumptions, price, ledger):
     """Phát lại từ đầu vào lưu giữ: hash thẻ, pin mã, pin đầu vào, rồi tính lại trùng SHA."""
+    if isinstance(card, dict) and card.get("schema") in SUPERSEDED_SCHEMAS:
+        return {"status": "CARD_SCHEMA_SUPERSEDED",
+                "reasons": [f"{card['schema']} (adapter {card.get('adapter_version')}) có ngữ nghĩa cũ; {CARD_SCHEMA} thay đổi "
+                            "miền Q08, truyền lý do Q08->Q09, nghĩa tăng trưởng và đối soát lãi (lệnh 12). Không repin; "
+                            "chạy lại analyze với mã hiện hành."]}
     if not isinstance(card, dict) or card.get("schema") != CARD_SCHEMA:
         return {"status": "NOT_A_CARD", "reasons": ["schema"]}
     body = {k: v for k, v in card.items() if k != "card_sha256"}

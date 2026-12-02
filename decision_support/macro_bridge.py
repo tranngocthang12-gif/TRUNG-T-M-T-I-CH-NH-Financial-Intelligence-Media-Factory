@@ -5,6 +5,9 @@ Hàm thuần, `Fraction` chính xác. Hợp đồng: docs/Q08Q10_INTEGRATION.md 
   Mọi khoản phải khai rõ; thiếu ⇒ MISSING_INPUT (không tự điền 0).
 * `mechanism_deltas`: ΔEBIT từng kỳ theo exposure có đơn vị. Phòng hộ tài chính và chuyển giá thương mại là hai cơ chế
   riêng trên hai dòng khác nhau; tổng các đóng góp đúng bằng ΔEBIT. Thiếu pass-through/độ trễ/độ co giãn ⇒ UNKNOWN.
+  Miền mô hình tuyến tính (lệnh 12, §10.1): hệ số mức giá 1+p > 0 và mức lượng 1+v > 0 ở MỌI kỳ, kiểm chính xác trước khi
+  dựng cầu; vi phạm (kể cả biên = 0) ⇒ OUTSIDE_DOMAIN có chẩn đoán, không clamp. Không có doanh thu nội địa mà có cơ chế
+  nội địa ⇒ UNSUPPORTED trước mọi phép chia (fail closed; chưa có nhánh không-nội-địa).
 * `interest_schedule`: lãi vay chỉ đổi khi nợ tái giá đúng kỳ; tách khỏi FCFF và không suy WACC.
 * `propagate_comparison`: baseline `scenarios.propagate` theo kỳ, cùng exposure/cú sốc/đơn vị; `propagate` vẫn là thay đổi
   mức theo DAG/độ trễ cộng dồn, không phải tổng FCFF nhiều kỳ.
@@ -14,7 +17,7 @@ from fractions import Fraction
 from .scenarios import TransmissionEdge, propagate
 from .valuation_constrained import Refuse, exact, fcff_identity
 
-MECHANISM_VERSION = "q08-fx-rate-2period-1"
+MECHANISM_VERSION = "q08-fx-rate-2period-2"
 PERIOD_LABELS = ("FY2026", "FY2027")
 DAYS_PER_PERIOD = 365
 CONTRIBUTIONS = ("export_translation", "import_cost_spot", "hedge_settlement", "commercial_pass_through", "demand_volume")
@@ -104,11 +107,30 @@ def mechanism_deltas(expo, fx_shock, mech, periods=PERIOD_LABELS):
     m, missing = _mechanism(mech)
     if missing:
         return {"status": "UNKNOWN", "missing": missing}
+    declared = {"pass_through": m["pi"], "pass_through_lag_periods": m["lag"], "demand_elasticity": m["eps"],
+                "hedge_ratio": m["h"], "hedge_periods": list(m["hedge_periods"])}
     s0, rd, opex, alpha = expo["fx_base"], expo["revenue_domestic"], expo["other_cash_opex"], expo["alpha"]
     imp_usd, exp_usd = expo["import_cost_usd"], expo["revenue_export_usd"]
+    if rd == 0:
+        return {"status": "UNSUPPORTED", "mechanism": declared,
+                "reason": "NO_DOMESTIC_REVENUE: cơ chế chuyển giá/cầu nội địa không xác định khi doanh thu nội địa = 0; "
+                          "nhánh không-nội-địa chưa có hợp đồng (fail closed, không phải dữ liệu thiếu)"}
+    levels, violations = {}, []
     for t, label in enumerate(periods, 1):
         p = m["pi"] * alpha * _bn(imp_usd, s0) * s / rd if t >= 1 + m["lag"] else Fraction(0)
         v = m["eps"] * p
+        levels[label] = (p, v)
+        rule = (["PRICE_LEVEL_FACTOR_NONPOSITIVE"] if 1 + p <= 0 else []) + \
+               (["VOLUME_LEVEL_FACTOR_NONPOSITIVE"] if 1 + v <= 0 else [])
+        if rule:
+            violations.append({"period": label, "p": p, "v": v, "price_level_factor": 1 + p, "volume_level_factor": 1 + v,
+                               "domestic_revenue_level": rd * (1 + p) * (1 + v), "rule": "+".join(rule)})
+    if violations:
+        return {"status": "OUTSIDE_DOMAIN", "mechanism": declared, "violations": violations,
+                "reason": "LINEAR_LEVEL_FACTOR_NONPOSITIVE: mô hình tuyến tính cần 1+p > 0 và 1+v > 0 ở mọi kỳ; "
+                          "không clamp, không dùng kỳ còn lại"}
+    for t, label in enumerate(periods, 1):
+        p, v = levels[label]
         parts = {
             "export_translation": _bn(exp_usd, s0) * s,
             "import_cost_spot": -_bn(imp_usd, s0) * s,
@@ -161,8 +183,12 @@ def propagate_comparison(expo, fx_shock, mech, mech_out, periods=PERIOD_LABELS):
 
     Trả phần bậc nhất chính xác, tương tác bậc hai chính xác (= ΔEBIT - bậc nhất) và kết quả float của `propagate`.
     """
-    if mech is None or mech_out.get("status") != "OK":
-        return {"status": "NOT_COMPUTED_Q08_UNKNOWN" if mech is not None else "NO_SHOCK"}
+    if mech is None:
+        return {"status": "NO_SHOCK"}
+    if mech_out.get("status") != "OK":
+        return {"status": f"NOT_COMPUTED_Q08_{mech_out.get('status')}"}
+    if expo["revenue_domestic"] == 0:
+        return {"status": "UNSUPPORTED_NO_DOMESTIC_REVENUE"}
     m, _ = _mechanism(mech)
     s, s0 = exact(fx_shock, "fx_shock"), expo["fx_base"]
     imp, net, cb = _bn(expo["import_cost_usd"], s0), _bn(expo["net_short_usd"], s0), expo["contribution_base"]
