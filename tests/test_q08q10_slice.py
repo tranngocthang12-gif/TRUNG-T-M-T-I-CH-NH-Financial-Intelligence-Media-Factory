@@ -204,7 +204,7 @@ class DemoCardTests(unittest.TestCase):
         for sid in ("S1_IMPORT_PARITY", "S2_DOMESTIC_COMPETITION"):
             for per in O.PERIODS:
                 row = comp["scenarios"][sid][per]
-                first, inter = P(row["first_order_exact"]), P(row["interaction_exact"])
+                first, inter = P(row["linear_terms_exact"]), P(row["interaction_exact"])
                 self.assertEqual(first + inter, P(card["q08"]["scenarios"][sid]["periods"][per]["bridge"]["delta"]["ebit"]))
                 self.assertLessEqual(abs(F(row["propagate_delta_ebit"]) - first), F(1, 10 ** 6))
                 self.assertEqual(row["horizon_days"], {"FY2026": 365, "FY2027": 730}[per])

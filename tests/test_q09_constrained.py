@@ -26,9 +26,9 @@ FORBIDDEN = {"mean", "average", "avg", "point", "recommend", "recommendation", "
 ALLOWED_TARGET_KEYS = {"target_enterprise_value", "target_price"}
 
 
-def _q(value, unit, currency, period, ref, kind="Q06_RESOLVED_SYNTHETIC", **over):
-    d = {"value": value, "unit": unit, "currency": currency, "entity": "SYNTH_STEEL", "scope": "CONSOLIDATED",
-         "period": dict(period), "available_at": AVAIL, "provenance": {"kind": kind, "ref": f"test:{ref}"}}
+def _q(value, unit_, currency_, period_, ref, kind="Q06_RESOLVED_SYNTHETIC", **over):
+    d = {"value": value, "unit": unit_, "currency": currency_, "entity": "SYNTH_STEEL", "scope": "CONSOLIDATED",
+         "period": dict(period_), "available_at": AVAIL, "provenance": {"kind": kind, "ref": f"test:{ref}"}}
     d.update(over)
     return d
 
