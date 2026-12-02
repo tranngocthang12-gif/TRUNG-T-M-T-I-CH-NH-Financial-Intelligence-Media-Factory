@@ -22,6 +22,7 @@ import sys
 
 from . import macro_bridge as M
 from . import valuation_constrained as V
+from .valuation import dcf, expectation_surface, implied_growth
 from .experience import (ApplicabilityContext, ExceptionCheck, ExceptionCondition,
                          ExperienceApplication, ExperienceRule, SourceAttribution, evaluate_application)
 from .q0607.constraints import interp_from
@@ -642,6 +643,7 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
                 "reconciliation_enterprise_value": decimal12(rc["reconciliation_enterprise_value"])
                 if rc["status"] == "OK" else None,
                 "reconciliation_difference": decimal12(rc["difference"]) if rc["status"] == "OK" else None}
+    q09["baseline_main"] = _baseline_main(base_br, d, price, a)
     card["q09"] = q09
 
     # ---------------- Q10
@@ -653,6 +655,41 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
                   and FORBIDDEN_KEY_TOKENS & set(k.lower().split("_"))})
     if bad:                                                   # bất biến: không bao giờ phát khóa hành động/khối lượng
         raise AssertionError(f"forbidden output keys: {bad}")
+    return out
+
+
+def _baseline_main(base_br, d, price, a):
+    """Baseline thực của main (`valuation.dcf`/`implied_growth`/`expectation_surface`, float, FCFF tăng trưởng cố định với
+    tái đầu tư ngầm định) trên CÙNG giá, nợ ròng, cổ phiếu, WACC, g_T, số năm. Mô hình khác nên chỉ đối chiếu, không chấm đúng/sai."""
+    fcff0, rr0 = base_br["fcff"], base_br["reinvestment_rate"]
+    kw = {"base_fcff": float(fcff0), "years": a["A_YEARS"], "net_debt": float(d["net_debt"]["value"]),
+          "shares": float(d["diluted_shares"]["value"] / 1000)}                       # tỷ cp: VND_BN / tỷ cp = VND/cp
+    out = {"functions": "decision_support.valuation.dcf / implied_growth / expectation_surface (main, không đổi)",
+           "model": "FCFF_0 tăng trưởng cố định g trong N năm, tái đầu tư ngầm định; không ràng buộc ROIC",
+           "base_fcff_fy2025": fcff0, "base_reinvestment_rate_fy2025": rr0}
+    if fcff0 <= 0:
+        out["status"] = "BASELINE_REJECTS_NONPOSITIVE_FCFF"
+        return out
+    try:
+        fwd = dcf(growth=float(a["A_G_FORWARD"]), discount_rate=float(a["A_WACC"]), terminal_growth=float(a["A_GT"]), **kw)
+        rev = implied_growth(float(V.exact(price["value"], "price")), discount_rate=float(a["A_WACC"]),
+                             terminal_growth=float(a["A_GT"]), **kw)
+        surface = expectation_surface(float(V.exact(price["value"], "price")),
+                                      discount_rates=[float(w) for w in a["sensitivity"]["wacc"]],
+                                      terminal_growths=[float(a["A_GT"])], decision_screen=True, **kw)
+    except ValueError as exc:
+        out["status"] = f"BASELINE_REFUSED:{exc}"
+        return out
+    g = rev.get("growth")
+    out.update(status="COMPUTED", forward_value_per_share=fwd["value_per_share"],
+               forward_pv_terminal_fraction=fwd["pv_terminal_fraction"], implied_growth_status=rev["status"],
+               implied_growth=g,
+               required_roic_at_base_reinvestment_rate=None if g is None else g / float(rr0),
+               reinvestment_rate_needed_at_constrained_roic_new=None if g is None else g / float(a["A_ROIC_NEW"]),
+               surface=[{"discount_rate": x.get("discount_rate"), "status": x["status"], "growth": x.get("growth")}
+                        for x in surface],
+               reading="Baseline cho một g của FCFF; nếu g/ROIC_new > 1 thì g đó vượt miền tự tài trợ khai báo của mô hình "
+                       "ràng buộc. Hai mô hình khác giả định; không kết luận mô hình nào đúng hay có lợi thế kinh tế.")
     return out
 
 

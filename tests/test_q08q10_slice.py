@@ -431,6 +431,21 @@ class ReplayAndAsOfTests(unittest.TestCase):
         self.assertEqual(later["q06"]["facts"]["import_cost"]["version_id"], restated.version_id)
 
 
+class BaselineMainComparisonTests(unittest.TestCase):
+    """Bổ sung SAU khóa (công khai, không thuộc bộ ca khóa trước mã): baseline main thật trên cùng input."""
+
+    def test_baseline_main_is_unchanged_main_function_on_same_inputs(self):
+        from decision_support.valuation import implied_growth
+        b = demo_card()["q09"]["baseline_main"]
+        self.assertEqual(b["status"], "COMPUTED")
+        want = implied_growth(12800.0, base_fcff=2500.0, years=5, discount_rate=0.10, terminal_growth=0.03,
+                              net_debt=20000.0, shares=6.15)
+        self.assertEqual((b["implied_growth_status"], b["implied_growth"]), (want["status"], want["growth"]))
+        self.assertEqual(P(b["base_fcff_fy2025"]), F(2500))
+        self.assertGreater(b["reinvestment_rate_needed_at_constrained_roic_new"], 1)   # ngoài miền tự tài trợ khai báo
+        self.assertIn("không kết luận", b["reading"])
+
+
 class CliTests(unittest.TestCase):
     def test_demo_entrypoint_is_deterministic(self):
         cmd = [sys.executable, "-m", "decision_support.q08q10_slice", "--demo"]
