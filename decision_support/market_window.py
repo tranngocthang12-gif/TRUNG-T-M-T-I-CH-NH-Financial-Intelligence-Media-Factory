@@ -4,6 +4,7 @@ The pinned context binds missing calendar, phase, unit and action declarations
 to a window and revision IDs. It is not independent evidence of those claims.
 """
 from datetime import date, timedelta
+from decimal import Decimal
 from fractions import Fraction
 import json
 import re
@@ -149,9 +150,13 @@ def audit_checkpointed_window(raw, *, context_bytes, expected_context_sha256,
                 else:
                     if instant(claim["known_at"]) < instant(row["recorded_at"]):
                         common.append("CLAIM_PRECEDES_REVISION")
-                    phase = _phase({"session": d, "source_phase": claim["source_phase"],
-                                    "payload_as_of": claim["payload_as_of"],
-                                    **{k: row[k] for k in ("source_available_at", "received_at", "recorded_at")}}, cal)
+                    try:
+                        phase = _phase({"session": d, "source_phase": claim["source_phase"],
+                                        "payload_as_of": claim["payload_as_of"],
+                                        **{k: row[k] for k in ("source_available_at", "received_at", "recorded_at")}}, cal)
+                    except ValueError:
+                        # G10 (#161 L-09): a timestamp conflict blocks THIS date with a reason, not the whole call.
+                        phase = "TIMESTAMP_CONFLICT"
                     if phase != "CLOSE_CANDIDATE_UNVERIFIED":
                         common.append(phase)
                     if claim["price_unit"] != "VND_PER_SHARE":
@@ -173,8 +178,13 @@ def audit_checkpointed_window(raw, *, context_bytes, expected_context_sha256,
     ratio = None
     if start != end and start in sessions and end in sessions and start not in reasons and end not in reasons:
         ratio = Fraction(str(rows[end]["ohlcv"]["close"])) / Fraction(str(rows[start]["ohlcv"]["close"])) - 1
-    comparable = full and ctx["action_coverage"] == "NONE_DECLARED"
-    adv = (Fraction(sum(int(rows[d]["ohlcv"]["volume"]) for d in sessions), len(sessions))
+    # G12 (#161 L-09): a selected late-claim receipt is not time evidence for the window;
+    # withhold the conditional quantities (raw diagnostics and declared completeness stay separate).
+    conditional_blocked_by = (["SELECTED_RECEIPT_LATE_CLAIM"] if receipt is not None
+                              and receipt["receipt_id"] in replay["late_claim_receipt_ids"] else [])
+    comparable = full and ctx["action_coverage"] == "NONE_DECLARED" and not conditional_blocked_by
+    # G11 (#161 L-09): count shares in the validation domain of _ohlcv (Decimal(str(v))), never int(float).
+    adv = (Fraction(sum(int(Decimal(str(rows[d]["ohlcv"]["volume"]))) for d in sessions), len(sessions))
            if comparable else None)
     return {
         "schema_version": 1, "mode": "SYNTHETIC_CHECKPOINTED_WINDOW_ONLY",
@@ -197,7 +207,7 @@ def audit_checkpointed_window(raw, *, context_bytes, expected_context_sha256,
         "observations_present_on_declared_sessions": sum(d in rows for d in sessions),
         "blocking_by_date": reasons, "dependency_policy": "SHARED_SOURCE_CONSERVATIVE",
         "raw_close_endpoint_ratio_minus_one": _rational(ratio), "complete_declared_window": full,
-        "action_coverage_claim": ctx["action_coverage"],
+        "action_coverage_claim": ctx["action_coverage"], "conditional_blocked_by": conditional_blocked_by,
         "conditional_comparable_close_ratio": _rational(ratio if comparable else None),
         "conditional_adv_shares": _rational(adv), "actual_turnover": None,
         "total_return": None, "realized_return": None, "temporal_evidence": "UNKNOWN",
