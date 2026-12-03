@@ -222,7 +222,7 @@ def validate_manifest(manifest):
     if not isinstance(prov, dict) or not _label(prov.get("kind")) or not _label(prov.get("ref")):
         raise ScanInvalid("provenance {kind, ref}")
     out = {k: manifest[k] for k in sorted(MANIFEST_KEYS)}
-    out["issuers"] = list(issuers)
+    out["issuers"] = sorted(issuers)
     out["scenarios"] = {k: dict(v) for k, v in sc.items()}
     return out
 
