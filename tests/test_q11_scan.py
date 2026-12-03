@@ -762,6 +762,22 @@ class C1R1NumericGrammarGuardTests(C1R1Base):
         self.assertFailClosed(r, "NEEDS_REVIEW", "VALUE_NONPOSITIVE:S_LOW")
 
 
+class C1R1CoverageTests(C1R1Base):
+    """Đóng đột biến sống MQ11R-07 (coverage tính theo số bản ghi): ca thiếu issuer lịch sử không khẳng định trường coverage."""
+
+    def test_coverage_is_rows_over_registered_even_when_records_missing(self):
+        for present in (3, 2, 1, 0):
+            with self.subTest(records=present):
+                res = Q.scan(manifest(), public_records()[:present])
+                cov = res["coverage"]
+                self.assertEqual((cov["registered"], cov["processed"], cov["coverage"]), (4, 4, "1"))
+                self.assertEqual(cov["blocked"], sum(r["status"] == "BLOCKED" for r in res["rows"]))
+                self.assertEqual(sum(r["reasons"] == ["MISSING_RECORD"] for r in res["rows"]), 4 - present)
+                for r in res["rows"]:
+                    if r["status"] in ("BLOCKED", "NEEDS_REVIEW"):
+                        self.assertFailClosed(r, r["status"])
+
+
 class C1R1FirstMoverTests(Invariants):
     """Cùng nguyên nhân D1 ở tranh tiên: fill UNKNOWN không được che lỗi thời điểm khớp đã khai."""
 
