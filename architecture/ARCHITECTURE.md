@@ -58,7 +58,7 @@ Nếu lộ đường đặt lệnh/chi tiền/công bố trái chính sách, d�
 | Khả thi và hậu kiểm | Q13–Q14 | Cash/khớp/chi phí/rủi ro/replay, phiên bản giả thuyết, kết quả, lỗi/UNKNOWN và rollback; không tự thay luật |
 | Đối chứng và nghiệm thu | Q15–Q18 | Cùng dữ liệu/quyền/ngân sách/điều kiện rủi ro, AI mạnh, phép loại bỏ, kiểm tiến sau quyền/PIT; chấp nhận không có lợi thế hoặc chưa đủ bằng chứng |
 
-Chỉ thực hiện theo phụ thuộc #148; không gián đoạn sửa PR #163, không mở Q11–Q14 sớm, Q05 REAL vẫn bị chặn. Không gọi kết quả synthetic là đầu tư thực. Chi tiết phép thử, lỗi lịch sử và điều kiện dừng/hoàn tác: [ADR-0031](adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md). Trạng thái bổ sung: PLANNED, chưa có mã/kiểm chứng. 
+PR #163 đã gộp trong phạm vi synthetic thu hẹp. Chỉ thực hiện phần bổ sung sau khi ADR-0031 qua L-09, CI và Owner merge, theo phụ thuộc #148; Q11 synthetic trước Q12, không mở Q13–Q14 sớm, Q05 REAL vẫn bị chặn. Không gọi kết quả synthetic là đầu tư thực. Chi tiết phép thử, lỗi lịch sử và điều kiện dừng/hoàn tác: [ADR-0031](adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md). Trạng thái bổ sung: PLANNED, chưa có mã/kiểm chứng. 
 
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 
