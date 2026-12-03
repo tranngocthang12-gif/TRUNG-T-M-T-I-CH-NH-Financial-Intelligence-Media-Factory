@@ -234,3 +234,39 @@ pháp số của scanner; không thêm session-time/K5; không đổi hash/thẻ
 
 Oracle/fixture/test vẫn cùng ghế tác giả ⇒ hồi quy công khai, **không** holdout, không bằng chứng lợi thế kinh tế. Không mở Q12,
 không vòng sửa thứ hai. Phán quyết đề xuất giữ: `Q11_SYNTHETIC_CANDIDATE_READY_FOR_INDEPENDENT_REVIEW`; `reviewed_by` trống; Owner merge.
+
+## 11. Q11-CLOSE — chuẩn hóa tập issuer (append; giữ nguyên §1–10)
+
+Căn cứ #148/7390297284: một ngoại lệ sửa hẹp để khép Q11, không phải vòng C1-R1 thứ hai; chỉ lỗi canonical đã được điều phối tái
+lập độc lập.
+
+### 11.1 Lỗi và delta hợp đồng
+
+`validate_manifest` giữ thứ tự issuer thô (`out["issuers"] = list(issuers)`). Hàng và `as_of_sha256` vốn đi theo `sorted(issuers)`,
+`records_sha256` vốn băm bản ghi đã sắp theo `issuer_id`; nhưng `manifest` trong kết quả, `manifest_sha256` và `result_sha256` đổi
+theo thứ tự liệt kê của **cùng một tập** issuer ⇒ cùng universe cho hai định danh khác nhau. Sửa đúng một dòng, sau mọi kiểm
+kiểu/định dạng/duy nhất: `out["issuers"] = sorted(issuers)`. Hợp đồng: thứ tự issuer trong manifest không mang nghĩa, định danh
+theo tập; đổi thành viên thật vẫn đổi định danh manifest/result; duplicate, ngoài universe, sai kiểu vẫn `MANIFEST_INVALID`; input
+không bị sửa. Không đổi: scoring, eligibility, revision/as-of, baseline/comparator, `first_mover`, nhãn an toàn, `q11_slice`,
+upstream Q05–Q10, q0607, oracle `tests/_q11_oracle.py`, luật/gate/workflow/sổ.
+
+### 11.2 Kết quả thực chạy
+
+- **Đỏ trước mã** (`2ad5dae` test, mã `866c3b5`): 10 test mới `Q11CloseCanonicalTests`, 75 subtest FAIL, đều do thứ tự issuer thô —
+  23/24 hoán vị issuers, 23/24 hoán vị cả issuers và records, 23/24 manifest đã kiểm, 5/6 hoán vị trong membership mới, 1 kiểm
+  `manifest_sha256` trong ca đổi dữ liệu thật; đã xanh từ trước: hoán vị records, duplicate/ngoài universe/sai kiểu, không sửa
+  input, tamper, đối chứng công khai ABCD (A 0.08 RESEARCH_PRIORITY, B −0.12 NO_ROBUST_GAP, C BLOCKED, D NEEDS_REVIEW).
+- **Xanh** (`a36e83e`): `python -m unittest tests.test_q11_scan tests.test_q11_slice` 76 OK, exit 0 trên Python 3.12.3 và 3.13.18;
+  pytest 76 passed + 857 subtests; 66 test cũ không đổi, test chỉ thêm.
+- **Đột biến có mục tiêu**: 5/5 bị giết — MC-01 đảo `sorted` về `list` (75 failures, trùng log đỏ), MC-02 alias input, MC-03 thứ tự
+  ngược, MC-05 `records_sha256` không sắp, MC-07 bỏ kiểm hash thân kết quả; 2 đột biến tương đương khai báo trước khi chạy sống đúng
+  dự kiến (MC-04 `sorted(set(...))` vì tính duy nhất đã kiểm; MC-06 bỏ sắp hàng vì manifest đã sắp).
+- **Demo/replay**: `python -m decision_support.q11_slice --demo` 40.696 byte, SHA-256
+  `35219e113410c3fc504722f6fc2ad5f98ffa41c2e4beabb652e4012d3efad51a`, trùng byte `866c3b5`, py3.12 = py3.13; manifest demo vốn đã
+  sắp ⇒ không hash nào đổi; ba giá E2E `REPLAY_MATCH`, thẻ 12800 `dde1501c…`.
+- **CI**: 9 bước `tests.yml` cục bộ trên merge candidate main hiện hành + HEAD cuối và CI GitHub chạy trên đúng cây cuối nên ghi trong
+  gói bàn giao, không ghi vào cây.
+
+### 11.3 Giới hạn
+
+Hồi quy công khai cùng ghế tác giả, không phải holdout; H2 khác hãng và L-09 còn chờ; `reviewed_by` trống; không mở rộng phạm vi.
