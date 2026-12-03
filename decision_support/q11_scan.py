@@ -127,13 +127,53 @@ def _label(v):
     return isinstance(v, str) and v.strip() == v and bool(v)
 
 
+def _plain(o):
+    """Cây JSON chính xác: dict khóa chuỗi, list/tuple, str, int, bool, None. Float/Decimal/Fraction/kiểu lạ ⇒ False.
+    Kiểm TRƯỚC khi băm/serialize để lỗi cấu trúc thành phản hồi hợp đồng, không thành TypeError (C1-R1 D3)."""
+    if o is None or isinstance(o, (str, int)):             # bool là int
+        return True
+    if isinstance(o, dict):
+        return all(isinstance(k, str) and _plain(v) for k, v in o.items())
+    if isinstance(o, (list, tuple)):
+        return all(_plain(v) for v in o)
+    return False
+
+
+def _obs_date(dt, cutoff):
+    """Ngày quan sát của một mốc có múi giờ: ngày lịch theo UTC offset của cutoff manifest — một quy ước công khai cho
+    cả scan (như STALE_PRICE và valuation_date ≤ ngày cutoff). Không lấy ngày UTC hay offset tự viết của từng mốc, nên
+    cùng một thời điểm viết ở offset nào cũng cho cùng phán quyết (C1-R1 D4)."""
+    return dt.astimezone(cutoff.tzinfo).date()
+
+
+def _provenance(entry, name, blocked):
+    """Một quy tắc nguồn gốc cho giá, kịch bản và ADV: {kind, ref} là nhãn không rỗng, không khoảng trắng ngoài; kind thuộc
+    tập chấp nhận (không tự khai VERIFIED). Thiếu/rỗng ⇒ METADATA_INVALID; kind ngoài tập ⇒ CLAIM_NOT_ACCEPTED (C1-R1 D2)."""
+    prov = entry.get("provenance")
+    if not isinstance(prov, dict) or not _label(prov.get("kind")) or not _label(prov.get("ref")):
+        blocked.append(f"METADATA_INVALID:{name}:provenance")
+    elif prov["kind"] not in EVIDENCE_KINDS:
+        blocked.append(f"CLAIM_NOT_ACCEPTED:{name}")
+
+
+def _scalar(v):
+    """Vô hướng JSON chính xác (str, int, bool, None): chỉ loại này được chuyển nguyên (echo) vào đầu ra."""
+    return v is None or isinstance(v, (str, int))
+
+
+def _echo(v):
+    return v if _scalar(v) else None
+
+
 # ----------------------------------------------------------------------------- manifest
 def validate_manifest(manifest):
     if not isinstance(manifest, dict):
         raise ScanInvalid("manifest phải là dict")
     if set(manifest) != MANIFEST_KEYS:
-        raise ScanInvalid(f"tập trường manifest sai: thiếu {sorted(MANIFEST_KEYS - set(manifest))}, "
-                          f"thừa {sorted(set(manifest) - MANIFEST_KEYS)}")
+        raise ScanInvalid(f"tập trường manifest sai: thiếu {sorted(MANIFEST_KEYS - set(manifest), key=str)}, "
+                          f"thừa {sorted(set(manifest) - MANIFEST_KEYS, key=str)}")
+    if not _plain(manifest):
+        raise ScanInvalid("manifest phải là cây JSON chính xác (khóa chuỗi; không float/Decimal/Fraction/kiểu lạ)")
     if manifest["schema"] != SCHEMA_MANIFEST:
         raise ScanInvalid("schema không phải Q11_SCAN_MANIFEST_v1")
     if manifest["namespace"] != "SYNTHETIC":
@@ -141,8 +181,9 @@ def validate_manifest(manifest):
     if not _label(manifest["universe_id"]):
         raise ScanInvalid("universe_id rỗng")
     issuers = manifest["issuers"]
-    if (not isinstance(issuers, list) or not 1 <= len(issuers) <= MAX_ISSUERS or len(set(issuers)) != len(issuers)
-            or not all(isinstance(i, str) and ISSUER_ID.fullmatch(i) for i in issuers)):
+    # kiểu/định dạng TRƯỚC set(): id không băm được không được thành TypeError (C1-R1 D3)
+    if (not isinstance(issuers, list) or not all(isinstance(i, str) and ISSUER_ID.fullmatch(i) for i in issuers)
+            or not 1 <= len(issuers) <= MAX_ISSUERS or len(set(issuers)) != len(issuers)):
         raise ScanInvalid(f"issuers phải là 1..{MAX_ISSUERS} id duy nhất dạng SYNTH_*")
     cutoff = _ts(manifest["cutoff"])
     if cutoff is None:
@@ -161,7 +202,7 @@ def validate_manifest(manifest):
             _label(k) and isinstance(v, dict) and all(_label(v.get(f)) for f in ("label", "rationale", "refutation_condition"))
             for k, v in sc.items()):
         raise ScanInvalid("scenarios phải có ≥ 1 kịch bản với label, rationale, refutation_condition")
-    if manifest["baseline_scenario"] not in sc:
+    if not _label(manifest["baseline_scenario"]) or manifest["baseline_scenario"] not in sc:
         raise ScanInvalid("baseline_scenario phải thuộc tập kịch bản khóa")
     if manifest["cost_rule"] != {"kind": "PROPORTIONAL_ROUND_TRIP", "unit": "FRACTION_OF_PRICE"}:
         raise ScanInvalid("cost_rule phải là PROPORTIONAL_ROUND_TRIP / FRACTION_OF_PRICE")
@@ -187,7 +228,7 @@ def validate_manifest(manifest):
 
 
 # ----------------------------------------------------------------------------- một dòng issuer
-def _measure(entry, name, m, cutoff, *, want_unit, want_date_key, blocked, review, kinds=EVIDENCE_KINDS):
+def _measure(entry, name, m, cutoff, *, want_unit, want_date_key, blocked, review):
     """Kiểm một đại lượng có đơn vị/tiền tệ/kỳ/as-of/nguồn gốc. Trả (Fraction | None, available_at | None, data_ok)."""
     if not isinstance(entry, dict):
         blocked.append(f"VALUE_INVALID:{name}:NOT_A_RECORD")
@@ -207,11 +248,7 @@ def _measure(entry, name, m, cutoff, *, want_unit, want_date_key, blocked, revie
         blocked.append(f"METADATA_INVALID:{name}:available_at")
     elif avail > cutoff:
         blocked.append(f"FUTURE_{'PRICE' if name == 'price' else 'VALUE'}" + ("" if name == "price" else f":{name}"))
-    prov = entry.get("provenance")
-    if not isinstance(prov, dict) or not _label(prov.get("kind")) or not _label(prov.get("ref")):
-        blocked.append(f"METADATA_INVALID:{name}:provenance")
-    elif prov["kind"] not in kinds:
-        blocked.append(f"CLAIM_NOT_ACCEPTED:{name}")
+    _provenance(entry, name, blocked)
     return val, avail, data_ok
 
 
@@ -231,7 +268,8 @@ def _pick_revision(entry, cutoff):
 def _row(issuer, rec, m, cutoff):
     blocked, review = [], []
     sids = list(m["scenarios"])
-    row = {"issuer_id": issuer, "label": rec.get("label") if isinstance(rec, dict) else None, "status": None, "reasons": [],
+    lab = rec.get("label") if isinstance(rec, dict) else None
+    row = {"issuer_id": issuer, "label": lab if isinstance(lab, str) else None, "status": None, "reasons": [],
            "data_complete": False, "eligible": False, "gaps": {s: None for s in sids}, "gap_min": None, "gap_max": None,
            "cost": None, "score": None, "baseline_score": None, "baseline_status": None, "baseline_rank": None, "rank": None,
            "tie": False, "raw_diagnostic": {"gap_min_minus_cost": None, "label": RAW_LABEL},
@@ -243,12 +281,15 @@ def _row(issuer, rec, m, cutoff):
         row.update(status="BLOCKED", reasons=["RECORD_INVALID"])
         return row
     if isinstance(rec.get("upstream"), dict):                 # passthrough định danh thẻ upstream (không phải điểm)
-        row["upstream"].update({k: v for k, v in rec["upstream"].items() if k != "reverse"})
+        row["upstream"].update({k: v for k, v in rec["upstream"].items()
+                                if isinstance(k, str) and k != "reverse" and _scalar(v)})
     if isinstance(rec.get("block"), dict) and rec["block"].get("reasons"):
         # Boundary đã quyết fail closed (ví dụ Refuse upstream, replay không khớp): giữ nguyên lý do, không chấm thêm.
-        row.update(status="BLOCKED", reasons=sorted({str(r) for r in rec["block"]["reasons"]}))
+        reasons = rec["block"]["reasons"]
+        row.update(status="BLOCKED", reasons=sorted({str(r) for r in reasons})
+                   if isinstance(reasons, (list, tuple)) else ["BLOCK_INVALID"])
         return row
-    if rec.get("label") not in LABELS:
+    if not isinstance(rec.get("label"), str) or rec["label"] not in LABELS:
         blocked.append("LABEL_INVALID")
     if rec.get("entity") != issuer:
         blocked.append("ENTITY_MISMATCH")
@@ -280,11 +321,10 @@ def _row(issuer, rec, m, cutoff):
             blocked.append("FUTURE_PRICE")
         else:
             row["timing"]["price_available_at"] = price["available_at"]
-        prov = price.get("provenance")
-        if not isinstance(prov, dict) or not _label(prov.get("kind")) or not _label(prov.get("ref")):
-            blocked.append("METADATA_INVALID:price:provenance")
-        elif prov["kind"] not in EVIDENCE_KINDS:
-            blocked.append("CLAIM_NOT_ACCEPTED:price")
+        # price_date là NGÀY QUAN SÁT; giá không thể dùng được trước ngày đó (C1-R1 D4). So theo ngày quan sát chung.
+        if avail is not None and pdate is not None and _obs_date(avail, cutoff) < pdate:
+            blocked.append("PRICE_AVAILABLE_BEFORE_PRICE_DATE")
+        _provenance(price, "price", blocked)
     # kịch bản
     values = rec.get("values")
     vals, vals_ok, reverse_ok = {}, True, True
@@ -292,7 +332,7 @@ def _row(issuer, rec, m, cutoff):
         blocked.append("VALUES_INVALID")
         vals_ok = False
     else:
-        for extra in sorted(set(values) - set(sids)):
+        for extra in sorted(str(k) for k in set(values) - set(sids)):
             blocked.append(f"SCENARIO_NOT_REGISTERED:{extra}")
         for sid in sids:
             if sid not in values:
@@ -315,8 +355,9 @@ def _row(issuer, rec, m, cutoff):
                 review.append(f"VALUE_NONPOSITIVE:{sid}")
             vals[sid] = v
             rev = entry.get("reverse") if isinstance(entry, dict) else None
-            rs = rev.get("status") if isinstance(rev, dict) else None
-            el = rev.get("eligibility") if isinstance(rev, dict) else None
+            # trạng thái không phải chuỗi ⇒ coi như thiếu (NEEDS_REVIEW), không đưa vào membership/serialize (C1-R1 D3)
+            rs = rev.get("status") if isinstance(rev, dict) and isinstance(rev.get("status"), str) else None
+            el = rev.get("eligibility") if isinstance(rev, dict) and isinstance(rev.get("eligibility"), str) else None
             row["upstream"]["reverse"][sid] = {"status": rs, "eligibility": el}
             if rs in REVERSE_INPUT_ERRORS:
                 blocked.append(f"REVERSE_INPUT_ERROR:{sid}")
@@ -345,29 +386,36 @@ def _row(issuer, rec, m, cutoff):
         blocked.append("ADV_INVALID")
     else:
         a, err = _num(adv.get("value"))
-        if err == "UNKNOWN":
+        unknown = err == "UNKNOWN"
+        if unknown:
             review.append("ADV_UNKNOWN")
         elif err is not None or a < 0:
             blocked.append("ADV_INVALID")
         else:
             adv_known = True
-            if adv.get("unit") != "VND_PER_DAY":
-                blocked.append("UNIT_MISMATCH:adv")
+        # Metadata kiểm ĐỘC LẬP với UNKNOWN (C1-R1 D1): đã khai mà sai ⇒ BLOCKED, ưu tiên hơn NEEDS_REVIEW.
+        # Giá trị đã khai (số, kể cả số sai): mọi trường bắt buộc. UNKNOWN: trường nào khai phải đúng; không khai = chưa biết.
+        def claimed(*fields):
+            return not unknown or any(f in adv for f in fields)
+        if claimed("unit") and adv.get("unit") != "VND_PER_DAY":
+            blocked.append("UNIT_MISMATCH:adv")
+        we = None
+        if claimed("window_start", "window_end"):
             ws, we = _date(adv.get("window_start")), _date(adv.get("window_end"))
             if ws is None or we is None or adv.get("window_end") != m["valuation_date"] or ws > we \
                     or (we - ws).days + 1 != m["liquidity_rule"]["adv_window_days"]:
                 blocked.append("ADV_WINDOW_INVALID")
+        if claimed("available_at"):
             aa = _ts(adv.get("available_at"))
             if aa is None:
                 blocked.append("METADATA_INVALID:adv:available_at")
             else:
                 if aa > cutoff:
                     blocked.append("ADV_FUTURE")
-                if we is not None and aa.date() < we:
+                if we is not None and _obs_date(aa, cutoff) < we:      # cùng quy ước ngày quan sát với giá (D4)
                     blocked.append("ADV_AVAILABLE_BEFORE_WINDOW_END")
-            prov = adv.get("provenance")
-            if not isinstance(prov, dict) or prov.get("kind") not in EVIDENCE_KINDS:
-                blocked.append("CLAIM_NOT_ACCEPTED:adv")
+        if claimed("provenance"):
+            _provenance(adv, "adv", blocked)                            # cùng quy tắc với giá/kịch bản (D2)
     # risk
     risk = rec.get("risk")
     risk_known = False
@@ -423,6 +471,8 @@ def scan(manifest, records):
     if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
         raise ScanInvalid("records phải là danh sách dict")
     ids = [r.get("issuer_id") for r in records]
+    if not all(isinstance(i, str) and ISSUER_ID.fullmatch(i) for i in ids):     # trước set()/membership (C1-R1 D3)
+        raise ScanInvalid("issuer_id của bản ghi phải là chuỗi dạng SYNTH_*")
     if len(set(ids)) != len(ids):
         raise ScanInvalid("bản ghi issuer trùng id")
     outside = sorted(set(ids) - set(m["issuers"]), key=str)
@@ -479,13 +529,16 @@ def _policy(leg, name, errors):
     if dec is None:
         errors.append(f"{name}.decision_at")
     fp = leg.get("fill_price")
+    fa = _ts(leg.get("fill_at"))
     if fp is None or fp == "UNKNOWN":
-        return {"decision_at": dec, "fill_at": None, "fill_price": None}
+        # fill_at đã khai vẫn phải hợp lệ và đi qua kiểm nhìn trước: UNKNOWN không che lỗi thời điểm (cùng nguyên nhân D1)
+        if leg.get("fill_at") is not None and fa is None:
+            errors.append(f"{name}.fill_at")
+        return {"decision_at": dec, "fill_at": fa, "fill_price": None}
     v, err = _num(fp)
     if err is not None or v <= 0:
         errors.append(f"{name}.fill_price")
         return None
-    fa = _ts(leg.get("fill_at"))
     if fa is None:
         errors.append(f"{name}.fill_at")
     return {"decision_at": dec, "fill_at": fa, "fill_price": v}
@@ -494,7 +547,7 @@ def _policy(leg, name, errors):
 def first_mover(spec):
     """Ba chính sách cố định (EARLY, LATE_FORCED, NO_TRADE) trên một thế giới giá fixture. Giá thoát chỉ chấm ex-post."""
     out = {"schema": "Q11_FIRST_MOVER_v1", "label": UTILITY_LABEL, "policy_set": list(POLICIES), "status": None,
-           "world_id": spec.get("world_id") if isinstance(spec, dict) else None, "policies": {}, "delta_early_vs_late": None,
+           "world_id": _echo(spec.get("world_id")) if isinstance(spec, dict) else None, "policies": {}, "delta_early_vs_late": None,
            "delta_early_vs_no_trade": None, "exit_used_for": "EX_POST_UTILITY_ONLY_NOT_A_FEATURE",
            "rule": "fixed policies locked before outcomes; no max(net_late, 0); no probability; one share; fee round trip absolute",
            "reasons": []}

@@ -10,8 +10,10 @@ sửa upstream (U1: `Refuse` lọt qua `_baseline_main` được bắt ở bound
 Hợp đồng: docs/Q11_INTEGRATION.md §6.
 """
 import argparse
+from datetime import timedelta
 import hashlib
 import json
+import re
 import sys
 
 from . import q08q10_slice as S
@@ -24,6 +26,11 @@ E2E_UNIVERSE_ID = "SYNTH_STEEL_E2E_UPSTREAM"
 E2E_LABEL = "UPSTREAM_SYNTH_STEEL_CARD"
 E2E_PRICES = ("12800", "11000", "10000")
 PRICE_KEYS = frozenset({"value", "unit", "currency", "entity", "price_date", "available_at", "provenance"})
+# §6: giá tại boundary trước analyze là CHUỖI thập phân chuẩn (không mũ, không phân số, không dấu +, không số 0 đứng đầu,
+# chỉ chữ số ASCII). Dấu − được nhận ở ngữ pháp để giá ≤ 0 báo đúng PRICE_NONPOSITIVE. Chỉ áp ở boundary này; scanner giữ
+# ngữ pháp `exact` Q09 (phân số/mũ) cho VPS rational thật (C1-R1 D5).
+BOUNDARY_PRICE = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?", re.ASCII)
+ADV_WINDOW_DAYS = 20
 FX_CUTOFF, FX_VDATE, FX_AVAIL = "2026-07-01T09:00:00+07:00", "2026-06-30", "2026-06-30T15:30:00+07:00"
 FX_SCENARIOS = ("S_BASE", "S_LOW", "S_HIGH")
 
@@ -98,10 +105,13 @@ def first_mover_worlds():
 
 # ----------------------------------------------------------------------------- E2E một issuer thật
 def declared_inputs(valuation_date, available_at):
-    """Chi phí/ADV/risk synthetic khai rõ và ghim trước; không lấy từ K5, không từ shares × giá, không danh mục."""
+    """Chi phí/ADV/risk synthetic khai rõ và ghim trước; không lấy từ K5, không từ shares × giá, không danh mục.
+    Cửa sổ ADV khai báo = đúng `adv_window_days` ngày kết thúc ở ngày định giá (không ghim ngày bắt đầu cứng)."""
+    end = Q._date(valuation_date)
+    start = (end - timedelta(days=ADV_WINDOW_DAYS - 1)).isoformat() if end is not None else None
     return {"cost": {"value": "0.02", "unit": "FRACTION_OF_PRICE",
                      "provenance": {"kind": "SYNTHETIC_ASSUMPTION", "ref": "q11:e2e:cost_round_trip_2pct"}},
-            "adv": {"value": "50000000000", "unit": "VND_PER_DAY", "window_start": "2026-03-26", "window_end": valuation_date,
+            "adv": {"value": "50000000000", "unit": "VND_PER_DAY", "window_start": start, "window_end": valuation_date,
                     "available_at": available_at, "provenance": {"kind": "SYNTHETIC_FIXTURE", "ref": "q11:e2e:adv_declared"},
                     "basis": "DECLARED_SYNTHETIC_FIXTURE", "derived_from_shares_times_price": False},
             "risk": {"status": "PASS", "reasons": [], "provenance": {"kind": "SYNTHETIC_ASSUMPTION", "ref": "q11:e2e:risk_flag"}}}
@@ -119,7 +129,7 @@ def _e2e_manifest(card, cutoff, assumptions):
             "cutoff": cutoff, "valuation_date": vdate, "horizon": {"years": 5, "label": "TWO_STAGE_LEAD N=5"},
             "scenarios": sc, "baseline_scenario": "BASELINE",
             "cost_rule": {"kind": "PROPORTIONAL_ROUND_TRIP", "unit": "FRACTION_OF_PRICE"},
-            "liquidity_rule": {"adv_window_days": 20, "basis": "DECLARED_SYNTHETIC_FIXTURE"}, "max_price_age_days": 5,
+            "liquidity_rule": {"adv_window_days": ADV_WINDOW_DAYS, "basis": "DECLARED_SYNTHETIC_FIXTURE"}, "max_price_age_days": 5,
             "risk_rule": {"kind": "DECLARED_SYNTHETIC_VETO_FLAG"},
             "baseline": {"version": Q.BASELINE_VERSION, "comparator": Q.COMPARATOR_VERSION},
             "price_unit": "VND_PER_SHARE", "currency": "VND",
@@ -134,11 +144,21 @@ def _blank_manifest(cutoff, valuation_date, ref):
             "cutoff": cutoff, "valuation_date": valuation_date, "horizon": {"years": 5, "label": "TWO_STAGE_LEAD N=5"},
             "scenarios": sc, "baseline_scenario": "BASELINE",
             "cost_rule": {"kind": "PROPORTIONAL_ROUND_TRIP", "unit": "FRACTION_OF_PRICE"},
-            "liquidity_rule": {"adv_window_days": 20, "basis": "DECLARED_SYNTHETIC_FIXTURE"}, "max_price_age_days": 5,
+            "liquidity_rule": {"adv_window_days": ADV_WINDOW_DAYS, "basis": "DECLARED_SYNTHETIC_FIXTURE"}, "max_price_age_days": 5,
             "risk_rule": {"kind": "DECLARED_SYNTHETIC_VETO_FLAG"},
             "baseline": {"version": Q.BASELINE_VERSION, "comparator": Q.COMPARATOR_VERSION},
             "price_unit": "VND_PER_SHARE", "currency": "VND", "provenance": {"kind": "UPSTREAM_CARD", "ref": ref},
             "registered_at": "2026-04-15T08:00:00+07:00"}
+
+
+def _frame_date(valuation_date, cutoff):
+    """Ngày khung cho manifest của dòng BLOCKED: ngày định giá nếu hợp lệ và không sau ngày cutoff, ngược lại ngày cutoff.
+    Dòng đã BLOCKED từ boundary, ngày khung không được chấm; mục đích là ngày/id sai của đầu vào cho ra dòng BLOCKED kèm lý
+    do thay vì ném ScanInvalid (cutoff sai vẫn là manifest sai)."""
+    cut, vd = Q._ts(cutoff), Q._date(valuation_date)
+    if cut is None or (vd is not None and vd <= cut.date()):
+        return valuation_date
+    return cut.date().isoformat()
 
 
 def _blocked(reasons, *, cutoff, valuation_date, upstream, price=None):
@@ -146,7 +166,8 @@ def _blocked(reasons, *, cutoff, valuation_date, upstream, price=None):
            "upstream": {k: v for k, v in upstream.items() if k in ("card_sha256", "card_schema", "replay", "card_status")}}
     if isinstance(price, dict):
         rec["price"] = price
-    return {"scan": Q.scan(_blank_manifest(cutoff, valuation_date, upstream.get("card_sha256") or "none"), [rec]),
+    sha = upstream.get("card_sha256")
+    return {"scan": Q.scan(_blank_manifest(cutoff, _frame_date(valuation_date, cutoff), sha if Q._label(sha) else "none"), [rec]),
             "upstream": upstream, "consumer_version": CONSUMER_VERSION}
 
 
@@ -216,13 +237,17 @@ def _price_dict(price):
 
 
 def analyze_upstream(price, *, store=None, assumptions=None, ledger=None, cutoff=S.DEMO_CUTOFF):
-    """Boundary ⇒ analyze thật ⇒ replay ⇒ scan một issuer. Giá sai hình dạng/số ⇒ dòng BLOCKED, không gọi upstream."""
+    """Boundary ⇒ analyze thật ⇒ replay ⇒ scan một issuer. Giá sai hình dạng/ngữ pháp/số ⇒ dòng BLOCKED, không gọi upstream.
+    Ngữ pháp boundary: chuỗi thập phân chuẩn (§6); sau đó `exact` Q09 áp giới hạn độ dài/độ lớn; rồi giá > 0."""
     p = _price_dict(price)
     upstream = {"invoked": False, "card_sha256": None, "card_schema": None, "card_status": None, "replay": "NOT_RUN",
                 "cutoff": cutoff}
     vdate = p.get("price_date") if isinstance(p.get("price_date"), str) else "1970-01-01"
     if set(p) != PRICE_KEYS or not isinstance(p.get("provenance"), dict):
         return _blocked(["PRICE_SHAPE_INVALID"], cutoff=cutoff, valuation_date=vdate, upstream=upstream)
+    if not isinstance(p["value"], str) or not BOUNDARY_PRICE.fullmatch(p["value"]):
+        # Ngữ pháp §6 kiểm TRƯỚC exact/analyze: mũ, phân số, int/Decimal/Fraction không phải chuỗi thập phân chuẩn (D5)
+        return _blocked(["PRICE_INVALID:NOT_CANONICAL_DECIMAL"], cutoff=cutoff, valuation_date=vdate, upstream=upstream, price=p)
     try:
         v = exact(p["value"], "price")
     except Refuse as exc:
