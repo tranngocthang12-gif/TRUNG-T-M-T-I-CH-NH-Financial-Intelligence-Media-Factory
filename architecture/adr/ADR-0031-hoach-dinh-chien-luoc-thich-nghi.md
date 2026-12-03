@@ -3,8 +3,8 @@
 - Ngày: 2026-12-03
 - Trạng thái: **PROPOSED — chuẩn bị trên nhánh tài liệu, chưa L-09, chưa Owner merge, chưa có hiệu lực trên main.**
 - Người đề xuất: ChatGPT (OpenAI), Tổng kiến trúc sư theo ủy quyền của Owner ngày 03/12/2026 về bổ sung, chỉnh sửa kiến trúc và đưa kế hoạch vào hàng đợi thành mệnh lệnh thực thi.
-- Base tham chiếu: `a26c4b1b3f0e489e2190735e188e31c9d2a08860`.
-- Mức triển khai của phần bổ sung: **PLANNED / NOT_IMPLEMENTED / NOT_VALIDATED**. Không nâng trạng thái của các Q-ID hoặc quyền REAL. Kế thừa các năng lực đã tích hợp synthetic theo PR #162.
+- Base khi soạn: `a26c4b1b3f0e489e2190735e188e31c9d2a08860`; main tham chiếu khi trình nghiệm thu: `8ee3f10adb19ca681a3464783c454e7e8f2e7721` (Owner gộp PR #163 lúc 09:48:54 VN, 03/12/2026).
+- Mức triển khai của phần bổ sung: **PLANNED / NOT_IMPLEMENTED / NOT_VALIDATED**. Không nâng trạng thái của các Q-ID hoặc quyền REAL. Kế thừa các lát cắt đã tích hợp synthetic theo PR #162 và #163; không đồng nghĩa hoàn thành đầy đủ Q05–Q10.
 - Người chấm L-09: PENDING; Owner merge: PENDING. Phạm vi chỉ là làn decision_support của ADR-0030.
 
 ## 1. Căn cứ và bài học phải chuyển thành hành động
@@ -13,7 +13,7 @@
 2. ADR-0005 và ADR-0007: ý tưởng cờ kinh tế của Owner đã có từ 17/11/2026, từng được gác trước khi viết mã. Không gọi đây là phát minh mới; không hồi sinh engine cũ hoặc điều kiện mở lại cũ. Chỉ phát triển hợp đồng năng lực trong làn ADR-0030.
 3. ADR-0019, PIT-001 và PRICE-INTEGRITY B1 (21/11): 222 lượt thử legacy đều REJECTED, không mô hình ACTIVE; dữ liệu chưa đạt chuẩn PIT, có thiên lệch sống sót và lỗi sự kiện quyền. Không suy ra thị trường không có alpha; không chạy lại sổ thử hay dùng dữ liệu chưa đủ quyền/đúng thời điểm.
 4. ADR-0024/0026: phép đo cũ thiếu lực thống kê ở quy mô vận hành; hai phép thống kê đã ngừng, các giao thức đã khóa giữ nguyên. Đo quyết định với đối chứng công bằng, không dùng số phiếu/PR/test/đồng thuận làm thước đo trí tuệ.
-5. Q06/Q07 V2 holdout 25/30; V3 và Q05–Q07 đã tích hợp synthetic qua #162. Q08–Q10 PR #163 còn lỗi chặn kinh tế; gói Grok Q08/Q10 đã mất, Q11/Q12-R1 thiếu hiện vật. Bảo toàn sai sót và hiện vật, không nhận kết quả chỉ từ báo cáo. Nguồn: #148/7332395584, 7346484864, 7352185684, 7353982507.
+5. Q06/Q07 V2 holdout 25/30; V3 và Q05–Q07 đã tích hợp synthetic qua #162. Q08–Q10 PR #163 từng có lỗi chặn kinh tế; bản thu hẹp đã qua kiểm định Gemini trên HEAD `62ddfcd32fa6662efdca7dbb0f3a39a94be5944b` và được Owner gộp, toàn cây main trùng HEAD. Gói Grok Q08/Q10 đã mất, Q11/Q12-R1 thiếu hiện vật. Bảo toàn sai sót và hiện vật, không nhận kết quả chỉ từ báo cáo. Nguồn: #148/7332395584, 7346484864, 7352185684, 7353982507.
 6. Tổng hợp phản biện ASEI của ba AI ngày 03/12: giữ giá trị quyền chờ, giá trị thông tin, hoạch định nhiều kỳ, kiểm tra sai mô hình và lựa chọn độ sâu. Các nguyên lý MPC/MCTS/POMDP/VOI/VOC đã có tiền lệ quốc tế; không tuyên bố tính mới toàn cầu. Hai chương trình tổng hợp Claude (vii_example.py, depth_vs_model_error.py) chỉ hỗ trợ thiết kế phép thử, không chứng minh alpha hoặc độ sâu tối ưu cố định. Không yêu cầu thêm vòng phản biện tổng thể.
 
 ## 2. Quyết định kiến trúc
@@ -27,7 +27,7 @@ Bổ sung ba hợp đồng chức năng:
 
 ## 3. Đường thi công, dùng Q-ID hiện hành
 
-Kế thừa kế hoạch #148/7332690571 và mệnh lệnh #148/7332778696, điều phối mới nhất #148/7353982507. Không sửa phạm vi PR #163; đóng lỗi B1/B1a/B2/N1/N2 theo lệnh 12, một vòng sửa đã giao, L-09 đúng HEAD mới, Owner quyết. Nếu không đạt thì dừng/thu hẹp và xác định phụ thuộc, không đi vòng. Q05 REAL tiếp tục BLOCKED đến khi nguồn/quyền/giờ khả dụng, custodian/checkpoint và PIT được chứng minh. Q03/Q04 giữ nguyên nghĩa vụ lịch sử, thời hạn và khóa.
+Kế thừa kế hoạch #148/7332690571, mệnh lệnh #148/7332778696 và lệnh bổ sung #148/7354689351. PR #163 đã gộp sau khi đóng B1/B1a/B2/N1/N2 trong phạm vi synthetic thu hẹp; bằng chứng #148/7365873377 và #163/7365854104, Tests 46947216267 success, L-09 pull_request 47022477331 success. L-09 pull_request_target báo startup_failure; không ghi là đạt, không lấy việc merge làm tiền lệ bỏ cổng. Không mở lại PR #163 nếu chưa có lỗi trọng yếu mới. Sau ADR-0031 được L-09, CI và Owner merge theo quy trình, Q11 chỉ mở synthetic trong phạm vi đã giao; Q12 theo phụ thuộc Q11 và điều kiện mở slot #148. Q05 REAL tiếp tục BLOCKED đến khi nguồn/quyền/giờ khả dụng, custodian/checkpoint và PIT được chứng minh; không dùng chặn REAL làm cớ giả dữ liệu hoặc chạy REAL sớm. Q03/Q04 giữ nguyên nghĩa vụ lịch sử, thời hạn và khóa.
 
 | Q-ID | Đầu ra bổ sung và cổng |
 |---|---|
@@ -50,7 +50,7 @@ Sáu mệnh lệnh Khám phá – Đột phá – Kiểm chứng – Sửa sai �
 
 Không mở legacy, Ledger engine, FWD-001, QĐ-B1, Media, REAL, tiền, API trả phí, giao dịch thật, công bố khuyến nghị hay dữ liệu riêng; không sửa chính sách an toàn, ruleset, sổ niêm phong, test/fixture đã khóa. Q03/Q04 vẫn theo giao thức riêng. L-01–L-10 và ADR-0030 giữ nguyên. Phạm vi thực nghiệm synthetic không cấp quyền REAL. Giữ `economic_edge=NOT_VALIDATED`, `real_case_authorized=false`, `REAL_CASE_PIT_ADAPTER_NOT_READY`, `decision_authorized=false` theo hiện trạng của lát cắt, cho đến bằng chứng/gate tương ứng; không tự nâng năng lực.
 
-Hoàn tác: nếu phần bổ sung không tạo giá trị trong phạm vi thử, không qua cổng độc lập, làm sai replay/risk hoặc làm phát sinh đường vòng quyền hạn, không tích hợp hoặc revert riêng phần bổ sung, giữ lịch sử và baseline. Khi giả định/dependency đổi, ghi lại phạm vi bằng ADR/queue đã kiểm, không tái thiết kế toàn dự án. Tài liệu này không đổi trạng thái mã, không mở production slot, không thêm PR khi #163 đang xử lý. Chỉ trình PR tài liệu/thực thi theo slot hiện hữu, L-09 đúng HEAD và Owner merge.
+Hoàn tác: nếu phần bổ sung không tạo giá trị trong phạm vi thử, không qua cổng độc lập, làm sai replay/risk hoặc làm phát sinh đường vòng quyền hạn, không tích hợp hoặc revert riêng phần bổ sung, giữ lịch sử và baseline. Khi giả định/dependency đổi, ghi lại phạm vi bằng ADR/queue đã kiểm, không tái thiết kế toàn dự án. Tài liệu này không đổi trạng thái mã hoặc mở production slot. Sau #163 đã gộp, trình một PR tài liệu theo slot hiện hữu; L-09 khác hãng đúng HEAD, CI và Owner merge. Trạng thái PROPOSED là trạng thái trước nghiệm thu; khi chấp thuận và gộp đúng quy trình, xác nhận hiệu lực bằng hồ sơ merge trên #148, đồng bộ metadata theo Q02, không tạo PR chỉ đổi ngày.
 
 ## 6. Ảnh hưởng tệp kiến trúc
 
