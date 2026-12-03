@@ -819,5 +819,125 @@ class C1R1FirstMoverTests(Invariants):
         json.dumps(out, allow_nan=False)
 
 
+# ============================================================================ Q11-CLOSE (#148/7390297284): canonical issuers
+# Một ngoại lệ sửa hẹp: cùng TẬP issuer (chỉ khác thứ tự) phải cho cùng định danh. Hoán vị KHÔNG trộn với đổi dữ liệu;
+# đổi membership/dữ liệu thật thì định danh tương ứng phải đổi. Fixture công khai ABCD, label TEST_FIXTURE_ONLY, không che
+# eligibility (A RESEARCH_PRIORITY 0.08, B NO_ROBUST_GAP -0.12, C BLOCKED, D NEEDS_REVIEW).
+from itertools import permutations                                           # noqa: E402
+
+HASHES = ("records_sha256", "as_of_sha256", "manifest_sha256", "result_sha256")
+
+
+class Q11CloseCanonicalTests(Invariants):
+    def setUp(self):
+        self.recs = public_records()
+        self.base = Q.scan(manifest(), self.recs)
+
+    def digest(self, res):
+        return {k: res[k] for k in HASHES}
+
+    def assertSameIdentity(self, res):
+        self.assertInvariants(res)
+        self.assertEqual(self.digest(res), self.digest(self.base))
+        for part in ("rows", "comparison", "coverage", "manifest"):
+            self.assertEqual(res[part], self.base[part], part)
+        self.assertEqual(Q.verify_result(res)["status"], "RESULT_OK")
+
+    def test_public_abcd_control_is_unmasked(self):                    # điều kiện tiền đề, không phải đối tượng sửa
+        r = rows(self.base)
+        self.assertEqual({i: (x["label"], x["status"], x["eligible"]) for i, x in r.items()},
+                         {"SYNTH_SCAN_A": ("TEST_FIXTURE_ONLY", "RESEARCH_PRIORITY", True),
+                          "SYNTH_SCAN_B": ("TEST_FIXTURE_ONLY", "NO_ROBUST_GAP", True),
+                          "SYNTH_SCAN_C": ("TEST_FIXTURE_ONLY", "BLOCKED", False),
+                          "SYNTH_SCAN_D": ("TEST_FIXTURE_ONLY", "NEEDS_REVIEW", False)})
+        self.assertEqual((P(r["SYNTH_SCAN_A"]["score"]), P(r["SYNTH_SCAN_B"]["score"])), (F(8, 100), F(-12, 100)))
+        self.assertEqual(self.base["comparison"]["no_priority_ids"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
+
+    def test_records_permutation_keeps_rows_comparison_and_four_hashes(self):
+        for perm in permutations(self.recs):
+            with self.subTest(records=[r["issuer_id"] for r in perm]):
+                self.assertSameIdentity(Q.scan(manifest(), list(perm)))
+
+    def test_issuers_permutation_keeps_rows_comparison_and_four_hashes(self):
+        for perm in permutations(O.UNIVERSE):
+            with self.subTest(issuers=perm):
+                self.assertSameIdentity(Q.scan(manifest(issuers=list(perm)), self.recs))
+
+    def test_both_permuted_keep_rows_comparison_and_four_hashes(self):
+        rec_perms = list(permutations(self.recs))
+        for k, perm in enumerate(permutations(O.UNIVERSE)):
+            recs = list(rec_perms[(7 * k + 3) % len(rec_perms)])       # 24 cặp khác nhau, xác định
+            with self.subTest(issuers=perm, records=[r["issuer_id"] for r in recs]):
+                self.assertSameIdentity(Q.scan(manifest(issuers=list(perm)), recs))
+
+    def test_validated_manifest_issuers_are_canonical_set_order(self):
+        for perm in permutations(O.UNIVERSE):
+            with self.subTest(issuers=perm):
+                m = Q.validate_manifest(manifest(issuers=list(perm)))
+                self.assertEqual(m["issuers"], sorted(O.UNIVERSE))
+                self.assertEqual(Q.jsha(m), self.base["manifest_sha256"])
+
+    def test_real_membership_change_changes_manifest_and_result_identity(self):
+        three = Q.scan(manifest(issuers=["SYNTH_SCAN_C", "SYNTH_SCAN_A", "SYNTH_SCAN_B"]), self.recs[:3])
+        four = Q.scan(manifest(issuers=["SYNTH_SCAN_D", "SYNTH_SCAN_C", "SYNTH_SCAN_B", "SYNTH_SCAN_A"]), self.recs[:3])
+        self.assertEqual(three["records_sha256"], four["records_sha256"])          # cùng bản ghi, chỉ khác membership
+        self.assertNotEqual(three["manifest_sha256"], four["manifest_sha256"])
+        self.assertNotEqual(three["result_sha256"], four["result_sha256"])
+        self.assertEqual((three["coverage"]["registered"], four["coverage"]["registered"]), (3, 4))
+        self.assertEqual(rows(four)["SYNTH_SCAN_D"]["reasons"], ["MISSING_RECORD"])
+        swapped = Q.scan(manifest(issuers=["SYNTH_SCAN_A", "SYNTH_SCAN_B", "SYNTH_SCAN_C", "SYNTH_SCAN_E"]), self.recs[:3])
+        self.assertNotEqual(swapped["manifest_sha256"], four["manifest_sha256"])    # cùng cỡ, khác thành viên
+        self.assertNotEqual(swapped["result_sha256"], four["result_sha256"])
+        for perm in permutations(["SYNTH_SCAN_A", "SYNTH_SCAN_B", "SYNTH_SCAN_C"]):  # bất biến trong membership mới
+            with self.subTest(issuers=perm):
+                self.assertEqual(self.digest(Q.scan(manifest(issuers=list(perm)), self.recs[:3])), self.digest(three))
+
+    def test_duplicate_outside_and_wrong_type_still_refused_in_any_order(self):
+        for bad in (["SYNTH_SCAN_B", "SYNTH_SCAN_A", "SYNTH_SCAN_B"], ["SYNTH_SCAN_D", "SYNTH_SCAN_A", "SYNTH_SCAN_A"],
+                    ["SYNTH_SCAN_B", 7], [["SYNTH_SCAN_A"], "SYNTH_SCAN_B"], ["SYNTH_SCAN_B", {"id": "SYNTH_SCAN_A"}],
+                    ["SYNTH_SCAN_B", None], ["SYNTH_SCAN_B", "scan_a"], [], "SYNTH_SCAN_A"):
+            with self.subTest(issuers=bad):
+                self.refuse(Q.validate_manifest, manifest(issuers=bad))
+                self.refuse(Q.scan, manifest(issuers=bad), self.recs)
+        for perm in permutations(["SYNTH_SCAN_C", "SYNTH_SCAN_A", "SYNTH_SCAN_B"]):
+            with self.subTest(outside_record_issuers=perm):
+                self.refuse(Q.scan, manifest(issuers=list(perm)), self.recs)        # bản ghi D ngoài universe
+        self.refuse(Q.scan, manifest(issuers=["SYNTH_SCAN_D", "SYNTH_SCAN_B", "SYNTH_SCAN_A", "SYNTH_SCAN_C"]),
+                    self.recs + [copy.deepcopy(self.recs[0])])                       # bản ghi trùng id
+
+    def test_inputs_are_not_mutated_and_output_is_not_aliased(self):
+        m_in = manifest(issuers=["SYNTH_SCAN_D", "SYNTH_SCAN_B", "SYNTH_SCAN_C", "SYNTH_SCAN_A"])
+        recs_in = [self.recs[3], self.recs[1], self.recs[0], self.recs[2]]
+        m_copy, recs_copy = copy.deepcopy(m_in), copy.deepcopy(recs_in)
+        res = Q.scan(m_in, recs_in)
+        self.assertEqual((m_in, recs_in), (m_copy, recs_copy))
+        self.assertEqual(m_in["issuers"], ["SYNTH_SCAN_D", "SYNTH_SCAN_B", "SYNTH_SCAN_C", "SYNTH_SCAN_A"])
+        self.assertIsNot(res["manifest"]["issuers"], m_in["issuers"])
+        res["manifest"]["issuers"].append("SYNTH_SCAN_Z")
+        self.assertEqual(m_in, m_copy)
+
+    def test_tamper_after_canonicalisation_still_fails_verification(self):
+        res = Q.scan(manifest(issuers=["SYNTH_SCAN_C", "SYNTH_SCAN_D", "SYNTH_SCAN_A", "SYNTH_SCAN_B"]), self.recs)
+        self.assertEqual(Q.verify_result(res)["status"], "RESULT_OK")
+        for name, edit in (("issuers_order", lambda r: r["manifest"]["issuers"].reverse()),
+                           ("issuers_member", lambda r: r["manifest"]["issuers"].pop()),
+                           ("manifest_sha256", lambda r: r.__setitem__("manifest_sha256", "0" * 64)),
+                           ("records_sha256", lambda r: r.__setitem__("records_sha256", "0" * 64)),
+                           ("row_score", lambda r: r["rows"][0].__setitem__("score", "0.5"))):
+            with self.subTest(tamper=name):
+                bad = copy.deepcopy(res)
+                edit(bad)
+                self.assertEqual(Q.verify_result(bad)["status"], "RESULT_HASH_MISMATCH")
+
+    def test_real_data_change_is_not_a_permutation(self):
+        changed = copy.deepcopy(self.recs)
+        changed[1]["values"]["S_BASE"]["value"] = str(P(changed[1]["values"]["S_BASE"]["value"]) + 1)
+        res = Q.scan(manifest(issuers=["SYNTH_SCAN_B", "SYNTH_SCAN_A", "SYNTH_SCAN_D", "SYNTH_SCAN_C"]), changed)
+        self.assertEqual(res["manifest_sha256"], self.base["manifest_sha256"])       # cùng tập issuer
+        self.assertNotEqual(res["records_sha256"], self.base["records_sha256"])      # dữ liệu thật đổi
+        self.assertNotEqual(res["as_of_sha256"], self.base["as_of_sha256"])
+        self.assertNotEqual(res["result_sha256"], self.base["result_sha256"])
+
+
 if __name__ == "__main__":
     unittest.main()
