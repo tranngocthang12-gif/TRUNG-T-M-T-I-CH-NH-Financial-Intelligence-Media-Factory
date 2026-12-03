@@ -84,7 +84,7 @@ Mỗi issuer đã đăng ký **đúng một dòng**, kể cả thiếu bản ghi
 
 - Baseline một kịch bản: `baseline_score`, `baseline_status`, `baseline_rank` trên đúng tập eligible, cùng cutoff/kịch bản/phí.
 - Comparator cố định không ưu tiên: thứ tự `issuer_id`, không rank.
-- `comparison`: thứ tự ưu tiên của phương pháp và của baseline; `same_order`; `disagreements`; `harmful_false_eligibility` (số dòng
+- `comparison`: thứ tự ưu tiên của phương pháp và của baseline; `same_sequence`; `disagreements`; `harmful_false_eligibility` (số dòng
   BLOCKED/NEEDS_REVIEW nhận điểm ở bất kỳ phương pháp nào, phải = 0); `verdict` = `NO_ADDITIONAL_VALUE_IN_FIXTURE` khi cùng thứ
   tự, ngược lại `ORDER_DIFFERS_NOT_EVIDENCE_OF_ADVANTAGE`. Không ép thắng.
 

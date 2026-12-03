@@ -65,7 +65,8 @@ def value_entry(v, **over):
 
 def record(issuer, values, *, cost="0.02", adv=None, risk=None, price="100", **over):
     r = {"issuer_id": issuer, "label": "TEST_FIXTURE_ONLY", "entity": issuer,
-         "price": {"value": str(price), "unit": "VND_PER_SHARE", "currency": "VND", "price_date": VDATE, "available_at": AVAIL,
+         "price": {"value": str(price) if isinstance(price, (int, F)) else price, "unit": "VND_PER_SHARE", "currency": "VND",
+                   "price_date": VDATE, "available_at": AVAIL,
                    "provenance": {"kind": "SYNTHETIC_FIXTURE", "ref": "fixture:price"}},
          "values": {s: value_entry(v) for s, v in zip(O.SCENARIOS, values)},
          "cost": {"value": cost, "unit": "FRACTION_OF_PRICE", "provenance": {"kind": "SYNTHETIC_ASSUMPTION", "ref": "fixture:cost"}},
@@ -183,11 +184,11 @@ class PublicUniverseTests(Invariants):
 
     def test_baseline_and_comparators_share_eligibility(self):
         cmp_ = self.result["comparison"]
-        self.assertEqual(cmp_["method_priority_order"], ["SYNTH_SCAN_A"])
-        self.assertEqual(cmp_["baseline_priority_order"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
-        self.assertEqual(cmp_["no_priority_order"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
+        self.assertEqual(cmp_["method_priority_ids"], ["SYNTH_SCAN_A"])
+        self.assertEqual(cmp_["baseline_priority_ids"], ["SYNTH_SCAN_B", "SYNTH_SCAN_A"])    # theo baseline_rank (B 23/100 > A 18/100)
+        self.assertEqual(cmp_["no_priority_ids"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
         self.assertEqual(cmp_["harmful_false_eligibility"], 0)
-        self.assertIs(cmp_["same_order"], False)
+        self.assertIs(cmp_["same_sequence"], False)
         self.assertEqual(cmp_["verdict"], "ORDER_DIFFERS_NOT_EVIDENCE_OF_ADVANTAGE")
         self.assertEqual(self.rows["SYNTH_SCAN_B"]["baseline_status"], "RESEARCH_PRIORITY")
         self.assertEqual(self.rows["SYNTH_SCAN_B"]["baseline_rank"], 1)      # baseline xếp B trước A (23/100 > 18/100)
@@ -219,7 +220,7 @@ class PublicUniverseTests(Invariants):
         a, d = rows(res)["SYNTH_SCAN_A"], rows(res)["SYNTH_SCAN_D"]
         self.assertEqual((a["rank"], d["rank"]), (1, 2))
         self.assertTrue(a["tie"] and d["tie"])
-        self.assertEqual(res["comparison"]["method_priority_order"], ["SYNTH_SCAN_A", "SYNTH_SCAN_D"])
+        self.assertEqual(res["comparison"]["method_priority_ids"], ["SYNTH_SCAN_A", "SYNTH_SCAN_D"])
         self.assertEqual(res["ranking_rule"], "SCORE_DESC_THEN_ISSUER_ID_TECHNICAL_TIE_NO_ECONOMIC_MEANING")
 
     def test_tampered_result_fails_verification(self):
@@ -256,18 +257,15 @@ class FailClosedTests(Invariants):
 
     def test_identity_unit_period_mismatches_block(self):
         good = O.PUBLIC["SYNTH_SCAN_A"]["values"]
+        def with_price(**over):
+            rec = record("SYNTH_SCAN_A", good)
+            rec["price"].update(over)
+            return rec
         cases = (
             (record("SYNTH_SCAN_A", good, entity="SYNTH_OTHER"), "ENTITY_MISMATCH"),
-            (record("SYNTH_SCAN_A", good, price="100", **{"price": {"value": "100", "unit": "VND_PER_SHARE", "currency": "USD",
-                                                                   "price_date": VDATE, "available_at": AVAIL,
-                                                                   "provenance": {"kind": "SYNTHETIC_FIXTURE", "ref": "x"}}}),
-             "UNIT_MISMATCH:price"),
-            (record("SYNTH_SCAN_A", good, **{"price": {"value": "100", "unit": "VND", "currency": "VND", "price_date": VDATE,
-                                                      "available_at": AVAIL, "provenance": {"kind": "SYNTHETIC_FIXTURE", "ref": "x"}}}),
-             "UNIT_MISMATCH:price"),
-            (record("SYNTH_SCAN_A", good, **{"price": {"value": "100", "unit": "VND_PER_SHARE", "currency": "VND",
-                                                      "price_date": "2026-06-29", "available_at": AVAIL,
-                                                      "provenance": {"kind": "SYNTHETIC_FIXTURE", "ref": "x"}}}), "PERIOD_MISMATCH:price"),
+            (with_price(currency="USD"), "UNIT_MISMATCH:price"),
+            (with_price(unit="VND"), "UNIT_MISMATCH:price"),
+            (with_price(price_date="2026-06-29"), "PERIOD_MISMATCH:price"),
         )
         for rec, reason in cases:
             with self.subTest(reason=reason):
@@ -394,9 +392,9 @@ class BaselineFairnessTests(Invariants):
     def test_good_baseline_same_order_is_no_additional_value(self):
         ids = sorted(O.GOOD_BASELINE)
         res = Q.scan(manifest(issuers=ids), [record(i, v) for i, v in O.GOOD_BASELINE.items()])
-        self.assertEqual(res["comparison"]["method_priority_order"], ["SYNTH_SCAN_D", "SYNTH_SCAN_A", "SYNTH_SCAN_B"])
-        self.assertEqual(res["comparison"]["baseline_priority_order"], ["SYNTH_SCAN_D", "SYNTH_SCAN_A", "SYNTH_SCAN_B"])
-        self.assertIs(res["comparison"]["same_order"], True)
+        self.assertEqual(res["comparison"]["method_priority_ids"], ["SYNTH_SCAN_D", "SYNTH_SCAN_A", "SYNTH_SCAN_B"])
+        self.assertEqual(res["comparison"]["baseline_priority_ids"], ["SYNTH_SCAN_D", "SYNTH_SCAN_A", "SYNTH_SCAN_B"])
+        self.assertIs(res["comparison"]["same_sequence"], True)
         self.assertEqual(res["comparison"]["verdict"], "NO_ADDITIONAL_VALUE_IN_FIXTURE")
         self.assertEqual(res["comparison"]["disagreements"], [])
         self.assertInvariants(res)
@@ -405,11 +403,11 @@ class BaselineFairnessTests(Invariants):
         ids = sorted(O.DIFF_ORDER)
         res = Q.scan(manifest(issuers=ids), [record(i, v) for i, v in O.DIFF_ORDER.items()])
         c = res["comparison"]
-        self.assertEqual(c["method_priority_order"], ["SYNTH_SCAN_B", "SYNTH_SCAN_A"])
-        self.assertEqual(c["baseline_priority_order"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
+        self.assertEqual(c["method_priority_ids"], ["SYNTH_SCAN_B", "SYNTH_SCAN_A"])
+        self.assertEqual(c["baseline_priority_ids"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
         self.assertEqual(c["verdict"], "ORDER_DIFFERS_NOT_EVIDENCE_OF_ADVANTAGE")
         self.assertEqual(c["harmful_false_eligibility"], 0)
-        self.assertEqual(c["no_priority_order"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
+        self.assertEqual(c["no_priority_ids"], ["SYNTH_SCAN_A", "SYNTH_SCAN_B"])
         self.assertTrue(all(r["rank"] is not None for r in res["rows"]))
         self.assertTrue(c["note"])
 
