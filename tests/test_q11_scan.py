@@ -479,5 +479,329 @@ class FirstMoverTests(Invariants):
         self.assertFalse({"probability", "alpha_estimate", "backtest"} & set(keys(sw)))
 
 
+# ============================================================================ C1-R1 — hồi quy công khai D1–D5
+# Lệnh #148/7387228363 (vòng sửa tổng hợp duy nhất). Thêm SAU khóa lịch sử; không sửa ca nào phía trên, không đổi oracle.
+# Viết và chạy đỏ trước mã sửa. Ca ghi "đối chứng dương" xanh cả trước sửa: chặn sửa quá tay làm chặn sai ca sạch.
+NULL_FIELDS = ("score", "rank", "baseline_score", "baseline_status", "baseline_rank")
+PROV = {"kind": "SYNTHETIC_ASSUMPTION", "ref": "fixture:r1"}
+SUBS = (["x"], {"x": 1}, 1.5, None, True)
+NOT_IN_LOCKED_GRAMMAR = (("cost", "provenance"), ("risk", "provenance"), ("risk", "reasons"))   # §3: cost {value, unit}, risk {status, reasons}
+
+
+def leaf_paths(o, path=()):
+    if path:
+        yield path
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield from leaf_paths(v, path + (k,))
+
+
+def put(o, path, v):
+    o = copy.deepcopy(o)
+    cur = o
+    for k in path[:-1]:
+        cur = cur[k]
+    cur[path[-1]] = v
+    return o
+
+
+class C1R1Base(Invariants):
+    good = O.PUBLIC["SYNTH_SCAN_A"]["values"]
+
+    def one(self, rec, issuer="SYNTH_SCAN_A", m=None):
+        res = Q.scan(m or manifest(issuers=[issuer]), [rec])
+        self.assertInvariants(res)
+        self.assertEqual((res["coverage"]["registered"], res["coverage"]["processed"]), (1, 1))
+        self.assertEqual(res["comparison"]["harmful_false_eligibility"], 0)
+        return rows(res)[issuer]
+
+    def assertFailClosed(self, r, status, *reasons):
+        self.assertEqual(r["status"], status, r["reasons"])
+        for x in reasons:
+            self.assertIn(x, r["reasons"])
+        self.assertIs(r["eligible"], False)
+        for k in NULL_FIELDS:
+            self.assertIsNone(r[k], k)
+
+    def assertClean(self, r):
+        self.assertEqual((r["status"], P(r["score"]), r["rank"], r["reasons"]), ("RESEARCH_PRIORITY", F(8, 100), 1, []))
+        self.assertIs(r["eligible"], True)
+
+
+class C1R1AdvMetadataTests(C1R1Base):
+    """D1: metadata ADV kiểm độc lập với UNKNOWN; sai ⇒ BLOCKED (ưu tiên), UNKNOWN sạch ⇒ NEEDS_REVIEW, không điểm."""
+
+    def adv_unknown(self, **over):
+        rec = record("SYNTH_SCAN_A", self.good)
+        rec["adv"].update(value="UNKNOWN", **over)
+        return rec
+
+    def test_d1_wrong_adv_metadata_blocks_even_when_value_unknown(self):
+        cases = (({"unit": "VND"}, "UNIT_MISMATCH:adv"), ({"unit": "VND_PER_SHARE"}, "UNIT_MISMATCH:adv"),
+                 ({"available_at": "2026-07-02T09:00:00+07:00"}, "ADV_FUTURE"),
+                 ({"available_at": "garbage"}, "METADATA_INVALID:adv:available_at"),
+                 ({"available_at": "2026-06-30T15:30:00"}, "METADATA_INVALID:adv:available_at"),
+                 ({"available_at": "2026-06-29T15:30:00+07:00"}, "ADV_AVAILABLE_BEFORE_WINDOW_END"),
+                 ({"window_end": "2026-06-25"}, "ADV_WINDOW_INVALID"), ({"window_start": "2026-06-12"}, "ADV_WINDOW_INVALID"),
+                 ({"window_start": None}, "ADV_WINDOW_INVALID"),
+                 ({"provenance": {"kind": "VERIFIED", "ref": "self-declared"}}, "CLAIM_NOT_ACCEPTED:adv"),
+                 ({"provenance": {"kind": "SYNTHETIC_FIXTURE"}}, "METADATA_INVALID:adv:provenance"))
+        for over, reason in cases:
+            with self.subTest(over=over):
+                self.assertFailClosed(self.one(self.adv_unknown(**over)), "BLOCKED", reason, "ADV_UNKNOWN")
+
+    def test_d1_clean_unknown_adv_is_review_only(self):            # đối chứng dương
+        partial = {"value": "UNKNOWN", "unit": "VND_PER_DAY", "provenance": dict(PROV)}
+        for rec in (self.adv_unknown(), record("SYNTH_SCAN_A", self.good, adv={"value": "UNKNOWN"}),
+                    record("SYNTH_SCAN_A", self.good, adv=partial)):
+            with self.subTest(adv=rec["adv"]):
+                r = self.one(rec)
+                self.assertFailClosed(r, "NEEDS_REVIEW")
+                self.assertEqual(r["reasons"], ["ADV_UNKNOWN"])
+
+    def test_d1_wrong_plus_unknown_everywhere_is_blocked_with_all_reasons(self):
+        rec = record("SYNTH_SCAN_A", O.PUBLIC["SYNTH_SCAN_D"]["values"], cost="UNKNOWN",
+                     risk={"status": "UNKNOWN", "reasons": [], "provenance": dict(PROV)})
+        rec["adv"].update(value="UNKNOWN", unit="VND")
+        r = self.one(rec)
+        self.assertFailClosed(r, "BLOCKED", "UNIT_MISMATCH:adv", "ADV_UNKNOWN", "VALUE_UNKNOWN:S_LOW", "COST_UNKNOWN", "RISK_UNKNOWN")
+        self.assertIsNone(r["raw_diagnostic"]["gap_min_minus_cost"])
+
+    def test_d1_universe_keeps_clean_peer_and_full_coverage(self):
+        bad = record("SYNTH_SCAN_D", self.good)
+        bad["adv"].update(value="UNKNOWN", available_at="2026-07-02T09:00:00+07:00")
+        res = Q.scan(manifest(issuers=["SYNTH_SCAN_A", "SYNTH_SCAN_D"]), [record("SYNTH_SCAN_A", self.good), bad])
+        self.assertInvariants(res)
+        self.assertClean(rows(res)["SYNTH_SCAN_A"])
+        self.assertFailClosed(rows(res)["SYNTH_SCAN_D"], "BLOCKED", "ADV_FUTURE")
+        self.assertEqual(res["comparison"]["method_priority_ids"], ["SYNTH_SCAN_A"])
+        self.assertEqual(res["comparison"]["baseline_priority_ids"], ["SYNTH_SCAN_A"])
+        self.assertEqual((res["coverage"]["processed"], res["coverage"]["blocked"], res["coverage"]["eligible"]), (2, 1, 1))
+
+
+class C1R1ProvenanceTests(C1R1Base):
+    """D2: không xếp hạng khi thiếu tham chiếu nguồn gốc hợp lệ; quy tắc như giá/kịch bản; không gán VERIFIED."""
+
+    def test_d2_adv_without_valid_reference_is_not_eligible(self):
+        malformed = ({"kind": "SYNTHETIC_FIXTURE"}, {"kind": "SYNTHETIC_FIXTURE", "ref": ""},
+                     {"kind": "SYNTHETIC_FIXTURE", "ref": " "}, {"kind": "SYNTHETIC_FIXTURE", "ref": " fixture:adv"},
+                     {"kind": "SYNTHETIC_FIXTURE", "ref": ["fixture:adv"]}, {"kind": "SYNTHETIC_FIXTURE", "ref": None},
+                     {"kind": "SYNTHETIC_FIXTURE", "ref": 7}, {"ref": "fixture:adv"}, {"kind": "", "ref": "fixture:adv"},
+                     {"kind": ["SYNTHETIC_FIXTURE"], "ref": "fixture:adv"}, "SYNTHETIC_FIXTURE", None)
+        for prov in malformed:
+            with self.subTest(provenance=prov):
+                rec = record("SYNTH_SCAN_A", self.good)
+                rec["adv"]["provenance"] = prov
+                self.assertFailClosed(self.one(rec), "BLOCKED", "METADATA_INVALID:adv:provenance")
+        rec = record("SYNTH_SCAN_A", self.good)
+        del rec["adv"]["provenance"]
+        self.assertFailClosed(self.one(rec), "BLOCKED", "METADATA_INVALID:adv:provenance")
+        for kind in ("VERIFIED", "Q06_VERIFIED_REAL", "REAL_MARKET_DATA"):
+            with self.subTest(kind=kind):
+                rec = record("SYNTH_SCAN_A", self.good)
+                rec["adv"]["provenance"] = {"kind": kind, "ref": "self-declared"}
+                r = self.one(rec)
+                self.assertFailClosed(r, "BLOCKED", "CLAIM_NOT_ACCEPTED:adv")
+                self.assertNotIn("VERIFIED", json.dumps(r))
+
+    def test_d2_one_provenance_rule_for_price_values_and_adv(self):
+        for prov, fmt in (({"kind": "SYNTHETIC_FIXTURE", "ref": ""}, "METADATA_INVALID:{}:provenance"),
+                          ({"kind": "SYNTHETIC_FIXTURE"}, "METADATA_INVALID:{}:provenance"),
+                          ({"kind": "VERIFIED", "ref": "x"}, "CLAIM_NOT_ACCEPTED:{}")):
+            for name in ("price", "S_LOW", "adv"):
+                with self.subTest(target=name, provenance=prov):
+                    rec = record("SYNTH_SCAN_A", self.good)
+                    (rec["values"][name] if name.startswith("S_") else rec[name])["provenance"] = dict(prov)
+                    self.assertFailClosed(self.one(rec), "BLOCKED", fmt.format(name))
+
+    def test_d2_valid_sources_stay_eligible(self):                  # đối chứng dương
+        for kind in sorted(Q.EVIDENCE_KINDS):
+            with self.subTest(kind=kind):
+                rec = record("SYNTH_SCAN_A", self.good)
+                rec["adv"]["provenance"] = {"kind": kind, "ref": f"src:{kind.lower()}"}
+                self.assertClean(self.one(rec))
+
+
+class C1R1TypeContractTests(C1R1Base):
+    """D3: kiểu/định dạng issuer_id (và trường cùng nguyên nhân) kiểm trước set/membership/hash; lỗi cấu trúc ⇒ ScanInvalid."""
+
+    def test_d3_manifest_issuer_ids_checked_before_set(self):
+        for bad in (["SYNTH_SCAN_A", ["SYNTH_SCAN_B"]], [{"id": "SYNTH_SCAN_A"}], [["SYNTH_SCAN_A"]], [("SYNTH_SCAN_A",)], [1], [None],
+                    [True], [1.5], ["synth_scan_a"], ["SYNTH_SCAN_A "]):
+            with self.subTest(issuers=bad):
+                self.refuse(Q.validate_manifest, manifest(issuers=bad))
+                self.refuse(Q.scan, manifest(issuers=bad), [])
+
+    def test_d3_record_issuer_ids_checked_before_set(self):
+        for bad in (["SYNTH_SCAN_A"], {"id": "SYNTH_SCAN_A"}, ("SYNTH_SCAN_A",), 1, 1.5, None, True, "synth_scan_a", "SYNTH_SCAN_A "):
+            with self.subTest(issuer_id=bad):
+                rec = record("SYNTH_SCAN_A", self.good)
+                rec["issuer_id"] = bad
+                self.refuse(Q.scan, manifest(), [rec])
+                self.refuse(Q.scan, manifest(), public_records()[1:] + [rec])
+        rec = record("SYNTH_SCAN_A", self.good)
+        del rec["issuer_id"]
+        self.refuse(Q.scan, manifest(), [rec])
+        self.assertClean(self.one(record("SYNTH_SCAN_A", self.good)))        # đối chứng dương
+
+    def test_d3_same_cause_manifest_fields_give_scan_invalid(self):
+        h, pv, sc = manifest()["horizon"], manifest()["provenance"], manifest()["scenarios"]
+        for over in ({"baseline_scenario": ["S_BASE"]}, {"baseline_scenario": {"S_BASE": 1}},
+                     {"horizon": dict(h, note=0.5)}, {"provenance": dict(pv, weight=1.5)},
+                     {"scenarios": dict(sc, S_BASE=dict(sc["S_BASE"], prior=0.3))}, {"horizon": {**h, 1: "x"}}):
+            with self.subTest(over=over):
+                self.refuse(Q.scan, manifest(**over), public_records())
+
+    def test_d3_same_cause_record_fields_fail_closed_without_python_errors(self):
+        for lab in (["TEST_FIXTURE_ONLY"], {"x": 1}, 1.5):
+            with self.subTest(label=lab):
+                r = self.one(record("SYNTH_SCAN_A", self.good, label=lab))
+                self.assertFailClosed(r, "BLOCKED", "LABEL_INVALID")
+        for rev in ({"status": ["UNIQUE_ROOT"], "eligibility": "ALL_ROOTS_STABLE"}, {"status": {"s": 1}, "eligibility": "ALL_ROOTS_STABLE"},
+                    {"status": 1.5, "eligibility": "ALL_ROOTS_STABLE"}, {"status": "UNIQUE_ROOT", "eligibility": 2.5}):
+            with self.subTest(reverse=rev):
+                rec = record("SYNTH_SCAN_A", self.good)
+                rec["values"]["S_BASE"]["reverse"] = rev
+                self.assertFailClosed(self.one(rec), "NEEDS_REVIEW", "REVERSE_NOT_UNIQUE_OR_UNSTABLE:S_BASE")
+        r = self.one(record("SYNTH_SCAN_A", self.good, block={"reasons": 5}))
+        self.assertFailClosed(r, "BLOCKED")
+        r = self.one(record("SYNTH_SCAN_A", self.good, upstream={"card_sha256": 1.5, "note": [0.5]}))
+        self.assertClean(r)                                                    # passthrough rác không được chấm, không làm vỡ đầu ra
+        self.assertNotIn("note", r["upstream"])
+
+    def test_d3_leaf_substitution_never_escapes_contract(self):
+        m1 = manifest(issuers=["SYNTH_SCAN_A"])
+        base = record("SYNTH_SCAN_A", self.good)
+        for path in leaf_paths(m1):
+            for s in SUBS:
+                with self.subTest(manifest=path, sub=s):
+                    self.refuse(Q.scan, put(m1, path, s), [base])
+        for path in leaf_paths(base):
+            if path[:2] in NOT_IN_LOCKED_GRAMMAR:
+                continue
+            for s in SUBS:
+                with self.subTest(record=path, sub=s):
+                    if path == ("issuer_id",):
+                        self.refuse(Q.scan, m1, [put(base, path, s)])
+                        continue
+                    r = self.one(put(base, path, s))
+                    self.assertIn(r["status"], ("BLOCKED", "NEEDS_REVIEW"))
+                    self.assertFailClosed(r, r["status"])
+
+
+class C1R1ObservationDateTests(C1R1Base):
+    """D4: price_date là ngày quan sát; price.available_at không được ở ngày trước đó. Ngày lấy theo UTC offset của cutoff
+    manifest (một quy ước công khai cho cả scan), không theo ngày UTC hay offset tự viết của từng mốc."""
+
+    def price_at(self, av):
+        rec = record("SYNTH_SCAN_A", self.good)
+        rec["price"]["available_at"] = av
+        return self.one(rec)
+
+    def test_d4_price_available_before_observation_date_blocks(self):
+        for av in ("2026-06-29T15:30:00+07:00", "2026-06-29T23:59:59+07:00", "2026-06-29T16:59:59Z", "2026-06-30T01:00:00+14:00",
+                   "2026-06-01T09:00:00+07:00"):
+            with self.subTest(available_at=av):
+                self.assertFailClosed(self.price_at(av), "BLOCKED", "PRICE_AVAILABLE_BEFORE_PRICE_DATE")
+
+    def test_d4_boundary_and_clean_times_stay_eligible(self):         # đối chứng dương
+        for av in ("2026-06-30T00:00:00+07:00", "2026-06-29T17:00:00Z", "2026-06-29T17:30:00Z", "2026-06-30T03:00:00+10:00",
+                   AVAIL, "2026-07-01T08:00:00+07:00", CUTOFF):
+            with self.subTest(available_at=av):
+                self.assertClean(self.price_at(av))
+
+    def test_d4_same_instant_written_in_any_offset_gives_same_verdict(self):
+        for group in (("2026-06-30T00:30:00+07:00", "2026-06-29T17:30:00Z", "2026-06-30T03:30:00+10:00"),
+                      ("2026-06-29T18:00:00+07:00", "2026-06-29T11:00:00Z", "2026-06-30T01:00:00+14:00")):
+            for field in ("price", "adv"):
+                with self.subTest(field=field, instant=group[0]):
+                    seen = set()
+                    for av in group:
+                        rec = record("SYNTH_SCAN_A", self.good)
+                        rec[field]["available_at"] = av
+                        r = self.one(rec)
+                        seen.add((r["status"], tuple(r["reasons"])))
+                    self.assertEqual(len(seen), 1, seen)
+
+    def test_d4_adv_window_end_uses_same_observation_date(self):
+        rec = record("SYNTH_SCAN_A", self.good)
+        rec["adv"]["available_at"] = "2026-06-29T20:00:00Z"                    # 06-30 03:00 +07: cùng ngày cuối cửa sổ
+        self.assertClean(self.one(rec))
+        rec = record("SYNTH_SCAN_A", self.good)
+        rec["adv"]["available_at"] = "2026-06-30T01:00:00+14:00"               # 06-29 18:00 +07: trước ngày cuối cửa sổ
+        self.assertFailClosed(self.one(rec), "BLOCKED", "ADV_AVAILABLE_BEFORE_WINDOW_END")
+
+    def test_d4_cutoff_and_stale_rules_unchanged(self):                # đối chứng dương + biên cũ
+        self.assertFailClosed(self.price_at("2026-07-01T09:00:01+07:00"), "BLOCKED", "FUTURE_PRICE")
+
+        def dated(vd, start):
+            m = manifest(issuers=["SYNTH_SCAN_A"], valuation_date=vd)
+            rec = record("SYNTH_SCAN_A", self.good)
+            rec["price"].update(price_date=vd, available_at=f"{vd}T15:30:00+07:00")
+            for s in rec["values"].values():
+                s["valuation_date"] = vd
+            rec["adv"].update(window_start=start, window_end=vd, available_at=f"{vd}T15:30:00+07:00")
+            return self.one(rec, m=m)
+        self.assertClean(dated("2026-06-26", "2026-06-07"))                    # 5 ngày = max_price_age_days
+        self.assertFailClosed(dated("2026-06-25", "2026-06-06"), "BLOCKED", "STALE_PRICE")
+
+
+class C1R1NumericGrammarGuardTests(C1R1Base):
+    """D5 không lan sang scanner: scanner giữ ngữ pháp `exact` Q09 (phân số, mũ, Fraction) cho VPS rational thật."""
+
+    def test_scanner_keeps_q09_exact_rational_grammar(self):           # đối chứng dương
+        for vals in (("1200/10", "1100/10", "1300/10"), (F(120), F(110), F(130)), ("1.2e2", "1.1E+2", "13e1"),
+                     ("120.000", "110.0", "130")):
+            with self.subTest(values=vals):
+                rec = record("SYNTH_SCAN_A", self.good)
+                for s, v in zip(O.SCENARIOS, vals):
+                    rec["values"][s]["value"] = v
+                self.assertClean(self.one(rec))
+        self.assertClean(self.one(record("SYNTH_SCAN_A", self.good, price="1000/10")))
+        r = self.one(record("SYNTH_SCAN_A", ("120", "-0.0", "130")))
+        self.assertFailClosed(r, "NEEDS_REVIEW", "VALUE_NONPOSITIVE:S_LOW")
+
+
+class C1R1FirstMoverTests(Invariants):
+    """Cùng nguyên nhân D1 ở tranh tiên: fill UNKNOWN không được che lỗi thời điểm khớp đã khai."""
+
+    def spec(self, early_fill_at, **over):
+        s = {"world_id": "W", "unit": "VND_PER_SHARE", "news_usable_at": "2026-06-30T09:00:00+07:00",
+             "early": {"decision_at": "2026-06-30T09:00:05+07:00", "fill_at": early_fill_at, "fill_price": "UNKNOWN"},
+             "late": {"decision_at": "2026-06-30T09:05:00+07:00", "fill_at": "2026-06-30T09:05:05+07:00", "fill_price": "112"},
+             "exit": {"price": "110", "observed_at": "2026-07-07T15:00:00+07:00"}, "fee_round_trip": "2"}
+        s.update(over)
+        return s
+
+    def test_unknown_fill_does_not_mask_fill_time_errors(self):
+        out = Q.first_mover(self.spec("garbage"))
+        self.assertEqual(out["status"], "INVALID_INPUT")
+        self.assertIn("early.fill_at", out["reasons"])
+        for fa in ("2026-06-30T09:00:00+07:00", "2026-07-08T09:00:00+07:00"):
+            with self.subTest(fill_at=fa):
+                out = Q.first_mover(self.spec(fa))
+                self.assertEqual(out["status"], "INVALID_LOOKAHEAD")
+                self.assertIsNone(out["delta_early_vs_late"])
+
+    def test_clean_unknown_fill_stays_unknown(self):                   # đối chứng dương
+        for fa in (None, "2026-06-30T09:00:10+07:00"):
+            with self.subTest(fill_at=fa):
+                out = Q.first_mover(self.spec(fa))
+                self.assertEqual(out["status"], "UNKNOWN_MISSING_FILL")
+                self.assertEqual(P(out["policies"]["LATE_FORCED"]["net_return"]), F(-1, 28))
+        s = self.spec(None)
+        del s["early"]["fill_at"]
+        self.assertEqual(Q.first_mover(s)["status"], "UNKNOWN_MISSING_FILL")
+
+    def test_world_id_echo_never_breaks_output(self):
+        s = self.spec("2026-06-30T09:00:10+07:00", world_id=1.5)
+        s["early"]["fill_price"] = "100"
+        out = Q.first_mover(s)
+        self.assertEqual(out["status"], "COMPUTED")
+        self.assertEqual(P(out["delta_early_vs_late"]), O.first_mover(**O.W["W1_early_advantage"])["delta_early_vs_late"])
+        self.assertIsNone(out["world_id"])
+        json.dumps(out, allow_nan=False)
+
+
 if __name__ == "__main__":
     unittest.main()

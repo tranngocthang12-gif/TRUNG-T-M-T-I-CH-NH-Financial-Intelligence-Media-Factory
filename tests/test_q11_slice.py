@@ -4,6 +4,7 @@ Hợp đồng docs/Q11_INTEGRATION.md §6. Kỳ vọng từ tests/_q11_oracle.py
 lọt qua _baseline_main) bắt ở boundary. market_gate=NOT_INVOKED. Không phải holdout, không phải bằng chứng kinh tế.
 """
 import copy
+from decimal import Decimal
 from fractions import Fraction as F
 import hashlib
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -211,6 +213,100 @@ class CliTests(unittest.TestCase):
         self.assertEqual({k: v["scan"]["rows"][0]["status"] for k, v in demo["e2e"].items()},
                          {"12800": "NO_ROBUST_GAP", "11000": "RESEARCH_PRIORITY", "10000": "NEEDS_REVIEW"})
         self.assertEqual(demo["first_mover"]["sweep"]["counts"], {"positive": 6, "zero": 3, "negative": 3})
+
+
+# ============================================================================ C1-R1 — hồi quy công khai boundary/E2E
+# Lệnh #148/7387228363. Thêm SAU khóa lịch sử; không sửa ca phía trên. Spy `wraps=` chỉ ĐẾM lời gọi analyze thật
+# (ủy quyền nguyên vẹn), không thay upstream; ca hợp lệ vẫn chạy analyze → replay → scan thật.
+NULL_FIELDS = ("score", "rank", "baseline_score", "baseline_status", "baseline_rank")
+
+
+class C1R1BoundaryTests(unittest.TestCase):
+    def call(self, price, **kw):
+        with mock.patch.object(S, "analyze", wraps=S.analyze) as spy:
+            out = C.analyze_upstream(price, **kw)
+        return out, spy.call_count
+
+    def assertBlockedRow(self, out, *reasons, prefix=None):
+        row = out["scan"]["rows"][0]
+        self.assertEqual(row["status"], "BLOCKED", row["reasons"])
+        for x in reasons:
+            self.assertIn(x, row["reasons"])
+        if prefix:
+            self.assertTrue(any(x.startswith(prefix) for x in row["reasons"]), row["reasons"])
+        for k in NULL_FIELDS:
+            self.assertIsNone(row[k], k)
+        self.assertEqual(out["scan"]["coverage"]["processed"], 1)
+        return row
+
+    def test_d5_noncanonical_price_never_reaches_upstream(self):
+        for bad in ("1.28e4", "1.28E+4", "128e2", "12800/1", "25600/2", "012800", "+12800", "12800.", ".5", " 12800", "12800 ",
+                    "12_800", "١٢٨٠٠", 12800, Decimal("12800"), F(12800), ["12800"], None, True, 12800.0, "NaN"):
+            for form in ("value", "dict"):
+                with self.subTest(price=bad, form=form):
+                    out, n = self.call(bad if form == "value" else dict(S.demo_price(), value=bad))
+                    self.assertEqual(n, 0)
+                    self.assertIs(out["upstream"]["invoked"], False)
+                    self.assertEqual(out["upstream"]["replay"], "NOT_RUN")
+                    self.assertBlockedRow(out, prefix="PRICE_INVALID")
+
+    def test_d5_canonical_decimal_still_runs_real_e2e(self):           # đối chứng dương
+        for pv, price in (("12800", F(12800)), ("12800.0", F(12800)), ("11000.00", F(11000)), ("10000", F(10000))):
+            with self.subTest(price=pv):
+                out, n = self.call(pv)
+                row = out["scan"]["rows"][0]
+                want = O.e2e_scores(price)
+                self.assertGreaterEqual(n, 1)
+                self.assertIs(out["upstream"]["invoked"], True)
+                self.assertEqual(out["upstream"]["replay"], "REPLAY_MATCH")
+                self.assertEqual(row["status"], O.E2E_EXPECT[price])
+                self.assertEqual({k: P(v) for k, v in row["gaps"].items()}, want["gaps"])
+                if row["status"] != "NEEDS_REVIEW":
+                    self.assertEqual(P(row["score"]), want["min_gap_minus_cost"])
+        for pv in ("0", "-5", "-0", "0.000"):
+            with self.subTest(price=pv):
+                out, n = self.call(pv)
+                self.assertEqual(n, 0)
+                self.assertBlockedRow(out, "PRICE_NONPOSITIVE")
+
+    def test_blocked_paths_return_rows_not_exceptions(self):
+        out, n = self.call(dict(S.demo_price(), price_date="2026-04-16"))          # sau ngày cutoff ⇒ thẻ upstream BLOCKED
+        self.assertGreaterEqual(n, 1)
+        self.assertBlockedRow(out, "UPSTREAM_BLOCKED:AS_OF_VIOLATION:price_date")
+        for over in ({"value": "NaN", "price_date": "garbage"}, {"value": "NaN", "price_date": "2026-12-31"},
+                     {"value": "1e4", "price_date": 20260414}):
+            with self.subTest(price=over):
+                out, n = self.call(dict(S.demo_price(), **over))
+                self.assertEqual(n, 0)
+                self.assertBlockedRow(out, prefix="PRICE_INVALID")
+        store, a, p, led = S.demo_store(), S.demo_assumptions(), S.demo_price(), S.load_ledger()
+        card = S.analyze(store, cutoff=S.DEMO_CUTOFF, assumptions=a, price=p, ledger=led)
+        for sha in (1.5, 123, " x", None, ["x"]):
+            with self.subTest(card_sha256=sha):
+                out = C.scan_card(dict(card, card_sha256=sha), store=store, assumptions=a, price=p, ledger=led)
+                self.assertEqual(self.assertBlockedRow(out)["reasons"], ["UPSTREAM_REPLAY:CARD_HASH_MISMATCH"])
+                json.dumps(out, allow_nan=False)
+
+    def test_d4_e2e_price_available_before_observation_date_blocks(self):
+        out, n = self.call(dict(S.demo_price(), available_at="2026-04-13T15:30:00+07:00"))
+        self.assertGreaterEqual(n, 1)
+        self.assertEqual(out["upstream"]["replay"], "REPLAY_MATCH")
+        self.assertBlockedRow(out, "PRICE_AVAILABLE_BEFORE_PRICE_DATE")
+        for av in ("2026-04-14T00:00:00+07:00", "2026-04-13T17:00:00Z"):              # biên đầu ngày quan sát: sạch
+            with self.subTest(available_at=av):
+                out, _ = self.call(dict(S.demo_price(), available_at=av))
+                row = out["scan"]["rows"][0]
+                self.assertEqual((row["status"], P(row["score"])), ("NO_ROBUST_GAP", O.e2e_scores(F(12800))["min_gap_minus_cost"]))
+
+    def test_e2e_declared_adv_window_tracks_valuation_date(self):
+        out, _ = self.call(dict(S.demo_price(), price_date="2026-04-13", available_at="2026-04-13T15:30:00+07:00"))
+        row = out["scan"]["rows"][0]
+        adv = out["upstream"]["declared_inputs"]["adv"]
+        self.assertEqual((adv["window_start"], adv["window_end"]), ("2026-03-25", "2026-04-13"))
+        self.assertNotIn("ADV_WINDOW_INVALID", row["reasons"])
+        self.assertEqual((row["status"], P(row["score"])), ("NO_ROBUST_GAP", O.e2e_scores(F(12800))["min_gap_minus_cost"]))
+        demo_adv = e2e("12800")["upstream"]["declared_inputs"]["adv"]
+        self.assertEqual((demo_adv["window_start"], demo_adv["window_end"]), ("2026-03-26", "2026-04-14"))
 
 
 if __name__ == "__main__":
