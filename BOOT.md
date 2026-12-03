@@ -22,6 +22,8 @@ Căn cứ: Owner phê chuẩn ngày 02/12/2026, [mệnh lệnh #148/7332778696](
 
 Khi khởi động, kiểm main, PR và #148 mới nhất; tiếp tục đúng Q-ID và mốc nghiệm thu, không mở thêm hàng đợi hay kiến trúc song song. Chỉ mở lại việc đã nghiệm thu khi có bằng chứng lỗi trọng yếu mới. Mỗi gói có phạm vi, điều kiện đạt/dừng và ngân sách sửa hữu hạn; hết giới hạn thì dừng hoặc thu hẹp có chứng cứ, không hạ gate. Đề đã biết dùng hồi quy; holdout mới phải độc lập. Tích hợp lát cắt nhỏ sớm, tách nghiệm thu kỹ thuật khỏi kết luận kinh tế; không kéo dài phép thử chỉ để có kết quả thắng.
 
+Bổ sung đang đề xuất ngày 03/12/2026: xem [ADR-0031](architecture/adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md) và mục B.5 của kiến trúc; chỉ thực hiện phần thay đổi sau khi qua L-09/Owner merge và đủ phụ thuộc #148. Không mở kiến trúc/slot song song; ưu tiên chu trình quyết định đầu cuối, đối chứng đơn giản và bài học từ thất bại. Không nâng trạng thái từ kế hoạch sang năng lực đã có.
+
 Áp dụng cho Tổng kiến trúc sư trưởng, mọi ghế AI, mọi phiên và mọi lệnh giao việc. Kế thừa sáu mệnh lệnh Khám phá, Đột phá, Kiểm chứng, Sửa sai, Tiến hóa, Thực thi và nguyên tắc sáng tạo trung thành với sự thật. Không thay L-01–L-10, ADR hiện hành, các nghĩa vụ lịch sử, quyền Owner merge hoặc bất kỳ khóa an toàn nào.
 
 ## 1. Mục tiêu, quyền làm việc và trạng thái
