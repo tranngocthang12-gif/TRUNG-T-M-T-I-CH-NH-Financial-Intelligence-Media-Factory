@@ -166,3 +166,71 @@ tất định.
 - **Phán quyết đề xuất:** `Q11_SYNTHETIC_CANDIDATE_READY_FOR_INDEPENDENT_REVIEW` (công cụ synthetic/diagnostic). Không ACCEPTED, không Q11
   DONE, không mở Q12. Phần bổ sung so với baseline một kịch bản: khác thứ tự trên fixture công khai, **không** phải bằng chứng ưu thế;
   với fixture baseline-đủ-tốt ⇒ `NO_ADDITIONAL_VALUE_IN_FIXTURE`.
+
+## 10. Vòng sửa tổng hợp C1-R1 (append; giữ nguyên §1–9)
+
+Lệnh #148/7387228363 (một vòng sửa tổng hợp duy nhất trên #165); lỗi công khai #148/7386782225, 7386914011, 7387036357.
+Pin kiểm lại trước mã: main `3cfbac8b6796179395156c1114fce8e232756bcd` (tree `3940da59…`), HEAD cũ
+`ef7bbaebaac92c6207d576925aa8480115c4293c` (tree `540c5d64…`), `q11_scan.py` blob `69119bd0…`, `q11_slice.py` blob `79ddf240…`.
+Chỉ sửa `q11_scan.py`, `q11_slice.py`; test chỉ THÊM (0 dòng xóa ở test/oracle/fixture lịch sử); không chạm upstream Q05–Q10,
+q0607, LAWS, cổng L-09, `tests.yml`, sổ.
+
+**Commit:** `1e6881e` test đỏ trước mã · `5bbad77` sửa · `6ce2fc1` một khẳng định delta đóng đột biến sống MQ11R-07 · commit này
+(tài liệu).
+
+### 10.1 Làm rõ hợp đồng (delta)
+
+| Mã | Quy tắc sau sửa | Lý do mới |
+|---|---|---|
+| D1 | ADV: `unit`, `window_start/window_end`, `available_at`, `provenance` kiểm **độc lập** với `value`. Giá trị số (kể cả số sai): mọi trường bắt buộc. `value = UNKNOWN`: trường nào đã khai phải đúng; không khai = chưa biết. Khai sai ⇒ BLOCKED (ưu tiên hơn `ADV_UNKNOWN`); UNKNOWN sạch ⇒ NEEDS_REVIEW, không điểm. | — |
+| D2 | Một quy tắc nguồn gốc cho giá, kịch bản và ADV: `{kind, ref}` là nhãn chuỗi không rỗng, không khoảng trắng ngoài; `kind` ∈ tập chấp nhận. Thiếu/rỗng/sai kiểu ⇒ `METADATA_INVALID:<tên>:provenance`; kind ngoài tập (VERIFIED tự khai) ⇒ `CLAIM_NOT_ACCEPTED:<tên>`. Không bao giờ gán VERIFIED. | `METADATA_INVALID:adv:provenance` |
+| D3 | `issuer_id` (manifest và bản ghi) kiểm kiểu chuỗi + định dạng `SYNTH_*` **trước** set/membership/hash ⇒ `ScanInvalid(MANIFEST_INVALID)`. Cùng nguyên nhân: manifest phải là cây JSON chính xác (khóa chuỗi; không float/Decimal/Fraction/kiểu lạ) trước khi băm; `baseline_scenario` là nhãn; `label`, `reverse.status/eligibility`, passthrough `upstream`, `block.reasons` kiểm kiểu ⇒ fail closed theo bảng §3, không TypeError. | `BLOCK_INVALID` |
+| D4 | `price_date` là **ngày quan sát**. `price.available_at` rơi vào ngày trước `price_date` ⇒ BLOCKED. Ngày của một mốc = ngày lịch theo **UTC offset của `cutoff` manifest** (cùng quy ước với `STALE_PRICE` và `valuation_date ≤ ngày cutoff`), không theo ngày UTC hay offset tự viết của mốc: cùng một thời điểm viết ở offset nào cũng cùng phán quyết. Kiểm `ADV_AVAILABLE_BEFORE_WINDOW_END` dùng cùng quy ước. Cutoff, stale, biên 00:00 ngày quan sát giữ nguyên; không thêm session-time/K5. | `PRICE_AVAILABLE_BEFORE_PRICE_DATE` |
+| D5 | Boundary E2E (trước `analyze`): `value` phải là **chuỗi** thập phân chuẩn `-?(0\|[1-9][0-9]*)(\.[0-9]+)?` (ASCII; không mũ, phân số, dấu +, số 0 đầu, khoảng trắng; int/Decimal/Fraction không phải chuỗi) ⇒ ngược lại BLOCKED, không gọi upstream; sau đó `exact` Q09 áp giới hạn độ dài/độ lớn, rồi giá > 0 (`PRICE_NONPOSITIVE`). **Scanner giữ ngữ pháp `valuation_constrained.exact` (Q09)** cho mọi trường số: int, Fraction, Decimal hữu hạn, chuỗi thập phân có/không mũ (\|e\| ≤ 30), chuỗi phân số `a/b`; từ chối float/bool/NaN/Inf/khoảng trắng/None — để VPS rational thật của upstream (ví dụ `6120213125/491139`) không mất. Giá trị ≤ 0 (kể cả `-0.0`) vẫn NEEDS_REVIEW theo §3. | `PRICE_INVALID:NOT_CANONICAL_DECIMAL` |
+
+Cùng nguyên nhân, cùng phạm vi C1: `first_mover` — fill `UNKNOWN` không còn che `fill_at` đã khai sai hoặc vi phạm thứ tự không nhìn
+trước (⇒ `INVALID_INPUT` / `INVALID_LOOKAHEAD`), `world_id` không vô hướng không được echo; consumer — đường BLOCKED trả dòng
+BLOCKED kèm lý do thay vì ném `ScanInvalid` khi ngày đầu vào sai/sau cutoff hoặc `card_sha256` không phải nhãn (ví dụ giá
+`price_date` sau cutoff ⇒ `UPSTREAM_BLOCKED:AS_OF_VIOLATION:price_date`); cửa sổ ADV synthetic khai báo = đúng `adv_window_days`
+ngày kết thúc ở ngày định giá (trước đây ngày bắt đầu cứng `2026-03-26` chặn sai thẻ sạch ở ngày quan sát hợp lệ khác).
+
+**Chủ ý không đổi** (đã kiểm, ghi rõ): `cost.provenance`, `risk.provenance`, `risk.reasons` không thuộc ngữ pháp §3 đã khóa
+(`cost {value, unit}`, `risk {status, reasons}`) nên không bị ép — ép sẽ chặn sai ca sạch đúng §3; chúng không được echo vào đầu ra
+nên không tạo khẳng định nguồn gốc. Không thêm ràng buộc `available_at` của giá trị kịch bản so với ngày định giá; không đổi ngữ
+pháp số của scanner; không thêm session-time/K5; không đổi hash/thẻ upstream.
+
+### 10.2 Kết quả thực chạy
+
+- **Đỏ trước mã** (`1e6881e`, mã cũ, Python 3.12.3): 102 failed (toàn bộ trong lớp `C1R1*`), 55 passed (39 lịch sử + ca đối chứng
+  dương), 624 subtests passed; exit 1. Tái lập trước sửa: D1 UNKNOWN + unit sai/future/window/provenance ⇒ NEEDS_REVIEW; D2 ADV thiếu
+  ref ⇒ RESEARCH_PRIORITY 8/100; D3 id list/dict ⇒ TypeError; D4 giá dùng được hôm trước ⇒ eligible; D5 `1.28e4`/`12800/1`/int ⇒
+  upstream được gọi; cùng nguyên nhân: 19 lá bản ghi + `baseline_scenario` ⇒ TypeError, ADV so ngày theo offset tự viết, consumer
+  ném `ScanInvalid`.
+- **Xanh** (`6ce2fc1`): `python -m unittest -v tests.test_q11_scan tests.test_q11_slice` ⇒ 66 tests OK, exit 0 trên Python 3.12.3 và
+  3.13.18; pytest 66 passed + 735 subtests. 39 test lịch sử không đổi.
+- **Đột biến** (worktree sạch, mỗi đột biến khớp đúng một đoạn, khôi phục sau mỗi lần): MR-01..28 đảo từng sửa C1-R1 và MQ11R-01..14
+  dựng lại theo mô tả §9 (kịch bản gốc không có trong kho ⇒ bản dựng lại, không phải bản gốc). Lượt trên `5bbad77`: 41/42 bị giết,
+  MQ11R-07 (coverage tính theo số bản ghi) sống vì ca thiếu issuer lịch sử không khẳng định trường `coverage` ⇒ thêm khẳng định delta
+  `6ce2fc1`. Lượt trên `6ce2fc1`: **42/42 bị giết**.
+- **Fuzz lá** (thay từng lá manifest/bản ghi bằng list/dict/float/None/bool): trước sửa 2 + 19 ngoại lệ ngoài hợp đồng; sau sửa 0;
+  mọi thay thế lá thuộc ngữ pháp §3 ⇒ không eligible, score/rank/baseline null; chỉ các trường ngoài ngữ pháp nêu ở 10.1 còn eligible.
+- **Demo CLI** `python -m decision_support.q11_slice --demo`: 40.696 byte, SHA-256
+  `35219e113410c3fc504722f6fc2ad5f98ffa41c2e4beabb652e4012d3efad51a`, **trùng byte** HEAD cũ `ef7bbae` và giữa py3.12/py3.13 ⇒ không có
+  delta trường nào cần giải trình (A/B/C/D, W1–W4, dải, ba giá E2E giữ nguyên).
+- **Replay/bất biến upstream:** ba giá E2E `REPLAY_MATCH`; thẻ demo Q08–Q10 `dde1501c…` không đổi; q0607 tree git `bb08a8bf…`, SHA-256
+  gộp `7805959f…ce72` không đổi; blob `q08q10_slice` `b15d02e1`, `valuation_constrained` `8a739a2f`, `macro_bridge` `ef3b4092`,
+  `q05q07_slice` `488a98ef`, `market_window` `f8e718fd`, `governance/LAWS.md` `d3d145cd`, `review_gate.yml` `942608a6`,
+  `tools/review_gate.py` `42e8c8fc`, `tools/laws_checks.py` `16b6ba34` trùng main; `tests.yml` trùng `ef7bbae`.
+- **CI cục bộ 9 bước `tests.yml`** trên merge candidate cục bộ (main `3cfbac8` + `6ce2fc1`, tree `6c110e5f…` = tree HEAD), Python 3.12.3
+  theo `requirements.txt`: bước 1 mọi `tests/test_*.py` có trong CI; bước 2 PIT-001 tất định (`NOT_READY`, 18 phát hiện); bước 3
+  pytest **1472 passed + 2028 subtests** (HEAD cũ 1445 + 1342; +27 đúng số test C1-R1 thêm); bước 4 SCRIPTS OK; bước 5 thứ tự test
+  hai chiều 37 passed + 12 subtests; bước 6 B1 OK; bước 7 `validate.py` OK (1 cảnh báo `reading_queue` có sẵn, ngoài Q11); bước 9
+  không test nào sửa tệp — tất cả exit 0. Bước 8 `ledger_audit` lần đầu **exit 1** vì bản sao cục bộ là shallow (L-06 không thấy mốc
+  `c777f91`; CI GitHub dùng `fetch-depth: 0`); sau `git fetch --unshallow` (601 commit) chạy lại bước 8 **exit 0**, cả khi bật đối
+  chiếu Issue thật (`GITHUB_REPOSITORY`, chỉ đọc). Log thô `11_ci_local_merge_6ce2fc1.log`, `12_ci_step8_fullhistory_6ce2fc1.log`.
+- **Cổng thật:** CI GitHub trên HEAD cuối của PR; ghế độc lập khác hãng chấm L-09 đúng HEAD; holdout mới khóa trước tiếp xúc bản sửa.
+
+### 10.3 Giới hạn và trạng thái
+
+Oracle/fixture/test vẫn cùng ghế tác giả ⇒ hồi quy công khai, **không** holdout, không bằng chứng lợi thế kinh tế. Không mở Q12,
+không vòng sửa thứ hai. Phán quyết đề xuất giữ: `Q11_SYNTHETIC_CANDIDATE_READY_FOR_INDEPENDENT_REVIEW`; `reviewed_by` trống; Owner merge.
