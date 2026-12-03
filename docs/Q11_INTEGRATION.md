@@ -135,3 +135,34 @@ tất định.
 - Universe và kịch bản là fixture; giá/ADV/chi phí/risk synthetic; oracle cùng ghế tác giả ⇒ hồi quy, không holdout.
 - Upstream chỉ một issuer; Q05/K5 chưa nối. Không có dữ liệu thật, quyền nguồn, backtester hay phép đo lợi thế.
 - Thứ tự ưu tiên nghiên cứu không phải ngưỡng mua; nghiệm reverse không phải xác suất hay kỳ vọng thị trường.
+
+## 9. Kết quả thực chạy (sau mã; giữ nguyên §1–8 đã khóa)
+
+- **Khóa trước mã:** commit `75931c4` (hợp đồng, oracle, 2 bộ test, đăng ký CI). Chạy đỏ trên cây chưa có mã: 2 lỗi collection,
+  exit 2.
+- **Gói chuẩn bị `CLAUDE_Q11_PREP_READY.zip`** (SHA-256 `895aa4d1…17b44`) không có byte trong phiên này (không trong tệp tải lên,
+  không trong thư mục được cấp quyền trên máy Owner). Dùng hợp đồng và quyết định khóa công khai ở #148; ba điểm E2E và các số
+  A/B/C/D, W1–W4 được dẫn lại chính xác từ oracle Q08–Q10 công khai (`tests/_q08q10_oracle.py`) và khớp từng phân số đã khóa.
+- **Sửa test sau khóa** (công khai, commit `3b6cf10`, diff trong gói bàn giao, không đổi giá trị kỳ vọng hay oracle):
+  1. khóa `*_priority_order` / `same_order` chứa token cấm `order` của chính bộ test ⇒ `*_priority_ids` / `same_sequence`;
+  2. một khẳng định danh sách baseline theo issuer_id mâu thuẫn với khẳng định `baseline_rank` B = 1, A = 2 cùng test ⇒ theo rank;
+  3. helper `record()` bind nhầm dict `price` vào tham số `price` và `str()` giá float ⇒ helper ghi đè riêng, giá không-chuỗi giữ nguyên.
+- **Mã** (commit `57d45c4`): `q11_scan.py` (scanner + tranh tiên), `q11_slice.py` (consumer). Không chạm tệp nào khác ngoài
+  `tests.yml` (+2 test).
+- **Xanh:** `test_q11_scan` 28 test, `test_q11_slice` 11 test ⇒ 39 passed + 49 subtests (Python 3.12.3 và 3.13.18).
+- **Đột biến MQ11-01..14** (max thay min, bỏ chi phí, điểm 0 thành ưu tiên, UNKNOWN không chặn điểm, bỏ kiểm tương lai, reverse
+  không nghiệm được chấm, coverage theo bản ghi, bỏ chặn boundary, max(late, 0), bỏ kiểm lookahead, bỏ replay trước scan, nuốt mọi
+  ngoại lệ upstream, id trùng không invalid, baseline dùng min gap): **14/14 bị giết**.
+- **Fixture A/B/C/D:** A `RESEARCH_PRIORITY` 8/100 rank 1; B `NO_ROBUST_GAP` −12/100; C `BLOCKED` (ADV); D `NEEDS_REVIEW`; coverage
+  4/4; baseline xếp B trước A ⇒ `ORDER_DIFFERS_NOT_EVIDENCE_OF_ADVANTAGE`; `harmful_false_eligibility` = 0.
+- **E2E SYNTH_STEEL** (analyze → replay `REPLAY_MATCH` → scan): 12800 `NO_ROBUST_GAP` −719852659/6286579200; 11000
+  `RESEARCH_PRIORITY` 36375709/1080505800 (baseline 121926709/1080505800); 10000 `NEEDS_REVIEW` (BASELINE và S2 `NO_ROOT_PROVEN`),
+  raw diagnostic 27313613/196455600, score/rank/baseline null. Thẻ 12800 chính là thẻ demo main `dde1501c…`.
+- **Tranh tiên:** W1 Δ 81/700 (vs no-trade 2/25); W2 Δ 0 (cả hai lỗ); W3 `UNKNOWN_MISSING_FILL`; W4 early −7/100, late −4/97, Δ −279/9700.
+  Dải 3 phí × 4 giá khớp sớm: 6 ô dương, 3 ô 0, 3 ô âm.
+- **Bất biến:** thẻ demo Q08–Q10 `dde1501c…` không đổi; 12 tệp q0607 (tree `7805959f…ce72`) không đổi; demo Q11 trùng byte
+  py3.12/py3.13; không khóa action/quantity/order/portfolio/probability trong đầu ra.
+- **CI:** 9 bước `tests.yml` tái lập cục bộ và `ledger_audit --github` ghi trong gói bàn giao; CI GitHub thật trên HEAD của PR là cổng.
+- **Phán quyết đề xuất:** `Q11_SYNTHETIC_CANDIDATE_READY_FOR_INDEPENDENT_REVIEW` (công cụ synthetic/diagnostic). Không ACCEPTED, không Q11
+  DONE, không mở Q12. Phần bổ sung so với baseline một kịch bản: khác thứ tự trên fixture công khai, **không** phải bằng chứng ưu thế;
+  với fixture baseline-đủ-tốt ⇒ `NO_ADDITIONAL_VALUE_IN_FIXTURE`.
