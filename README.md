@@ -6,12 +6,17 @@ Mục tiêu: dùng năng lực sẵn có của AI cùng dữ liệu đúng thờ
 
 ADR-0030 **ACCEPTED** theo [PR #147](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/147), Gemini (Google) GỘP ĐƯỢC đúng `5f7597acbba12c269ee2376b303ebe1772cbadb7`, [CI 46453369633](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46453369633), [L-09 46458327205](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/46458327205), Owner gộp 23:08 VN 30/11/2026, main `6e1e46eccb180e296d9c85c6d19ddade00b790ef`. Một bản kiến trúc duy nhất ở [ARCHITECTURE.md](architecture/ARCHITECTURE.md). Mọi AI làm việc đọc [BOOT.md](BOOT.md).
 
+ADR-0031 **ACCEPTED** qua #164 (HEAD 8d231d94, merge 3cfbac8b); không phải acceptance Q11/Q12. ADR-0032 đang PROPOSED theo #148/7417876909: phát triển theo hợp đồng synthetic, tích hợp sớm, thực nghiệm kinh tế sau khi đủ điều kiện; chưa có hiệu lực cho đến L-09/CI/Owner merge.
+
 ## Trạng thái có thể kiểm
 
 | Thành phần | Hiện trạng |
 |---|---|
 | Hồ sơ mã và phiếu máy | Quy trình cũ tiếp tục; kiểm nguồn/số và niêm phong; máy chưa bảo đảm mọi ý nghĩa kế toán |
 | Làn `decision_support` | Có mã và kiểm thử trên ví dụ tổng hợp; **chưa kiểm chứng hiệu quả đầu tư** |
+| Q05→Q07 | #162 synthetic có phạm vi, không có adapter REAL đã xác minh |
+| Q08→Q10 | #163 synthetic diagnostic, chưa tích hợp toàn chuỗi |
+| Q11/Q12/full Q05–Q10 | Draft hoặc nguyên mẫu ngoài repo PARKED/NOT_ACCEPTED; không phải release |
 | Sổ kinh nghiệm | 56 bài học, toàn bộ NHỚ, 0 CÓ TRANG; 38 tên sách được nhắc không phải 38 sách đã đọc |
 | Vĩ mô | Có bảng phơi nhiễm ADR-0023; mới thêm tính kịch bản tuyến tính với độ trễ/đơn vị; hệ số vẫn là giả định |
 | Định giá | FCFF DCF phạm vi hẹp và mặt giả định tăng trưởng hàm ý từ giá; chưa có pipeline định giá doanh nghiệp thật tự động |

@@ -1,10 +1,10 @@
 version: 0.7
 phase: V3_G0_DAT_DIEU_KIEN_KY_THUAT
-current_focus: '30/11/2026: ADR-0030 ACCEPTED, PR #147 Gemini chấm đúng HEAD 5f7597a, CI và L-09 đạt, Owner gộp 6e1e46e. Có mã dữ kiện có kiểu, DCF/kỳ vọng hàm ý, truyền dẫn theo giả định, kiểm áp dụng kinh nghiệm, quyết định giấy
-  và phủ quyết rủi ro cơ bản. IMPLEMENTED_NOT_VALIDATED: chưa có bằng chứng hiệu quả đầu tư. Không sửa hồ sơ đã niêm phong,
-  Ledger, sổ thử hay Safety; engine nghiên cứu cũ tiếp tục khóa.'
+current_focus: '04/12/2026: ADR-0030/0031 ACCEPTED (#147/#164); #162 Q05-Q07 và #163 Q08-Q10 synthetic theo phạm vi. Full Q05-Q10 PARKED, Q11 draft PARKED, Q12 REVIEW_CLOSED NOT_ACCEPTED_FULL_GATE. ADR-0032 PROPOSED, chưa mở slot triển khai mới. IMPLEMENTED_NOT_VALIDATED; REAL/PIT và kinh tế chưa đủ bằng chứng. Q03/Q04 hạn cũ giữ nguyên. Không sửa hồ sơ niêm phong, Ledger, legacy hay Safety.'
 deployment_level: 0
 open_blockers:
+- Q05 REAL nguồn/quyền/PIT/custody chưa đủ; Q05-Q10 full boundary/replay chưa accepted. Source export đã verified ở pin 1d606956; exact runtime điều phối chưa tái lập.
+- ADR-0032 PROPOSED, chờ L-09/CI/Owner merge trước khi thay sequencing phát triển Q11-Q14.
 - Sổ dự báo ở base c1b9b16 có 26 dòng, chưa có dòng phân định. Số dòng không phải số quan sát độc lập đã chấm. Giao thức cũ
   và mốc phân định giữ nguyên theo Ledger; scorecard STALE không dùng kết luận năng lực.
 - 'Thư viện SOURCED 1/40: Luật Kế toán 88/2015 (PDF và text.md đã ghim, pdf_check MATCH); ghi chú KN-T2-luat-ke-toan-88-2015-goc
@@ -96,3 +96,8 @@ decision_support_lane:
   base_commit: c1b9b16f5afb3107760c02d95137cbbb3dfd4bee
   economic_validation: NOT_RUN
   book_audit: docs/KIEM_TOAN_KINH_NGHIEM_20261130.md
+
+# Previous current_focus retained from pre-ADR-0032 snapshot:
+# current_focus: '30/11/2026: ADR-0030 ACCEPTED, PR #147 Gemini chấm đúng HEAD 5f7597a, CI và L-09 đạt, Owner gộp 6e1e46e. Có mã dữ kiện có kiểu, DCF/kỳ vọng hàm ý, truyền dẫn theo giả định, kiểm áp dụng kinh nghiệm, quyết định giấy
+#   và phủ quyết rủi ro cơ bản. IMPLEMENTED_NOT_VALIDATED: chưa có bằng chứng hiệu quả đầu tư. Không sửa hồ sơ đã niêm phong,
+#   Ledger, sổ thử hay Safety; engine nghiên cứu cũ tiếp tục khóa.'
