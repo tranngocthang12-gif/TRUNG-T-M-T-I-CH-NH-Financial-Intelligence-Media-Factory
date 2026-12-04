@@ -7,6 +7,11 @@ Schema v3 (Q05-Q10 delta, DRAFT): valuation and decision authority are separated
 valuation input computed at the decision instant by a separate valuation function; this module does not value it,
 it checks identity, time, units, guardrails and the equity bridge against its own balance facts, then applies the
 SAME decision, staleness and risk rules as v2. Schema v2 is unchanged.
+
+B1 (ADR-0032 B-01): an exposure increase (BUY) additionally needs an economic basis re-derived from numbers, never
+from labels: for every registered scenario the Q09 implied growth on the declared domain at the gated price (unique,
+stable root consistent with the forward value) and the Q08 explicit-path reconciliation, which must not flip the BUY
+rule. A positive forward gap never overrides that veto; risk reduction is never blocked by it.
 """
 from fractions import Fraction
 import hashlib
@@ -42,7 +47,16 @@ def _observation_expiry(period, max_days, tz):
 
 
 V2_VALUATION_BINDINGS = frozenset({"base_fcff", "net_debt", "shares"})
-V3_VALUATION_SCHEMA = "Q09_VALUATION_INPUT_v1"
+# v1 (Q05-Q10 PARKED candidate, never released) carried forward values only. v2 (B1) adds `economic_checks`
+# (B-01): implied growth on the declared domain and explicit-path reconciliation per scenario. v1 is refused.
+V3_VALUATION_SCHEMA = "Q09_VALUATION_INPUT_v2"
+ECONOMIC_CONTRACT = "B01_ECONOMIC_BASIS_v1"
+B01_VETO = "B01_ECONOMIC_VETO_NO_EXPOSURE_INCREASE"
+ECONOMIC_CHECK_KEYS = frozenset({"name", "price", "forward_growth", "implied_growth", "forward_reverse",
+                                 "reconciliation"})
+IMPLIED_GROWTH_KEYS = frozenset({"status", "eligibility", "eligibility_reasons", "domain", "intervals",
+                                 "value_slope_signs", "target_enterprise_value"})
+RECONCILIATION_KEYS = frozenset({"status", "role", "enterprise_value", "difference", "value_per_share"})
 V3_PROVENANCE = "Q09_RECOMPUTED_AT_DECISION"
 V3_UNITS = {"enterprise_value": "VND", "value_per_share": "VND_PER_SHARE", "shares": "SHARES"}
 # Fields of a diagnostic analysis card or of a price path: never a decision input, whatever the schema label says.
@@ -127,9 +141,163 @@ def _external_valuation(vi, claims, *, ticker, currency, periods, market_period,
         raise ValueError("A named base scenario is required")
     meta = {"source": "EXTERNAL_VALUATION_INPUT", "valuation_schema": V3_VALUATION_SCHEMA,
             "provenance_kind": V3_PROVENANCE, "base_scenario": base_name, "value_is_price_forecast": False,
-            "implied_expectations": "NOT_COMPUTED: implied expectations of an external valuation stay diagnostic",
+            "implied_expectations": "NOT_COMPUTED: the v2 expectation surface is not computed for an external "
+                                    "valuation; B-01 implied growth is in valuation.economic_basis",
             "equity_bridge": "value_per_share x (basic + dilutive) = EV - gross_debt + cash (exact)"}
     return values, next(v for v in values if v["name"] == base_name), meta
+
+
+def _sign(x):
+    return (x > 0) - (x < 0)
+
+
+def economic_basis(checks, values, *, base_scenario, price, rules, claims=None):
+    """B-01 economic basis of an exposure increase, RE-DERIVED from numbers (labels are checked, never trusted).
+
+    `checks`: valuation_input["economic_checks"]; `values`: the bound scenarios (name, value_per_share_exact);
+    `price`: the case market price; `claims`: the case balance claims (reconciliation equity bridge is exact).
+    ELIGIBLE needs, for every scenario, a UNIQUE_ROOT with ALL_ROOTS_STABLE inside the declared domain, consistent
+    with the forward value (sign of value - price equals slope x sign of forward growth - implied growth), and a
+    computed reconciliation. An exposure increase is SUPPORTED only if, in addition, the BUY price/gap rule still
+    holds on the reconciliation values. Malformed or unreproducible labels and a forward/implied-growth contradiction
+    raise ValueError (model or input error), they never pass."""
+    try:
+        return _economic_basis(checks, values, base_scenario, price, rules, claims)
+    except (TypeError, KeyError, AttributeError, ZeroDivisionError) as exc:
+        raise ValueError(f"ECONOMIC_CHECK_SHAPE: {type(exc).__name__}: {exc}") from None
+
+
+def _economic_basis(checks, values, base_scenario, price, rules, claims):
+    if not isinstance(checks, list) or not checks:
+        raise ValueError("ECONOMIC_CHECKS_MISSING: B-01 needs implied growth and reconciliation for every scenario")
+    forward = {v["name"]: _exact(v["value_per_share_exact"], "value_per_share") for v in values}
+    names = [c.get("name") if isinstance(c, dict) else None for c in checks]
+    if len(set(names)) != len(names) or set(names) != set(forward):
+        raise ValueError("ECONOMIC_CHECKS_SCENARIOS_DIFFER: exactly one check per registered scenario")
+    px = Fraction(str(number(price, "price", minimum=1e-12)))
+    reasons, scenarios, recon = [], {}, {}
+    for c in checks:
+        name = c["name"]
+        if set(c) != ECONOMIC_CHECK_KEYS:
+            raise ValueError(f"ECONOMIC_CHECK_SHAPE:{name}")
+        if _exact(c["price"], "price") != px:
+            raise ValueError(f"ECONOMIC_CHECK_PRICE_DIFFERS_FROM_CASE:{name}")
+        g_fwd = _exact(c["forward_growth"], "forward_growth")
+        ig = c["implied_growth"]
+        if not isinstance(ig, dict) or set(ig) != IMPLIED_GROWTH_KEYS:
+            raise ValueError(f"ECONOMIC_CHECK_SHAPE:{name}:implied_growth")
+        status, elig = _text(ig["status"], "implied_growth.status"), _text(ig["eligibility"], "eligibility")
+        dom = ig["domain"]
+        if not isinstance(dom, list) or len(dom) != 2:
+            raise ValueError(f"ECONOMIC_CHECK_SHAPE:{name}:domain")
+        d_lo, d_hi = _exact(dom[0], "domain"), _exact(dom[1], "domain")
+        if not isinstance(ig["intervals"], list) or not isinstance(ig["value_slope_signs"], list) \
+                or not isinstance(ig["eligibility_reasons"], list):
+            raise ValueError(f"ECONOMIC_CHECK_SHAPE:{name}:intervals")
+        intervals = [(_exact(a, "g_lo"), _exact(b, "g_hi")) for a, b in ig["intervals"]]
+        slopes = ig["value_slope_signs"]
+        if len(slopes) != len(intervals) or any(type(x) is not int or x not in (-1, 0, 1) for x in slopes):
+            raise ValueError(f"ECONOMIC_CHECK_SHAPE:{name}:value_slope_signs")
+        if any(not d_lo <= a <= b <= d_hi for a, b in intervals):
+            raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:interval outside the declared domain")
+        if status in ("UNIQUE_ROOT", "MULTIPLE_ROOTS"):
+            if (status == "UNIQUE_ROOT") != (len(intervals) == 1) or not intervals:
+                raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:root count")
+            if elig not in ("ALL_ROOTS_STABLE", "ROOTS_NEED_REVIEW") or \
+                    (elig == "ALL_ROOTS_STABLE") != (ig["eligibility_reasons"] == []):
+                raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:eligibility")
+        elif intervals or elig != "NOT_APPLICABLE":
+            raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:no root but intervals or eligibility")
+        relation = "NOT_APPLICABLE"
+        if status == "UNIQUE_ROOT":
+            (g_lo, g_hi), slope = intervals[0], slopes[0]
+            dv = _sign(forward[name] - px)
+            dg = 1 if g_fwd > g_hi else -1 if g_fwd < g_lo else 0
+            relation = "NOT_DETERMINED" if slope == 0 or dg == 0 else \
+                ("CONSISTENT" if dv == slope * dg else "INCONSISTENT")
+        if c["forward_reverse"] != relation:
+            raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:forward_reverse")
+        if relation == "INCONSISTENT":
+            raise ValueError(f"ECONOMIC_MODEL_INCONSISTENT:{name}: forward value and implied growth disagree")
+        rc = c["reconciliation"]
+        if not isinstance(rc, dict) or set(rc) != RECONCILIATION_KEYS:
+            raise ValueError(f"ECONOMIC_CHECK_SHAPE:{name}:reconciliation")
+        rc_status = _text(rc["status"], "reconciliation.status")
+        if rc_status == "OK":
+            if rc["role"] != "RECONCILIATION_ONLY_NOT_ADDED":
+                raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:reconciliation role")
+            ev, vps = _exact(rc["enterprise_value"], "reconciliation.ev"), _exact(rc["value_per_share"], "reconciliation.vps")
+            _exact(rc["difference"], "reconciliation.difference")
+            if claims is not None:
+                gross, cash = Fraction(claims["gross_debt"]), Fraction(claims["cash"])
+                shares = Fraction(claims["basic_shares"]) + Fraction(claims["dilutive_shares"])
+                if ev - (gross - cash) != vps * shares:
+                    raise ValueError(f"{name}: EQUITY_BRIDGE_MISMATCH: reconciliation value per share")
+            recon[name] = vps
+        elif any(rc[k] is not None for k in ("enterprise_value", "difference", "value_per_share")):
+            raise ValueError(f"ECONOMIC_LABEL_NOT_REPRODUCED:{name}:reconciliation values without status OK")
+        if status != "UNIQUE_ROOT":
+            reasons.append(f"IMPLIED_GROWTH_{status}:{name}")
+        elif elig != "ALL_ROOTS_STABLE":
+            reasons.append(f"IMPLIED_GROWTH_{elig}:{name}")
+        elif relation != "CONSISTENT":
+            reasons.append(f"FORWARD_IMPLIED_GROWTH_{relation}:{name}")
+        if rc_status != "OK":
+            reasons.append(f"RECONCILIATION_{rc_status}:{name}")
+        scenarios[name] = {"implied_growth_status": status, "eligibility": elig, "forward_reverse": relation,
+                           "reconciliation_status": rc_status}
+    exposure = list(reasons)
+    if not reasons:
+        mos, cost, buy_gap = (Fraction(str(number(rules[k], k))) for k in
+                              ("margin_of_safety", "round_trip_cost", "min_valuation_gap"))
+        if not (px <= min(recon.values()) * (1 - mos) and recon[base_scenario] / px - 1 - cost >= buy_gap):
+            exposure.append("RECONCILIATION_FLIPS_EXPOSURE_DECISION")
+    return {"contract": ECONOMIC_CONTRACT, "status": "ELIGIBLE" if not reasons else "NOT_ELIGIBLE",
+            "reasons": reasons, "exposure_increase": "SUPPORTED" if not exposure else "NOT_SUPPORTED",
+            "exposure_reasons": exposure, "scenarios": scenarios,
+            "labels_trusted": "NONE: implied-growth and reconciliation labels re-derived from numbers"}
+
+
+def _limit_reduction(quantity, current, sector, max_position, max_sector, price, lot):
+    """Shared by the REDUCE branch and `risk_reduction_plan` (same float expressions as v2)."""
+    excess = max(current - max_position, sector - max_sector)
+    return min(quantity, math.ceil(excess / price / lot) * lot)
+
+
+def _daily_cap(adv, participation, price, lot, tradable):
+    return math.floor(adv * participation / price / lot) * lot if tradable else 0
+
+
+def risk_reduction_plan(market: dict, rules: dict) -> dict:
+    """ADR-0032 B-01, last clause: a risk-limit reduction that does not depend on thesis or valuation.
+
+    Inputs are the K5-gated market/portfolio projection (q0607 `Market` fields) and the case rules; the formulas are
+    the ones of the REDUCE branch and of the daily capacity of `_evaluate`. Simulated eligible quantity only: never an
+    order, never a fill; actual executable quantity is always 0. Invalid inputs raise ValueError."""
+    if not isinstance(market, dict) or not isinstance(rules, dict):
+        raise ValueError("risk reduction needs a market projection and rules")
+    price = number(market["price"], "price", minimum=1e-12)
+    adv = number(market["adv"], "adv", minimum=0)
+    nav = number(market["nav"], "nav", minimum=1e-12)
+    quantity = _integer(market["quantity"], "quantity")
+    if type(market["tradable"]) is not int or market["tradable"] not in (0, 1):
+        raise ValueError("tradable must be integer 0 or 1")
+    tradable = bool(market["tradable"])
+    current = number(quantity * price, "position_value", minimum=0)
+    sector = number(market["sector_value"], "sector_value", minimum=0)
+    max_position = number(rules["max_position_weight"], "max_position_weight", minimum=0, maximum=1) * nav
+    max_sector = number(rules["max_sector_weight"], "max_sector_weight", minimum=0, maximum=1) * nav
+    participation = number(rules["max_adv_participation"], "max_adv_participation", minimum=0, maximum=1)
+    lot = _integer(rules["lot_size"], "lot_size", 1)
+    required = bool(quantity and (current > max_position or sector > max_sector))
+    proposed = _limit_reduction(quantity, current, sector, max_position, max_sector, price, lot) if required else 0
+    cap = _daily_cap(adv, participation, price, lot, tradable)
+    eligible = math.floor(min(proposed, cap) / lot) * lot if required else 0
+    return {"required": required, "proposed_quantity": proposed, "simulated_daily_eligible_quantity": eligible,
+            "daily_capacity": cap, "tradable": tradable, "position_value": current,
+            "max_position_value": max_position, "sector_value": sector, "max_sector_value": max_sector,
+            "residual_position_value_after_simulation": (quantity - eligible) * price,
+            "actual_executable_quantity": 0}
 
 
 def _canon(obj):
@@ -358,6 +526,8 @@ def _evaluate(case, policy, evaluated_at, card, q06_store=None, q06_frame=None):
     hold_gap = number(rules["hold_gap"], "hold_gap", minimum=-1)
     if hold_gap >= buy_gap:
         raise ValueError("hold_gap must be below min_valuation_gap (hysteresis)")
+    econ = economic_basis(case["valuation_input"].get("economic_checks"), values, base_scenario=base["name"],
+                          price=price, rules=rules, claims=claims) if external else None
     entry_ceiling = conservative * (1 - mos)
     valuation_gap = number(base["value_per_share"] / price - 1 - cost, "valuation_gap")
     card.update(valuation={"scenarios": values, "value_range": [conservative, optimistic],
@@ -371,6 +541,7 @@ def _evaluate(case, policy, evaluated_at, card, q06_store=None, q06_frame=None):
                     decision_screen=True))
     if external:
         card["valuation"].update(external_meta)
+        card["valuation"]["economic_basis"] = econ
     if sector + cash > nav * (1 + 1e-10):
         raise ValueError("Cash and sector holdings exceed unlevered portfolio NAV")
     max_position = number(rules["max_position_weight"], "max_position_weight", minimum=0, maximum=1) * nav
@@ -392,8 +563,7 @@ def _evaluate(case, policy, evaluated_at, card, q06_store=None, q06_frame=None):
     if thesis["status"] == "INVALID":
         decide("EXIT" if quantity else "WAIT", "THESIS_INVALIDATED", quantity)
     elif quantity and (current > max_position or sector > max_sector):
-        excess = max(current - max_position, sector - max_sector)
-        sell_quantity = min(quantity, math.ceil(excess / price / lot) * lot)
+        sell_quantity = _limit_reduction(quantity, current, sector, max_position, max_sector, price, lot)
         decide("REDUCE", "PORTFOLIO_LIMIT_EXCEEDED", sell_quantity)
         if thesis["status"] == "UNCERTAIN":
             card["reasons"].append("THESIS_REVIEW_REQUIRED_KNOWN_RISK_LIMIT_STILL_APPLIES")
@@ -402,7 +572,12 @@ def _evaluate(case, policy, evaluated_at, card, q06_store=None, q06_frame=None):
     elif quantity and valuation_gap <= hold_gap:
         decide("REDUCE", "VALUATION_GAP_NO_LONGER_JUSTIFIES_POSITION", quantity)
     elif price <= entry_ceiling and valuation_gap >= buy_gap and buy_quantity > 0 and tradable:
-        decide("BUY", "PRICE_THESIS_AND_PORTFOLIO_CONDITIONS_MET", buy_quantity)
+        if econ is not None and econ["exposure_increase"] != "SUPPORTED":
+            # B-01: the forward gap is positive but the economic basis does not support an exposure increase.
+            decide("HOLD" if quantity else "WAIT", B01_VETO, risk="BLOCKED")
+            card["reasons"].extend(econ["exposure_reasons"])
+        else:
+            decide("BUY", "PRICE_THESIS_AND_PORTFOLIO_CONDITIONS_MET", buy_quantity)
     elif quantity:
         decide("HOLD", "THESIS_VALID_NO_QUALIFIED_ADDITION_OR_EXIT")
     else:
@@ -412,7 +587,7 @@ def _evaluate(case, policy, evaluated_at, card, q06_store=None, q06_frame=None):
     if not tradable and card["action"] in {"REDUCE", "EXIT"}:
         card["reasons"].append("EXIT_INTENT_ONLY_MARKET_NOT_TRADABLE")
     if card["action"] in {"BUY", "REDUCE", "EXIT"}:
-        daily_cap = math.floor(adv * participation / price / lot) * lot if tradable else 0
+        daily_cap = _daily_cap(adv, participation, price, lot, tradable)
         eligible = math.floor(min(card["proposed_quantity"], daily_cap) / lot) * lot
         card["simulated_daily_eligible_quantity"] = eligible
         # No simulated capacity may be represented as actual executable quantity.
