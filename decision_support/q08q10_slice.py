@@ -353,11 +353,11 @@ def _rate(aid, a, unit="RATE_PER_YEAR"):
 
 
 # ----------------------------------------------------------------------------- Q10
-def _q10(ledger, facts, assumption_ids, cutoff_date, *, roic_new, rate_shock):
-    ctx = ApplicabilityContext("VN", "STEEL", "NON_FINANCIAL", "FUNDAMENTAL_RESEARCH", 730, cutoff_date)
-    available = sorted({f"Q06:{n}" for n in facts} | {f"ASSUMPTION:{a}" for a in assumption_ids})
+def q10_specs(*, roic_new, rate_shock):
+    """Đặc tả BH-21/25/48: điều kiện, ngoại lệ, phản ví dụ, phép thử quan sát. Tách nguyên văn khỏi `_q10` (delta Q05–Q10)
+    để lớp chuỗi đọc phản ví dụ mà không chép đặc tả; nội dung và thứ tự không đổi."""
     macro_refs = tuple(f"ASSUMPTION:{a}" for a in MACRO_IDS)
-    specs = {
+    return {
         "BH-21": dict(
             rule_id="EXP-Q10-BH21-CREDIT-STATE-v1",
             required=("Q06:debt_fixed", "Q06:debt_floating", "MARKET:CREDIT_CONDITIONS_ASOF"),
@@ -393,6 +393,12 @@ def _q10(ledger, facts, assumption_ids, cutoff_date, *, roic_new, rate_shock):
                         "Nếu có, nhãn BH-48 bị vi phạm và thẻ phải BLOCKED.",
             effect="Kịch bản FX/lãi suất chỉ là giả định có điều kiện; kết quả Q08/Q09 không phải dự báo vĩ mô."),
     }
+
+
+def _q10(ledger, facts, assumption_ids, cutoff_date, *, roic_new, rate_shock):
+    ctx = ApplicabilityContext("VN", "STEEL", "NON_FINANCIAL", "FUNDAMENTAL_RESEARCH", 730, cutoff_date)
+    available = sorted({f"Q06:{n}" for n in facts} | {f"ASSUMPTION:{a}" for a in assumption_ids})
+    specs = q10_specs(roic_new=roic_new, rate_shock=rate_shock)
     out = {}
     for lid in LESSONS:
         row, sp = ledger["rows"][lid], specs[lid]
@@ -451,6 +457,64 @@ def _typed(value, unit, period, avail, kind, ref):
             "period": period, "available_at": avail, "provenance": {"kind": kind, "ref": ref}}
 
 
+# ----------------------------------------------------------------------------- dựng đầu vào Q08/Q09 dùng chung
+# Tách nguyên văn từ `analyze` (delta Q05–Q10): thẻ chẩn đoán và lớp quyết định giấy gọi CÙNG mã dựng cầu FCFF, khoản
+# vốn chủ, cơ chế kịch bản và đặc tả mô hình; không có bản chép thứ hai.
+def valuation_context(valuation_date, cutoff):
+    return {"entity": ENTITY, "scope": SCOPE, "currency": "VND",
+            "base_period": {"start": BASE_START, "end": BASE_END, "basis": "FY"}, "balance_date": BASE_END,
+            "valuation_date": valuation_date, "cutoff": cutoff}
+
+
+def next_period():
+    return {"start": "2026-01-01", "end": "2026-12-31", "basis": "FY"}
+
+
+def _from_fact(facts, name, unit, period):
+    f = facts[name]
+    return _typed(f["value"], unit, period, f["available_at"], "Q06_RESOLVED_SYNTHETIC", f["version_id"])
+
+
+def _from_derived(facts, d, name, unit, period):
+    avail = max((facts[i]["available_at"] for i in d[name]["inputs"] if i in facts), key=ts)
+    return _typed(d[name]["value"], unit, period, avail, "DERIVED_FROM_Q06", "q06-derived:" + "+".join(d[name]["inputs"]))
+
+
+def bridge_inputs(facts, d):
+    fy = {"start": BASE_START, "end": BASE_END, "basis": "FY"}
+    return {"ebit": _from_derived(facts, d, "ebit", "VND_BN", fy), "tax_rate": _from_fact(facts, "cit_rate", "RATIO", fy),
+            "da": _from_fact(facts, "da", "VND_BN", fy), "capex": _from_derived(facts, d, "capex", "VND_BN", fy),
+            "delta_nwc": _from_derived(facts, d, "delta_nwc", "VND_BN", fy),
+            "interest_expense": _from_fact(facts, "interest_expense", "VND_BN", fy)}
+
+
+def equity_claims(facts, d):
+    bal = {"start": BASE_END, "end": BASE_END, "basis": "INSTANT"}
+    return {"gross_debt": _from_derived(facts, d, "gross_debt", "VND_BN", bal),
+            "cash": _from_fact(facts, "cash", "VND_BN", bal),
+            "basic_shares": _from_fact(facts, "shares_out", "MN_SHARES", bal),
+            "dilutive_shares": _from_fact(facts, "dilutive_shares", "MN_SHARES", bal)}
+
+
+def mechanisms(a):
+    mechs = {"BASELINE": None}
+    for sid in SCENARIO_IDS[1:]:
+        p = a["scenarios"][sid]
+        mechs[sid] = dict(p, hedge_ratio=a["A_HEDGE_RATIO"], hedge_periods=a["hedge_periods"])
+    return mechs
+
+
+def forward_spec(a, n1, wacc=None, roic=None):
+    s = {"kind": "TWO_STAGE_LEAD", "discount_basis": "WACC", "nopat_next": n1, "years": a["A_YEARS"],
+         "wacc": _rate("A_WACC", a), "roic_new": _rate("A_ROIC_NEW", a), "terminal_growth": _rate("A_GT", a),
+         "roic_terminal": _rate("A_RT", a)}
+    if wacc is not None:
+        s["wacc"] = dict(s["wacc"], value=exact_str(wacc), assumption_id="SENS_WACC")
+    if roic is not None:
+        s["roic_new"] = dict(s["roic_new"], value=exact_str(roic), assumption_id="SENS_ROIC_NEW")
+    return s
+
+
 def analyze(store, *, cutoff, assumptions, price, ledger):
     """Thẻ phân tích synthetic có phiên bản. Read-only: không ghi store, không sửa đầu vào."""
     card = {"schema": CARD_SCHEMA, "adapter_version": ADAPTER_VERSION, "limits": dict(LIMITS)}
@@ -502,22 +566,8 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
         return _finish(card, store, cutoff, assumptions, price, ledger)
 
     # ---------------- Q08
-    fy = {"start": BASE_START, "end": BASE_END, "basis": "FY"}
-    bal = {"start": BASE_END, "end": BASE_END, "basis": "INSTANT"}
-    ctx = {"entity": ENTITY, "scope": SCOPE, "currency": "VND", "base_period": fy, "balance_date": BASE_END,
-           "valuation_date": valuation_date, "cutoff": cutoff}
-
-    def from_fact(name, unit, period):
-        f = facts[name]
-        return _typed(f["value"], unit, period, f["available_at"], "Q06_RESOLVED_SYNTHETIC", f["version_id"])
-
-    def from_derived(name, unit, period):
-        avail = max((facts[i]["available_at"] for i in d[name]["inputs"] if i in facts), key=ts)
-        return _typed(d[name]["value"], unit, period, avail, "DERIVED_FROM_Q06", "q06-derived:" + "+".join(d[name]["inputs"]))
-    bridge_in = {"ebit": from_derived("ebit", "VND_BN", fy), "tax_rate": from_fact("cit_rate", "RATIO", fy),
-                 "da": from_fact("da", "VND_BN", fy), "capex": from_derived("capex", "VND_BN", fy),
-                 "delta_nwc": from_derived("delta_nwc", "VND_BN", fy),
-                 "interest_expense": from_fact("interest_expense", "VND_BN", fy)}
+    ctx = valuation_context(valuation_date, cutoff)
+    bridge_in = bridge_inputs(facts, d)
     try:
         base_br = V.fcff_bridge(bridge_in, ctx)
     except V.Refuse as exc:
@@ -525,10 +575,7 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
         return _finish(card, store, cutoff, assumptions, price, ledger)
     tax = base_br["tax_rate"]
     base_levels = {k: base_br[k] for k in M.BRIDGE_ITEMS}
-    mechs = {"BASELINE": None}
-    for sid in SCENARIO_IDS[1:]:
-        p = a["scenarios"][sid]
-        mechs[sid] = dict(p, hedge_ratio=a["A_HEDGE_RATIO"], hedge_periods=a["hedge_periods"])
+    mechs = mechanisms(a)
     q08 = {"mechanism_version": M.MECHANISM_VERSION, "causal_status": M.CAUSAL_STATUS,
            "base_bridge": {k: base_br[k] for k in ("ebit", "tax_rate", "nopat", "da", "capex", "delta_nwc", "fcff",
                                                    "net_reinvestment", "reinvestment_rate", "flags", "bridge_digest")},
@@ -602,10 +649,8 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
     card["q08"] = q08
 
     # ---------------- Q09
-    claims = {"gross_debt": from_derived("gross_debt", "VND_BN", bal), "cash": from_fact("cash", "VND_BN", bal),
-              "basic_shares": from_fact("shares_out", "MN_SHARES", bal),
-              "dilutive_shares": from_fact("dilutive_shares", "MN_SHARES", bal)}
-    nxt = {"start": "2026-01-01", "end": "2026-12-31", "basis": "FY"}
+    claims = equity_claims(facts, d)
+    nxt = next_period()
     g_fwd = a["A_G_FORWARD"]
     q09 = {"model_version": V.MODEL_VERSION, "primary_method": "Q09_TWO_STAGE_LEAD_FROM_Q08_NOPAT1",
            "reconciliation_method": "Q08_EXPLICIT_TWO_PERIODS_PLUS_SAME_MODEL_CONTINUATION",
@@ -615,14 +660,7 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
                            "note": assumptions.get("sensitivity", {}).get("note"), "cells": []}}
 
     def spec_for(n1, wacc=None, roic=None):
-        s = {"kind": "TWO_STAGE_LEAD", "discount_basis": "WACC", "nopat_next": n1, "years": a["A_YEARS"],
-             "wacc": _rate("A_WACC", a), "roic_new": _rate("A_ROIC_NEW", a), "terminal_growth": _rate("A_GT", a),
-             "roic_terminal": _rate("A_RT", a)}
-        if wacc is not None:
-            s["wacc"] = dict(s["wacc"], value=exact_str(wacc), assumption_id="SENS_WACC")
-        if roic is not None:
-            s["roic_new"] = dict(s["roic_new"], value=exact_str(roic), assumption_id="SENS_ROIC_NEW")
-        return s
+        return forward_spec(a, n1, wacc, roic)
     dom = a["A_REVERSE_DOMAIN"]
     for sid in SCENARIO_IDS:
         if sid not in paths:                         # N1: giữ nguyên lý do Q08; không gọi Q09 cho kịch bản bị chặn
