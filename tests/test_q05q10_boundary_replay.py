@@ -149,7 +149,7 @@ class B_Boundary(unittest.TestCase):
 
     def test_B08_ban_van_toi_duoc_WAIT_BUY_REDUCE_voi_dinh_gia_da_xac_minh(self):
         wait = T.completed_run()
-        buy = T.completed_run(price=T.calibrated_price())
+        buy = T.completed_run(price=T.WITNESS_PRICE, assumptions=T.witness_assumptions())     # B1/B-01: witness
         red = T.completed_run(price=8000, decl_kw={"portfolio_kw": {"quantity": 200000, "sector_value": "1600000000"}})
         got = [(x.v3["intent"], x.v3["eligible_quantity"] > 0, x.v3["card"]["valuation"]["verification"]["reading"])
                for x in (wait, buy, red)]
@@ -191,8 +191,10 @@ class W_Wire(unittest.TestCase):
             x = rec()
             fn(x)
             return reseal(x)
-        other_store, _ = T.steel(**COMPLETE, corrections=(("import_cost_usd", {"value": "1100"}),
-                                                          ("import_cost", {"value": "27500"})))
+        # B1/B-03: một store chỉ THÊM mục sau khóa (kể cả khai ≤ cutoff) không còn đổi hồi tố quyết định đã khóa
+        # (xem test_q05q10_b1.P_Prefix). Đối chứng âm ở đây là store có LỊCH SỬ khác trước đầu chuỗi đã khóa.
+        other_store, _ = T.steel(**COMPLETE, drop=("import_cost",),
+                                 extra={"import_cost": A.FACT_SPECS["import_cost"][:4] + ("27500",)})
         other_desk = C.ChainDesk(evaluate_case, T.POLICY, T.TEMPLATE, other_store, T.F.FULL,
                                  assumptions=A.demo_assumptions())
         a = A.demo_assumptions()

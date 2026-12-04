@@ -37,6 +37,16 @@ except ImportError as exc:                       # RED: mỗi ca báo riêng, kh
     C, C_ERR = None, exc
 
 POLICY = load_policy(pathlib.Path(MAIN))
+B1_EXPECTED = json.loads((HERE / "_q05q10_b1_expected.json").read_text(encoding="utf-8"))
+WITNESS_PRICE = B1_EXPECTED["witness"]["price"]
+
+
+def witness_assumptions():
+    """B1: bộ giả định witness khai riêng (miền đảo và luật quyết định giữ nguyên); xem _q05q10_b1_expected.json."""
+    a = A.demo_assumptions()
+    for k, v in B1_EXPECTED["witness"]["overrides"].items():
+        a[k] = dict(a[k], value=v)
+    return a
 TEMPLATE = json.loads((pathlib.Path(MAIN) / "examples/decision_case.synthetic.json").read_text(encoding="utf-8"))
 CUT = F.DECISION_AT                              # 2026-04-15T03:00:00+00:00, mốc của ảnh chụp điều phối
 ENTITY, TICKER, SCOPE = A.ENTITY, "SYNTHSTEEL", A.SCOPE
@@ -229,8 +239,10 @@ class P_Positive(unittest.TestCase):
         self.assertEqual(Run(*steel(complete=True, trusted=True)).chain["lock_sha256"], r.chain["lock_sha256"])
 
     def test_P04_quy_tac_quyet_dinh_van_toi_duoc_BUY_khi_gia_duoi_tran(self):
-        p = calibrated_price()
-        r = completed_run(price=p)
+        # B1/B-01: giá hiệu chỉnh 0,55 x cận dưới với giả định demo nằm ngoài miền đảo (NO_ROOT_PROVEN) nên không còn
+        # là đường dương; đường dương dùng bộ witness khai riêng, giá 10000 (kỳ vọng khóa trước sửa).
+        p = WITNESS_PRICE
+        r = completed_run(price=p, assumptions=witness_assumptions())
         self.assertEqual(r.v3["intent"], "BUY")
         self.assertTrue(r.v3["qualified"])
         self.assertGreater(r.v3["eligible_quantity"], 0)
@@ -476,7 +488,7 @@ class N_RiskVeto(unittest.TestCase):
         self.assertEqual(r.v3["card"]["reasons"][0], "PORTFOLIO_LIMIT_EXCEEDED")
 
     def test_N18_phu_quyet_du_lieu_thang_co_hoi(self):
-        r = cached("snap_buy", lambda: Run(*steel(), price=calibrated_price()))
+        r = cached("snap_buy", lambda: Run(*steel(), price=WITNESS_PRICE, assumptions=witness_assumptions()))
         self.assertEqual(r.v3["card"]["action"], "BUY")                    # evaluator thấy cơ hội
         self.assertEqual(r.v3["intent"], "NEEDS_REVIEW")                   # cổng Q06 phủ quyết
         self.assertFalse(r.v3["qualified"])
