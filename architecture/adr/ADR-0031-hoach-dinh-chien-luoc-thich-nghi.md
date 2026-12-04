@@ -1,11 +1,12 @@
 # ADR-0031: Hoạch định chiến lược thích nghi trong decision_support
 
 - Ngày: 2026-12-03
-- Trạng thái: **PROPOSED — chuẩn bị trên nhánh tài liệu, chưa L-09, chưa Owner merge, chưa có hiệu lực trên main.**
+- Trạng thái: **ACCEPTED — PR #164, Owner merge 03/12/2026 (15:59:24Z), merge `3cfbac8b6796179395156c1114fce8e232756bcd`.** Xác nhận tại [#148/7384117989](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7384117989).
 - Người đề xuất: ChatGPT (OpenAI), Tổng kiến trúc sư theo ủy quyền của Owner ngày 03/12/2026 về bổ sung, chỉnh sửa kiến trúc và đưa kế hoạch vào hàng đợi thành mệnh lệnh thực thi.
 - Base khi soạn: `a26c4b1b3f0e489e2190735e188e31c9d2a08860`; main tham chiếu khi trình nghiệm thu: `8ee3f10adb19ca681a3464783c454e7e8f2e7721` (Owner gộp PR #163 lúc 09:48:54 VN, 03/12/2026).
-- Mức triển khai của phần bổ sung: **PLANNED / NOT_IMPLEMENTED / NOT_VALIDATED**. Không nâng trạng thái của các Q-ID hoặc quyền REAL. Kế thừa các lát cắt đã tích hợp synthetic theo PR #162 và #163; không đồng nghĩa hoàn thành đầy đủ Q05–Q10.
-- Người chấm L-09: PENDING; Owner merge: PENDING. Phạm vi chỉ là làn decision_support của ADR-0030.
+- Mức triển khai của phần bổ sung trên main: **PLANNED / NOT_IMPLEMENTED / NOT_VALIDATED**; ứng viên Q11 draft PARKED, Q12 nguyên mẫu ngoài kho NOT_ACCEPTED_FULL_GATE/REVIEW_CLOSED theo #148/7400171563,7409176086. Không nâng trạng thái của các Q-ID hoặc quyền REAL. Kế thừa các lát cắt đã tích hợp synthetic theo PR #162 và #163; không đồng nghĩa hoàn thành đầy đủ Q05–Q10.
+- Người chấm L-09: Claude (Anthropic), #164/7373354454 đúng HEAD `8d231d94c942c4f6413c8887729b606ecaecf010`. Tests 47142422219 trên base 315130df; L-09 pull_request 47144755007 và pull_request_target 47144755631 SUCCESS (target trên main 35474d9). Owner merge đã xác nhận; không suy full Tests trên cây merge mới nhất. Phạm vi chỉ là làn decision_support của ADR-0030.
+- Ghi chú phạm vi: [ADR-0032](ADR-0032-tich-hop-synthetic-theo-hop-dong.md) đang PROPOSED. Chỉ khi ADR-0032 được Owner merge sau L-09/CI, áp dụng phần thay thứ tự phát triển tại §3; §2/§4/§5 và mọi khóa vẫn nguyên. Các câu lịch sử dưới đây giữ lại.
 
 ## 1. Căn cứ và bài học phải chuyển thành hành động
 
@@ -54,4 +55,4 @@ Hoàn tác: nếu phần bổ sung không tạo giá trị trong phạm vi thử
 
 ## 6. Ảnh hưởng tệp kiến trúc
 
-Bổ sung B.5 trong ARCHITECTURE.md, một chỉ dẫn đọc trong BOOT.md và dòng chỉ mục ADR. Không thay phần C lịch sử. Bản chuẩn bị không phải architecture ACCEPTED; không thay LAWS, policy, state hay mã. Điều phối theo #148 và xác minh trạng thái trước mỗi lần tiếp tục.
+Bổ sung B.5 trong ARCHITECTURE.md, một chỉ dẫn đọc trong BOOT.md và dòng chỉ mục ADR. Không thay phần C lịch sử. Bản chuẩn bị ban đầu chưa ACCEPTED; hiệu lực tài liệu đã được xác nhận khi Owner merge #164 như metadata đầu tệp. Không thay LAWS, policy, state hay mã trong PR #164. Điều phối theo #148 và xác minh trạng thái trước mỗi lần tiếp tục.

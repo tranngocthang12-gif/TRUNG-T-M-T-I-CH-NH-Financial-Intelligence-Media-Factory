@@ -20,6 +20,8 @@ Mục tiêu là kiểm chứng liệu hệ thống giúp quyết định tốt h
 | Truyền dẫn kinh tế | `decision_support/scenarios.py` | Mô phỏng tuyến tính có điều kiện với hệ số, đơn vị, độ trễ và nguồn/giả định khai báo | Không tự nhận dạng nhân quả hay ước lượng hệ số từ dữ liệu; chưa là mô hình vĩ mô thị trường đã kiểm định |
 | Áp dụng bài học | `decision_support/experience.py` và sổ kinh nghiệm | Kiểm cấu trúc nguồn, điều kiện áp dụng, ngoại lệ, xung đột và liên hệ dữ kiện | Chưa đọc/xác nhận toàn văn mọi sách; kiểm khai báo không tự xác thực trang sách hay chứng minh hiệu quả |
 | Quyết định giấy | `decision_support/decision.py`, `decision_support/__main__.py` | Tính kịch bản từ đầu vào có kiểu, ngưỡng có điều kiện, thời hạn và phủ quyết rủi ro; CLI offline | Chưa có broker, vốn thật, đối chứng tiến hoặc track record đầu tư; các mô-đun riêng không mặc nhiên tạo một hệ thống tự thu thập và quyết định đầu cuối |
+| Market/facts/decision synthetic | `market_window.py`, `q0607/`, `q05q07_slice.py` trong `decision_support/` | #161/#162, K5 và Q05→Q07 theo hợp đồng synthetic | P1/P2/P3, nguồn/quyền/PIT thật chưa chứng minh; không phải full Q05–Q10 |
+| Cầu macro/định giá/kinh nghiệm | `decision_support/q08q10_slice.py`, `macro_bridge.py`, `valuation_constrained.py` | #163 synthetic thu hẹp, diagnostic only | Chưa nối gate Q07 toàn chuỗi; không xác nhận causal/giá tương lai/hiệu quả |
 | Phép đo công bằng | ADR-0030 §6 | Đặc tả nhóm đối chứng, khóa trước và phép bỏ từng thành phần | **Chưa chạy/chưa kiểm chứng**; phép so A/B cũ không bị thay để tạo thành tích mới |
 
 Các dòng có mã mang nhãn IMPLEMENTED_NOT_VALIDATED. Phải dẫn log kiểm thử đúng commit khi báo kỹ thuật đã qua; tên module hay một ví dụ chạy được không chứng minh toàn bộ hợp đồng nguồn và vận hành đã được kiểm. Số tính bằng mã, giả định kinh tế do người/model khai phải xuất rõ và có thể bị bác bỏ.
@@ -46,9 +48,9 @@ Không sửa `SAFETY_STATE.yaml`, gate review, ruleset, schema/niêm phong hồ 
 
 Nếu lộ đường đặt lệnh/chi tiền/công bố trái chính sách, dừng đường gọi và khóa/hoàn tác triển khai, giữ lịch sử. Nếu benchmark không hơn đối chứng, báo không có ưu thế trong phạm vi đã đo. Không sửa đề, câu trả lời hoặc ngưỡng sau khi thấy kết quả.
 
-### B.5. Hoạch định chiến lược thích nghi — bổ sung đề xuất ADR-0031
+### B.5. Hoạch định chiến lược thích nghi — ADR-0031 (ACCEPTED)
 
-**PROPOSED, chưa có hiệu lực cho tới L-09 và Owner merge.** Kế thừa ADR-0030; không thay phần A–B.4, luật hay các khóa. Sau khi được chấp thuận, đích của làn mới là một vòng lặp dữ kiện as-of → cơ chế/định giá → khám phá cơ hội → kế hoạch đầu tư có điều kiện → quyết định giấy → tái tối ưu khi có bằng chứng mới → hậu kiểm và tiến hóa có kiểm chứng. Không xây engine ASEI/EMR riêng hoặc thêm Q-ID. Ý tưởng cờ kinh tế đã ghi ở ADR-0005; không mở lại legacy.
+**ACCEPTED theo PR #164**, HEAD `8d231d94`, merge `3cfbac8b`, #148/7384117989. Kế thừa ADR-0030; không thay phần A–B.4, luật hay các khóa. Đích của làn mới là một vòng lặp dữ kiện as-of → cơ chế/định giá → khám phá cơ hội → kế hoạch đầu tư có điều kiện → quyết định giấy → tái tối ưu khi có bằng chứng mới → hậu kiểm và tiến hóa có kiểm chứng. Không xây engine ASEI/EMR riêng hoặc thêm Q-ID. Ý tưởng cờ kinh tế đã ghi ở ADR-0005; không mở lại legacy.
 
 | Hợp đồng bổ sung | Q-ID hiện hành | Điều kiện nghiệm thu |
 |---|---|---|
@@ -58,7 +60,11 @@ Nếu lộ đường đặt lệnh/chi tiền/công bố trái chính sách, d�
 | Khả thi và hậu kiểm | Q13–Q14 | Cash/khớp/chi phí/rủi ro/replay, phiên bản giả thuyết, kết quả, lỗi/UNKNOWN và rollback; không tự thay luật |
 | Đối chứng và nghiệm thu | Q15–Q18 | Cùng dữ liệu/quyền/ngân sách/điều kiện rủi ro, AI mạnh, phép loại bỏ, kiểm tiến sau quyền/PIT; chấp nhận không có lợi thế hoặc chưa đủ bằng chứng |
 
-PR #163 đã gộp trong phạm vi synthetic thu hẹp. Chỉ thực hiện phần bổ sung sau khi ADR-0031 qua L-09, CI và Owner merge, theo phụ thuộc #148; Q11 synthetic trước Q12, không mở Q13–Q14 sớm, Q05 REAL vẫn bị chặn. Không gọi kết quả synthetic là đầu tư thực. Chi tiết phép thử, lỗi lịch sử và điều kiện dừng/hoàn tác: [ADR-0031](adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md). Trạng thái bổ sung: PLANNED, chưa có mã/kiểm chứng. 
+PR #163 đã gộp trong phạm vi synthetic thu hẹp. Q11 draft PARKED, Q12 nguyên mẫu ngoài repo NOT_ACCEPTED_FULL_GATE/REVIEW_CLOSED, full Q05–Q10 PARKED; chưa có nghiệm thu tích hợp toàn hệ thống. Chi tiết phép thử và điều kiện hoàn tác: [ADR-0031](adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md). Q05 REAL vẫn BLOCKED.
+
+**Sửa thứ tự phát triển — [ADR-0032](adr/ADR-0032-tich-hop-synthetic-theo-hop-dong.md), PROPOSED, chỉ áp dụng khi được L-09/CI và Owner merge:** thay câu Q11 synthetic trước Q12/không mở Q13–Q14 sớm của §3 ADR-0031 bằng phân tách BUILD synthetic, INTEGRATE synthetic, RELEASE paper có quyền và ECONOMIC_VALIDATION. Sau hiệu lực và slot #148, Q12/Q13/Q14 được phát triển độc lập trên hợp đồng typed synthetic, không đợi Q11 full accepted hoặc quyền nguồn REAL; tích hợp thực phải đủ producer/consumer, Q11 coverage cho multi-issuer, risk/lineage/replay, kỹ thuật/holdout đúng scope. Không bypass Q05/PIT hoặc bất kỳ cổng release/kinh tế nào.
+
+Hợp đồng ghép nối tối thiểu và ma trận 12 năng lực nằm trong ADR-0032 §2–4; dùng đúng các Q-ID, không thêm engine hay kiến trúc song song. Tích hợp một ngành tổng hợp, một issuer trước rồi universe tối đa bốn, ít nhất hai kỳ quyết định và một sự kiện đổi thông tin. Cần một chu trình thực thi thật từ snapshot tới simulated state transition, replan, hậu kiểm và replay. Không gọi kết quả synthetic là đầu tư thật. Trạng thái phần thay đổi: DESIGN ONLY / NOT_IMPLEMENTED / NOT_VALIDATED.
 
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 

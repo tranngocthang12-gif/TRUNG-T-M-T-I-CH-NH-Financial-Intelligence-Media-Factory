@@ -1,5 +1,6 @@
 schema_version: 1
-as_of: '2026-11-30'
+as_of: '2026-12-04'
+# Status snapshot at base 1d606956; proposed ADR-0032 does not confer capability acceptance.
 economic_edge: NOT_VALIDATED
 # Chỉ chấm kỹ thuật/quản trị bản gộp #147, không áp cho thay đổi sau.
 # Gemini (Google) HEAD 5f7597acbba12c269ee2376b303ebe1772cbadb7; CI 46453369633; L-09 46458327205; merge 6e1e46eccb180e296d9c85c6d19ddade00b790ef.
@@ -33,12 +34,24 @@ items:
   status: IMPLEMENTED_FIXTURE_TESTS
   path: decision_support/market_evidence.py
   limit: Retrospective raw diagnosis and declared candidate revision integrity only; no verified source rights, venue calendar, availability or decision-grade data.
+- name: q05q07_synthetic_slice
+  status: IMPLEMENTED_FIXTURE_TESTS
+  path: decision_support/q05q07_slice.py
+  limit: PR 162 synthetic scoped only; no verified REAL source or full Q05-Q10 acceptance.
+- name: q08q10_synthetic_diagnostic_slice
+  status: IMPLEMENTED_FIXTURE_TESTS
+  path: decision_support/q08q10_slice.py
+  limit: PR 163 scoped synthetic diagnostic only; Q07 seam not accepted.
 - name: pit_market_and_fundamental_pipeline
   status: NOT_IMPLEMENTED_FOR_NEW_LANE
+  limit: Verified REAL pipeline remains blocked; synthetic components are listed separately.
 - name: matched_budget_ai_benchmark
   status: DESIGNED_NOT_RUN
   path: docs/DOI_CHUNG_AI_VA_GIA_THUYET_KIEN_TRUC.md
+  limit: Q15 parameter lock blocked, benchmark not run.
 - name: prospective_investment_edge
   status: NOT_MEASURED
 - name: live_orders
   status: DISABLED_NOT_IMPLEMENTED
+# Q11 draft PARKED; Q12 off-repo REVIEW_CLOSED / NOT_ACCEPTED_FULL_GATE; Q13/Q14 not opened.
+# Full Q05-Q10 PARKED. ADR-0032 PROPOSED, no capability promotion.
