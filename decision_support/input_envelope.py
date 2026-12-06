@@ -1173,6 +1173,39 @@ class _Run:
             out += [f"SOURCE_FIELD_MISMATCH:{fid}:{f}" for f, (a, b) in sorted(cmp.items()) if a != b]
         return out
 
+    # -------------------------------------------------------------------------------- P (T1): policy + K5 + market gate
+    def structure(self):
+        obj = self.obj
+        cons = obj["consumer"]
+        if not isinstance(cons.get("market"), dict):
+            self.stage = "P_DONE"
+            return
+        self.stage = "P_POLICY"
+        pol = self._doc("POLICY_TEMPLATE")
+        tmpl = _read_root(POLICY_TEMPLATE_PATH)
+        rules = json.loads(tmpl)["rules"]
+        want = {"max_quote_age_hours": rules["max_quote_age_hours"], "max_market_age_days": rules["max_market_age_days"]}
+        if pol["source_template"] != POLICY_TEMPLATE_PATH or pol["source_template_sha256"] != h(tmpl) \
+                or pol["rules"] != want:
+            self.add("POLICY_TEMPLATE_MISMATCH")
+        self.stage = "P_MARKET"
+        one = {r: self._role(r)[0][1] for r in ("K5_RAW", "K5_CALENDAR", "K5_CHECKPOINT_JOURNAL", "K5_CONTEXT")}
+        bundle = {"raw": one["K5_RAW"], "calendar_bytes": one["K5_CALENDAR"],
+                  "checkpoint_journal_bytes": one["K5_CHECKPOINT_JOURNAL"], "context_bytes": one["K5_CONTEXT"],
+                  "expected_context_sha256": cons["market"]["expected_context_sha256"],
+                  "catalog_versions": {s: d for s, d in self._role("K5_CATALOG")}}
+        report, err = _K5.run_k5(bundle)
+        gate, _market = _K5.market_gate(report, bundle, self._doc("MARKET_DECLARATION"), self._doc("MARKET_MAPPING"),
+                                        entity=cons["market"]["entity"], at=obj["cutoff"], purpose=obj["purpose"],
+                                        rules=pol["rules"], k5_error=err)
+        err_class = None if err is None else err.split(":", 1)[0]
+        if err is not None:
+            self.add(f"MARKET_K5_ERROR:{err_class}")
+        if gate["status"] != _K5.GATE_OK:
+            self.add(*[f"MARKET_GATE:{r}" for r in gate["reasons"]])
+        self.trace["k5"] = {"error": err_class, "gate": gate["status"]}
+        self.stage = "P_DONE"
+
     # -------------------------------------------------------------------------------- receipt
     def receipt(self):
         reasons = sorted(set(self.reasons))
@@ -1190,6 +1223,7 @@ def admit_structure(wire: bytes, expected_pin: bytes | None) -> dict:
     run = _Run("P", wire, expected_pin)
     try:
         run.common()
+        run.structure()
     except _Stop:
         pass
     return run.receipt()
