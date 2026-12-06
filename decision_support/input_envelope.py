@@ -659,8 +659,301 @@ DOC_VALIDATORS = {"SOURCE": _v_source, "ARTIFACT": _v_artifact, "AUTHORITY": _v_
                   "MARKET_DECLARATION": lambda d: None, "MARKET_MAPPING": lambda d: None}
 
 
+# ----------------------------------------------------------------------------------------------- S helpers (§8)
+def _distinct_keys(decl):
+    """§7 LIMIT_KEYS count: distinct cells (scope rows, support, operands, roster heads/candidates) + entries."""
+    cells = {_cs([s["doc"], s["table_id"], r]) for s in decl["scope"] for r in s["rows"]}
+    cells |= {_cs(c) for c in decl["support"]}
+    cells |= {_cs(o["cell"]) for ob in decl["obligations"] for o in ob["operands"]}
+    cells |= {_cs(r["head"]) for r in decl["roster"]} | {_cs(c) for r in decl["roster"] for c in r["candidates"]}
+    return len(cells) + sum(len(decl[k]) for k in ("roster", "obligations", "derived", "not_checked", "risks"))
+
+
+V3_TEMPLATE = {("B03", "FY"), ("B01", "INSTANT"), ("NOTE_SHARES", "INSTANT")}
+IDENTITY_LIB = {"B01": _C.B01_IDENTITIES, "B02": _C.B02_IDENTITIES, "B03": _C.B03_IDENTITIES}
+
+
+def _cell_unit(t, r):
+    u = r["unit"] or t["unit"]
+    return (u["dim"], u["currency"], u["scale_exp"])
+
+
+def _next_day(d):
+    return (date.fromisoformat(d) + timedelta(days=1)).isoformat()
+
+
+def _expected_inventory(sources, auth, cons):
+    """V1R1 §8 S2a, from the raw SOURCE blobs, the AUTHORITY typed filings and the consumer template only (never
+    from the facts, the native instances or the declaration)."""
+    docs = []
+    for f in auth["filings"]:
+        e = f["entry"]
+        src = sources.get(e["doc_sha256"])
+        if src is not None:
+            docs.append({"sha": e["doc_sha256"], "filing": e, "src": src, "id": src["source_doc_id"],
+                         "entity": src["entity"]})
+    end = cons["fy"][1] if cons["name"] == "V3_DERIVE_INPUTS" else cons["period"][1]
+    cdocs = [d for d in docs if d["entity"] == cons["entity"] and d["filing"]["period_end"] == end
+             and d["filing"]["scope"] == cons["scope"]]
+    if cons["name"] == "V3_DERIVE_INPUTS":
+        tables = [(d, t) for d in cdocs for t in d["src"]["tables"]
+                  if (t["statement"], t["period"]["basis"]) in V3_TEMPLATE and t["scope"] == cons["scope"]]
+    else:
+        tables = [(d, t) for d in cdocs for t in d["src"]["tables"]]
+
+    def cell(d, t, r):
+        return [d["id"], t["table_id"], r["row_label"]]
+    cells = [(d, t, r) for d, t in tables for r in t["rows"]]
+    ucells = [(d, t, r) for d in docs for t in d["src"]["tables"] for r in t["rows"]]
+    obls, amb = {}, []
+
+    def add(fam, kind, anchor, ops):
+        oid = f"{fam}:{kind}:{anchor}"
+        obls[oid] = {"id": oid, "family": fam, "kind": kind, "operands": [{"role": a, "cell": c} for a, c in ops]}
+    for d, t in tables:                                                              # IDENTITY
+        by = {r["row_code"]: r for r in t["rows"]}
+        for kid, (lhs, terms) in IDENTITY_LIB.get(t["statement"], {}).items():
+            if lhs in by and all(c in by for _s, c in terms):
+                add("IDENTITY", kid, f"{d['id']}|{t['table_id']}", [("lhs", cell(d, t, by[lhs]))]
+                    + [(f"t{n}", cell(d, t, by[c])) for n, (_s, c) in enumerate(terms, 1)])
+    for d7, t7 in tables:                                                            # CROSS_STATEMENT
+        r70 = [r for r in t7["rows"] if r["row_code"] == "70"]
+        if (t7["statement"], t7["period"]["basis"]) != ("B03", "FY") or len(r70) != 1:
+            continue
+        for d1, t1 in tables:
+            r110 = [r for r in t1["rows"] if r["row_code"] == "110"]
+            if (t1["statement"], t1["period"]["basis"]) != ("B01", "INSTANT") or len(r110) != 1:
+                continue
+            if (t1["period"]["end"], d1["entity"], t1["scope"], _cell_unit(t1, r110[0])) == \
+                    (t7["period"]["end"], d7["entity"], t7["scope"], _cell_unit(t7, r70[0])):
+                k = "CASH_LINK" if d1["sha"] == d7["sha"] else "CASH_LINK_XREPORT"
+                add("CROSS_STATEMENT", k, f"{d7['id']}|{t7['table_id']}",
+                    [("b03_70", cell(d7, t7, r70[0])), ("b01_110", cell(d1, t1, r110[0]))])
+    for d, t, r in cells:                                                            # PERIOD_AGG
+        if r["row_code"] not in _C.FLOW_ROWS or t["period"]["basis"] != "FY":
+            continue
+        key = (d["entity"], t["regime"], t["statement"], r["row_code"], t["scope"], _cell_unit(t, r)[1])
+        same = [x for x in ucells if (x[0]["entity"], x[1]["regime"], x[1]["statement"], x[2]["row_code"], x[1]["scope"],
+                                      _cell_unit(x[1], x[2])[1]) == key]
+        ytd = [x for x in same if x[1]["period"]["basis"] == "YTD" and x[1]["period"]["start"] == t["period"]["start"]
+               and x[1]["period"]["end"] < t["period"]["end"]]
+        q4 = [x for x in same if x[1]["period"]["basis"] == "Q" and x[1]["period"]["end"] == t["period"]["end"]]
+        if not ytd and not q4:
+            continue
+        c = cell(d, t, r)
+        if len(ytd) == 1 and len(q4) == 1 and _next_day(ytd[0][1]["period"]["end"]) == q4[0][1]["period"]["start"]:
+            add("PERIOD_AGG", "PERIOD_AGG", _cs(c), [("fy", c), ("ytd", cell(*ytd[0])), ("q4", cell(*q4[0]))])
+        else:
+            amb.append(f"PERIOD_AGG:{_cs(c)}")
+    amended = {d["filing"]["amends"] for d in docs if d["filing"]["amends"] is not None}
+    for d, t, r in cells:                                                            # COMPARATIVE
+        if t["relation"] != "REPEAT":
+            continue
+        tds = [x for x in docs if x["sha"] != d["sha"] and x["sha"] not in amended and x["entity"] == d["entity"]
+               and x["filing"]["period_end"] == t["period"]["end"] and x["filing"]["scope"] == t["scope"]
+               and x["filing"]["role"] == "ISSUER" and x["filing"]["independent"] is True]
+        tg = [(x, tt, rr) for x in tds for tt in x["src"]["tables"]
+              if (tt["statement"], tt["regime"], tt["period"], tt["scope"]) == (t["statement"], t["regime"], t["period"],
+                                                                               t["scope"])
+              and tt["relation"] in ("ORIGINAL", "RESTATEMENT")
+              for rr in tt["rows"] if rr["row_code"] == r["row_code"] and _cell_unit(tt, rr) == _cell_unit(t, r)]
+        c = cell(d, t, r)
+        if len(tg) == 1:
+            add("COMPARATIVE", "COMPARATIVE", _cs(c), [("target", cell(*tg[0])), ("repeat", c)])
+        else:
+            amb.append(f"COMPARATIVE:{_cs(c)}")
+    for d, t, r in cells:                                                            # ANCHORS
+        c = cell(d, t, r)
+        add("ANCHORS", "TEMPORAL", _cs(c), [("fact", c)])
+        if t["row_codes_printed"]:
+            add("ANCHORS", "ROW_CODE", _cs(c), [("fact", c)])
+
+    def note(code, end, ent):
+        return [x for x in cells if (x[1]["statement"], x[2]["row_code"]) == ("NOTE_SHARES", code)
+                and x[1]["period"]["end"] == end and x[0]["entity"] == ent]
+    for d, t, r in cells:
+        if (t["statement"], r["row_code"]) == ("B01", "411a"):
+            iss = note("SHARES_ISSUED", t["period"]["end"], d["entity"])
+            par = [x for x in note("PAR_VALUE", t["period"]["end"], d["entity"])
+                   if _cell_unit(x[1], x[2])[1] == _cell_unit(t, r)[1]]
+            if len(iss) == 1 and len(par) == 1:
+                add("ANCHORS", "PAR", _cs(cell(d, t, r)), [("capital", cell(d, t, r)), ("shares_issued", cell(*iss[0])),
+                                                           ("par_value", cell(*par[0]))])
+    for d, t in tables:
+        if t["statement"] == "B02":
+            add("ANCHORS", "SCOPE_SIGNATURE", f"{d['id']}|{t['table_id']}", [("member", cell(d, t, r)) for r in t["rows"]])
+    for d, t, r in cells:                                                            # HEADERS
+        c = cell(d, t, r)
+        if t["period_header"] is not None:
+            add("HEADERS", "PERIOD_HEADER", _cs(c), [("fact", c)])
+        if t["scope_header"] is not None:
+            add("HEADERS", "SCOPE_HEADER", _cs(c), [("fact", c)])
+    for d, t, r in cells:                                                            # FILING
+        c = cell(d, t, r)
+        if d["filing"]["independent"] is True:
+            add("FILING", "FILING_PERIOD", _cs(c), [("fact", c)])
+            add("FILING", "FILING_SCOPE", _cs(c), [("fact", c)])
+    for d, t, r in cells:                                                            # DOMAIN
+        c = cell(d, t, r)
+        if _cell_unit(t, r)[0] == "shares" or (t["statement"] == "B01" and r["row_code"] in ("110", "270", "440")):
+            add("DOMAIN", "DOMAIN_NONNEG", _cs(c), [("fact", c)])
+        if (t["statement"], r["row_code"]) == ("NOTE_SHARES", "PAR_VALUE"):
+            add("DOMAIN", "DOMAIN_PAR_POSITIVE", _cs(c), [("fact", c)])
+    for d, t, r in cells:
+        if (t["statement"], r["row_code"]) == ("NOTE_SHARES", "SHARES_OUT"):
+            iss = note("SHARES_ISSUED", t["period"]["end"], d["entity"])
+            if len(iss) == 1:
+                add("DOMAIN", "DOMAIN_OUT_LE_ISSUED", _cs(cell(d, t, r)), [("shares_out", cell(d, t, r)),
+                                                                            ("shares_issued", cell(*iss[0]))])
+    scope = sorted(cell(d, t, r) for d, t, r in cells)
+    basis = h(cj(scope))
+    fams = {f: ({"status": "APPLICABLE"} if any(o["family"] == f for o in obls.values())
+                else {"status": "NOT_APPLICABLE", "basis": f"NO_EXPECTED_OBLIGATION:{f}:{basis}"}) for f in FAMILIES}
+
+    def candidates(a):
+        """Expected read candidates (V1R1 S4): unit cells matching the call selector."""
+        st_, code, bas = a["key"]
+        start, end_ = a["period"] if isinstance(a["period"], tuple) else (None, a["period"])
+        ccy = None if a["currency"] == "NONE" else a["currency"]
+        return sorted(cell(d, t, r) for d, t, r in ucells
+                      if (t["statement"], r["row_code"], t["period"]["basis"], t["period"]["end"], d["entity"], t["scope"],
+                          _cell_unit(t, r)[0], _cell_unit(t, r)[1]) == (st_, code, bas, end_, a["entity"], a["scope"],
+                                                                        a["dim"], ccy)
+                      and (start is None or t["period"]["start"] == start))
+    return {"scope": scope, "obligations": obls, "ambiguous": sorted(amb), "families": fams, "candidates": candidates}
+
+
+_READ_ARGS = ("key", "period", "decision_at", "entity", "scope", "currency", "dim")
+
+
+def _observe(fn):
+    """Run a native reader; observe its paper.resolve_key calls with sys.setprofile (no native object modified)."""
+    calls, code = [], _PP.resolve_key.__code__
+
+    def prof(frame, event, arg):
+        if frame.f_code is code:
+            if event == "call":
+                calls.append({"args": {k: frame.f_locals[k] for k in _READ_ARGS}, "ret": None})
+            elif event == "return" and calls:
+                calls[-1]["ret"] = arg
+    prev = sys.getprofile()
+    sys.setprofile(prof)
+    try:
+        return fn(), calls, None
+    except Exception as e:                                   # noqa: BLE001 - reader failure is a reason, not a crash
+        return None, calls, type(e).__name__
+    finally:
+        sys.setprofile(prev)
+
+
+_FAMILY_OF = {"CASH_LINK": "CROSS_STATEMENT", "CASH_LINK_XREPORT": "CROSS_STATEMENT", "PERIOD_AGG": "PERIOD_AGG",
+              "COMPARATIVE": "COMPARATIVE", "TEMPORAL": "ANCHORS", "ROW_CODE": "ANCHORS", "PAR": "ANCHORS",
+              "SCOPE_SIGNATURE": "ANCHORS", "PERIOD_HEADER": "HEADERS", "SCOPE_HEADER": "HEADERS",
+              "FILING_PERIOD": "FILING", "FILING_SCOPE": "FILING", "DOMAIN_NONNEG": "DOMAIN",
+              "DOMAIN_PAR_POSITIVE": "DOMAIN", "DOMAIN_OUT_LE_ISSUED": "DOMAIN"}
+
+
+def _family_of(nid):
+    k = nid.split("@", 1)[0]
+    return "IDENTITY" if k.startswith("B0") else _FAMILY_OF.get(k, "UNKNOWN_FAMILY")
+
+
+def _native_id(kind, fam, f, frame):
+    i0 = frame[f[0]]
+    if fam == "IDENTITY":
+        return f"{kind}@{_C._group(i0)}"
+    if kind in ("CASH_LINK", "CASH_LINK_XREPORT", "COMPARATIVE"):
+        return f"{kind}@{f[0]}|{f[1]}"
+    if kind == "SCOPE_SIGNATURE":
+        return f"SCOPE_SIGNATURE@{(i0.entity, i0.doc, i0.table_id, i0.p_start, i0.p_end, i0.basis)}"
+    return f"{kind}@{f[0]}"
+
+
+def _closure(frame, base, lin, links, seeds):
+    clo, ctx_l = set(seeds) & set(frame), lin.context(frame)
+    while True:
+        n = len(clo)
+        groups = {(frame[f].doc, frame[f].statement, frame[f].p_end) for f in clo}
+        clo |= {f for f, i in frame.items() if (i.doc, i.statement, i.p_end) in groups}
+        for _cid, (_ok, ids) in base.items():
+            if set(ids) & clo:
+                clo |= set(ids)
+        for f in list(clo):
+            i = frame[f]
+            if i.relates_to is not None:
+                tg = ctx_l.target_of(i.relates_to)
+                if tg is not None:
+                    clo.add(tg.fid)
+        clo |= {f for f, i in frame.items() if i.relates_to is not None and i.relation in ("REPEAT", "RESTATEMENT")
+                and (ctx_l.target_of(i.relates_to) or i).fid in clo}
+        for a, b in links:
+            if a in clo or b in clo:
+                clo |= {a, b}
+        if len(clo) == n:
+            return clo
+
+
+def _alt_count(frame):
+    """Closed-form count of constraints.confusers(frame) (q06-confusers-v1, equal swaps included), before calling it."""
+    by_group = {}
+    for i in frame.values():
+        by_group.setdefault(_C._group(i), []).append(i)
+    n = 0
+    for items in by_group.values():
+        n0 = sum(1 for i in items if i.page_row_code is None)
+        n += comb(len(items), 2) + comb(len(items), 2) - comb(n0, 2)
+    money = [i for i in frame.values() if i.dim == "money"]
+    docs = sorted({i.doc for i in frame.values()})
+    tables = sorted({(i.doc, i.table_id) for i in frame.values()})
+
+    def ok(ids, k):
+        return bool(ids) and all(0 <= i.scale_exp + k <= 9 for i in ids)
+    for k in (-9, -6, -3, 3, 6, 9):
+        n += ok(money, k)
+        n += sum(ok([i for i in money if i.doc == d], k) for d in docs)
+        n += sum(ok([i for i in money if (i.doc, i.table_id) == t], k) for t in tables)
+    any_ph = any(i.period_header is not None for i in frame.values())
+    any_sh = any(i.scope_header is not None for i in frame.values())
+    tph = sum(any(i.period_header is not None for i in frame.values() if (i.doc, i.table_id) == t) for t in tables)
+    tsh = sum(any(i.scope_header is not None for i in frame.values() if (i.doc, i.table_id) == t) for t in tables)
+    n += 2 * (1 + any_ph + len(tables) + tph)
+    n += 1 + any_sh + len(tables) + tsh
+    n += sum(ok(money, k) for k in (-3, 3))
+    n += sum(1 for i in frame.values() if i.value_written != 0)
+    return n
+
+
+def _source_readback(src, t, row):
+    """Source-derived value of a located cell per content dimension (§4)."""
+    u = row["unit"] or t["unit"]
+    return {"ENTITY": src["entity"],
+            "LINE_ITEM": {"statement": t["statement"], "regime": t["regime"], "row_code": row["row_code"]},
+            "PERIOD": dict(t["period"]), "SCALE_UNIT": dict(u), "SCOPE": t["scope"],
+            "SIGN": _sign_of(parse_token(row["token"])), "VALUE_TOKEN": row["token"]}
+
+
+def _agrees(v, d, val):
+    """Readback value of dimension d agrees with the fact (§4 readback agreement)."""
+    if d == "VALUE_TOKEN":
+        return parse_token(val) == v.quantity.value
+    if d == "SIGN":
+        return val == _sign_of(v.quantity.value)
+    if d == "ENTITY":
+        return val == v.entity
+    if d == "LINE_ITEM":
+        return val == {"statement": v.line.statement, "regime": v.line.form_version, "row_code": v.line.row_code}
+    if d == "PERIOD":
+        return val == {"start": v.period.start, "end": v.period.end, "basis": v.period.basis}
+    if d == "SCALE_UNIT":
+        u = v.quantity.unit
+        return val == {"dim": u.dim, "currency": u.currency, "scale_exp": u.scale_exp}
+    if d == "SCOPE":
+        return val == v.scope
+    return False
+
+
 # ----------------------------------------------------------------------------------------------- admission run
-TOP_KEYS = ("schema", "contract", "unit", "namespace", "purpose", "cutoff", "consumer", "prefix", "blobs")
+TOP_KEYS =("schema", "contract", "unit", "namespace", "purpose", "cutoff", "consumer", "prefix", "blobs")
 ROW_KEYS = ("seq", "kind", "id", "recorded_at", "prev", "chain", "payload")
 BLOB_KEYS = ("role", "media_type", "sha256", "size", "data_hex")
 V3_CONSUMER_KEYS = ("name", "entity", "scope", "fy", "decision_at", "market", "policy")
@@ -1206,6 +1499,333 @@ class _Run:
         self.trace["k5"] = {"error": err_class, "gate": gate["status"]}
         self.stage = "P_DONE"
 
+    # -------------------------------------------------------------------------------- S (T2): semantics S1-S11
+    def semantics(self):
+        obj, st = self.obj, self.store
+        cut, cons = obj["cutoff"], obj["consumer"]
+        name = cons["name"]
+        counts = {"reads": None, "derived": None, "closure": None, "obligations": None, "alternatives": None,
+                  "required_pairs": None}
+        self.trace["counts"] = counts
+        # S1 declaration
+        self.stage = "S1_DECLARATION"
+        decl = self._doc("DECLARATION")
+        if decl is None:
+            self.stop_if(["DECLARATION_MISSING"])
+        if decl["consumer"] != name:
+            self.stop_if(["DECLARATION_CONSUMER_MISMATCH"])
+        if _distinct_keys(decl) > LIMITS["distinct_keys"]:
+            self.stop_if(["LIMIT_KEYS"])
+        # S2a expected inventory: raw SOURCE blobs + AUTHORITY filings + consumer template only
+        self.stage = "S2A_EXPECTED_INVENTORY"
+        inv = _expected_inventory(self._sources, self.authority, cons)
+        X = inv["obligations"]
+        counts["obligations"] = len(X)
+        S = []
+        # S2 shape
+        self.stage = "S2_SHAPE"
+        if decl["coverage"] != "COMPLETE":
+            S.append("SCOPE_COVERAGE_NOT_COMPLETE")
+        fams, fam_flag = decl["families"], {}
+        for F in FAMILIES:
+            got, comp = fams.get(F), inv["families"][F]
+            if got is None:
+                S.append(f"FAMILY_UNDECLARED:{F}")
+                fam_flag[F] = "UNDECLARED"
+            elif got["status"] == "UNKNOWN":
+                S.append(f"APPLICABILITY_UNKNOWN:{F}")
+                fam_flag[F] = "UNKNOWN"
+            elif got["status"] != comp["status"]:
+                S.append(f"APPLICABILITY_CONTRADICTED:{F}")
+                fam_flag[F] = "CONTRADICTED"
+            elif got["status"] == "NOT_APPLICABLE" and got["basis"] != comp["basis"]:
+                S.append(f"NOT_APPLICABLE_WITHOUT_BASIS:{F}")
+        S += [f"APPLICABILITY_AMBIGUOUS:{a}" for a in inv["ambiguous"]]
+        risk_ids = {r["id"] for r in decl["risks"]}
+        S += [f"RISK_UNDECLARED:{r}" for r in REQUIRED_RISKS[name] if r not in risk_ids]
+        S += [f"RISK_CERTIFICATION_NOT_SUPPORTED:{r['id']}" for r in decl["risks"] if r["certified"]]
+        S += [f"REQUIRED_RELATION_OUTSIDE_NATIVE_CATALOGUE:{x['id']}" for x in decl["not_checked"] if x["required"]]
+        # S3 frame and scope (expected <-> declared, both directions)
+        self.stage = "S3_FRAME_SCOPE"
+        frame = {v.version_id: interp_from(v.version_id, v) for v in st.known_observations(cut)}
+        cell = {f: [st.versions[f].source_doc_id, st.versions[f].locator.table_id, st.versions[f].locator.row_label]
+                for f in frame}
+        fid_of = {_cs(c): f for f, c in cell.items()}
+        E = {_cs(c) for c in inv["scope"]}
+        D = {_cs([s["doc"], s["table_id"], r]) for s in decl["scope"] for r in s["rows"]}
+        for c in sorted(E - D):
+            S.append(f"{'SCOPE_FACT_UNDECLARED' if c in fid_of else 'SCOPE_CELL_UNDECLARED'}:{c}")
+        S += [f"SCOPE_CELL_NOT_EXPECTED:{c}" for c in sorted(D - E)]
+        S += [f"SCOPE_CELL_WITHOUT_FACT:{c}" for c in sorted(E | D) if c not in fid_of]
+        scope_fids = {fid_of[c] for c in E if c in fid_of}
+        # S4 reads: the actual native reader on the replayed store, calls observed on paper.resolve_key
+        self.stage = "S4_READS"
+        if name == "V3_DERIVE_INPUTS":
+            res, calls, exc = _observe(lambda: _PP.derive_inputs(frame, st, cut, tuple(cons["fy"]), cons["entity"],
+                                                                 cons["scope"]))
+            blocked = []
+        else:
+            res, calls, exc = _observe(lambda: _Q8.read_q06(st, cut))
+            blocked = [] if res is None else list(res[1])
+        counts["reads"] = len(calls)
+        if exc:
+            S.append(f"READER_FAILED:{exc}")
+        S += [f"READER_BLOCKED:{b}" for b in blocked]
+        roster = decl["roster"]
+        heads, cands, reads_trace = set(), set(), []
+        for i, c in enumerate(calls):
+            ret = c["ret"] if isinstance(c["ret"], dict) else {"status": None, "head": None, "candidates": []}
+            c["ret"] = ret
+            if ret.get("head") is not None:
+                heads.add(ret["head"].fid)
+            cands |= set(ret.get("candidates") or [])
+            reads_trace.append({"call": i, "status": ret.get("status"),
+                                "head": None if ret.get("head") is None else cell.get(ret["head"].fid)})
+        self.trace["reads"] = reads_trace
+        if len(calls) != len(roster):
+            S.append("ROSTER_READ_COUNT")
+        else:
+            for c, r in zip(calls, roster):
+                a, ret, n = c["args"], c["ret"], r["read"]
+                sel = {"key": list(a["key"]), "period": list(a["period"]), "entity": a["entity"], "scope": a["scope"],
+                       "currency": a["currency"], "dim": a["dim"]}
+                if sel != r["selector"]:
+                    S.append(f"ROSTER_SELECTOR_MISMATCH:{n}")
+                if ret["status"] != "RESOLVED" or ret.get("head") is None:
+                    S.append(f"READ_NOT_RESOLVED:{n}")
+                    continue
+                hf = ret["head"].fid
+                if cell.get(hf) != r["head"]:
+                    S.append(f"READ_HEAD_MISMATCH:{n}")
+                nat = sorted(cell[f] for f in ret["candidates"] if f in cell)
+                if nat != r["candidates"] or inv["candidates"](a) != nat:
+                    S.append(f"CANDIDATE_SET_MISMATCH:{n}")
+                v = st.versions[hf]
+                if list(v.key) != r["economic_key"]:
+                    S.append(f"ECONOMIC_KEY_MISMATCH:{n}")
+                m = r["metric"]
+                if m["kind"] == "CANONICAL":
+                    mm = m["mapping"]
+                    e = st.mapping.lookup(mm["regime"], mm["statement"], mm["row_code"], v.period.end, as_of=cut)
+                    ok = e is not None and e.canonical_metric == mm["canonical_metric"] == v.canonical_metric == m["id"]
+                else:
+                    ok = v.canonical_metric is None and v.metric_id == m["id"]
+                if not ok:
+                    S.append(f"MAPPING_CROSSWALK_MISMATCH:{n}")
+            # S5 derived leaves
+            self.stage = "S5_DERIVED"
+            if not exc and not blocked:
+                if name == "V3_DERIVE_INPUTS":
+                    derived = {k: [_cs(cell[f]) if f in cell else None for f in v["inputs"]] for k, v in res.items()}
+                    read_head = {r["read"]: _cs(r["head"]) for r in roster}
+                    want = {d["name"]: [read_head.get(i) for i in d["inputs"]] for d in decl["derived"]}
+                else:
+                    derived = {k: v["inputs"] for k, v in _Q8._derive(res[0]).items()}
+                    want = {d["name"]: d["inputs"] for d in decl["derived"]}
+                counts["derived"] = len(derived)
+                S += [f"DERIVED_LEAVES_MISMATCH:{k}" for k in sorted(set(derived) | set(want))
+                      if derived.get(k) != want.get(k)]
+        # S6 obligations: declared <-> expected, native evaluation read for every expected obligation
+        self.stage = "S6_OBLIGATIONS"
+        docmeta = st.docmeta.as_of(cut)
+        lin = _PP.lineage_index(st, cut)
+        links, xtrace = _PP.cross_report_links(frame, st, cut)
+        base = _C.evaluate(frame, ENABLED, docmeta, lineage=lin, links=links)
+        Dd = {o["id"]: o for o in decl["obligations"]}
+        S += [f"OBLIGATION_NOT_EXPECTED:{i}" for i in sorted(set(Dd) - set(X))]
+        S += [f"OPERAND_ROLE_MISMATCH:{i}" for i in sorted(set(Dd) & set(X)) if Dd[i] != X[i]]
+        exp_nid = {}
+        for i, ob in sorted(X.items()):
+            fids = [fid_of.get(_cs(o["cell"])) for o in ob["operands"]]
+            missing = [o["role"] for o, f in zip(ob["operands"], fids) if f is None]
+            if missing:
+                S += [f"REQUIRED_OPERAND_ABSENT:{i}:{r}" for r in missing]
+                continue
+            nid = _native_id(ob["kind"], ob["family"], fids, frame)
+            exp_nid[i] = nid
+            if nid not in base:
+                unknown = ob["kind"] == "CASH_LINK_XREPORT" and any("XREPORT_UNKNOWN" in str(t) for t in (xtrace or []))
+                S.append(f"{'INSTANCE_UNKNOWN' if unknown else 'REQUIRED_INSTANCE_ABSENT'}:{i}")
+                continue
+            res_, ids = base[nid]
+            same = set(ids) == set(fids) if ob["kind"] == "SCOPE_SIGNATURE" else list(ids) == fids
+            if not same:
+                S.append(f"OPERAND_ROLE_MISMATCH:{i}")
+            elif res_ is None:
+                S.append(f"INSTANCE_UNKNOWN:{i}")
+            elif res_ is False:
+                S.append(f"INSTANCE_CONTRADICTED:{i}")
+        # S7 native instances over the expected scope facts that no declared obligation maps to
+        self.stage = "S7_UNDECLARED"
+        declared_nids = set()
+        for ob in decl["obligations"]:
+            fids = [fid_of.get(_cs(o["cell"])) for o in ob["operands"]]
+            if fids and None not in fids:
+                declared_nids.add(_native_id(ob["kind"], ob["family"], fids, frame))
+        s7 = set()
+        for nid, (_r, ids) in base.items():
+            if set(ids) & scope_fids and nid not in declared_nids:
+                F = _family_of(nid)
+                if fams.get(F, {}).get("status") == "NOT_APPLICABLE":
+                    S.append(f"APPLICABILITY_CONTRADICTED:{F}")
+                else:
+                    S.append(f"UNDECLARED_NATIVE_INSTANCE:{nid}")
+                    s7.add(nid)
+        for i in sorted(set(X) - set(Dd)):
+            if fam_flag.get(X[i]["family"]) in ("UNDECLARED", "UNKNOWN", "CONTRADICTED") or exp_nid.get(i) in s7:
+                continue
+            S.append(f"OBLIGATION_UNDECLARED:{i}")
+        # S8 closure (finite fixpoint over the frame)
+        self.stage = "S8_CLOSURE"
+        clo = _closure(frame, base, lin, links, heads | cands)
+        counts["closure"] = len(clo)
+        sup = {_cs(c) for c in decl["support"]}
+        clo_cells = {_cs(cell[f]) for f in clo}
+        S += [f"CLOSURE_UNDECLARED_DEPENDENCY:{c}" for c in sorted(clo_cells - sup)]
+        S += [f"DECLARED_SUPPORT_OUTSIDE_CLOSURE:{c}" for c in sorted(sup - clo_cells)]
+        self.trace["closure"] = sorted(cell[f] for f in clo)
+        # S9 alternatives (closed form before confusers)
+        self.stage = "S9_ALTERNATIVES"
+        n_alt = _alt_count(frame)
+        counts["alternatives"] = n_alt
+        self.add(*S)
+        if n_alt > LIMITS["alternatives"]:
+            self.add("LIMIT_ALTERNATIVES")
+            return
+        lib = _C.confusers(frame)
+        if len(lib) != n_alt:                       # fail closed: the closed form must be the native count
+            self.trace["alternatives_native"] = len(lib)
+            self.add("LIMIT_ALTERNATIVES")
+            return
+        # S10 required pairs (EVIDENCE_ONLY)
+        self.stage = "S10_REQUIRED_PAIRS"
+        by = {}
+        for f in clo:
+            for d in DIMS7:
+                by.setdefault((f, d), set()).add("CLOSURE")
+        for cid, dim, ids, _ch, _t in lib:
+            for f in ids:
+                for d in dim.split("+"):
+                    by.setdefault((f, d), set()).add(cid)
+        counts["required_pairs"] = len(by)
+        # S11 claims (§9) then per required pair
+        self.stage = "S11_CLAIMS"
+        self._claims_and_pairs(by, cut)
+
+    def _claims_and_pairs(self, by, cut):
+        st, rows = self.store, self.obj["prefix"]["rows"]
+        payloads, auth_vs = self.payloads, self.authority["verifiers"]
+        trust = [(i, x) for i, (r, x) in enumerate(zip(rows, payloads)) if r["kind"] == "TRUST" and isinstance(x, TrustedVerifier)]
+        revs = [(i, x) for i, (r, x) in enumerate(zip(rows, payloads)) if r["kind"] == "TRUST" and isinstance(x, Revocation)]
+        dated = [i for i, r in enumerate(rows) if r["recorded_at"] is not None]
+        last_dated = dated[-1] if dated else -1
+        arts = {}
+        for i, (r, x) in enumerate(zip(rows, payloads)):
+            if r["kind"] == "ARTIFACT":
+                arts.setdefault(x["sha256"], []).append((i, x))
+        not_counted, adverse_trace, S = [], [], []
+        counted_pass, counted_fail, adverse = set(), set(), set()
+        for j, (r, e) in enumerate(zip(rows, payloads)):
+            if r["kind"] != "EVENT":
+                continue
+            v = st.versions[e.fact_version_id]
+            fid = v.version_id
+            check, why, s_extra = self._adjudicate(j, e, v, trust, revs, last_dated, arts, auth_vs)
+            cover = {(fid, d) for d in e.dimensions if d in METHOD_CAPABILITY.get(e.method, frozenset())}
+            if check is None:
+                (counted_pass if e.result == "PASS" else counted_fail).update(cover)
+            elif e.result == "PASS":
+                not_counted.append(f"{j}:{fid}:{why}")
+                S += s_extra
+            elif check in (1, 2, 4) or why == "VERIFIER_REVOKED":
+                not_counted.append(f"{j}:{fid}:{why}")
+            else:
+                adverse_trace.append(f"{j}:{fid}:{why}")
+                adverse.update(cover)
+        self.trace["claims_not_counted"] = sorted(not_counted)
+        self.trace["claims_adverse_unresolved"] = sorted(adverse_trace)
+        self.trace["nl09_not_counted"] = sorted(f"{i}:{x.fact_version_id}" for i, (r, x) in enumerate(zip(rows, payloads))
+                                                if r["kind"] == "NL09")
+        status, required_by = {}, {}
+        for (f, d) in sorted(by):
+            p, q = (f, d) in counted_pass, (f, d) in counted_fail
+            if p and q:
+                code = "EVIDENCE_CONFLICTED"
+            elif q:
+                code = "EVIDENCE_CONTRADICTED"
+            elif (f, d) in adverse:
+                code = "EVIDENCE_ADVERSE_UNRESOLVED"
+            elif not p:
+                code = "EVIDENCE_NOT_ESTABLISHED"
+            else:
+                if f not in status:
+                    status[f] = st.status(f, at=cut)
+                code = None if status[f][d].startswith("VERIFIED") else "NATIVE_STATUS_INCONSISTENT"
+            if code is not None:
+                S.append(f"{code}:{f}:{d}")
+                if code.startswith("EVIDENCE_"):
+                    required_by[f"{f}:{d}"] = sorted(by[(f, d)])
+        self.trace["required_by"] = required_by
+        self.add(*S)
+
+    def _adjudicate(self, j, e, v, trust, revs, last_dated, arts, auth_vs):
+        """§9 checks 1-13 in order; returns (None, None, []) when counted, else (check, REASON, S reasons)."""
+        fid = v.version_id
+        T = [(i, x) for i, x in trust if e.verifier_id is not None and x.verifier_id == e.verifier_id]
+        if not T:
+            return 1, "VERIFIER_NOT_TRUSTED", []
+        Td = [(i, x) for i, x in T if enc(x) in auth_vs]
+        if not Td:
+            return 2, "AUTHORITY_ROOT_UNDECLARED", []
+        before = [x for i, x in Td if i < j]
+        if not before:
+            return 3, "TRUST_NOT_BEFORE_EVENT", []
+        tv = before[-1]
+        if tv.provider != e.verifier_provider or e.method not in tv.methods:
+            return 4, "METHOD_NOT_TRUSTED", []
+        R = [i for i, x in revs if x.verifier_id == e.verifier_id]
+        if any(self.obj["prefix"]["rows"][i]["recorded_at"] is not None or i < last_dated for i in R):
+            return 5, "VERIFIER_REVOKED", []
+        if R:
+            return 5, "REVOCATION_UNBOUND", []
+        A = arts.get(e.artifact_sha256, [])
+        if not A:
+            return 6, "ARTIFACT_NOT_REGISTERED", []
+        if len(A) > 1:
+            return 6, "AMBIGUOUS_REBIND", []
+        ai, ap = A[0]
+        if ai > j:
+            return 7, "ARTIFACT_NOT_BEFORE_EVENT", []
+        b = ap["binding"]
+        if b is None:
+            return 8, "ARTIFACT_NOT_BOUND", []
+        if (b.fact_version_id != fid or b.locator_sha256 != _nsha(asdict(v.locator)) or b.method != e.method
+                or not set(e.dimensions) <= set(b.dimensions) or b.outcome != e.result or b.verifier_id != e.verifier_id):
+            return 9, "ARTIFACT_BINDING_MISMATCH", []
+        if e.verifier_provider == v.extractor_provider and e.verifier_provider != "deterministic_tool":
+            return 10, "SELF_VERIFICATION", []
+        hits = self._locate(v)
+        if hits is None or len(hits) != 1:
+            return 11, "SOURCE_CELL_UNAVAILABLE", []
+        art = self.docs[("ARTIFACT", e.artifact_sha256)]
+        loc = v.locator
+        if art["source"] != {"doc_sha256": loc.doc_sha256, "page": loc.page, "table_id": loc.table_id,
+                             "row_label": loc.row_label, "col_label": loc.col_label}:
+            return 12, "ARTIFACT_LOCATOR_MISMATCH", [f"ARTIFACT_LOCATOR_MISMATCH:{fid}"]
+        t, row = hits[0]
+        src_rb = _source_readback(self._sources[loc.doc_sha256], t, row)
+        rb = art["readback"]
+        if e.result == "PASS":
+            bad = [d for d in e.dimensions if d in DIMS7
+                   and not (d in rb and rb[d] == src_rb[d] and _agrees(v, d, rb[d]))]
+            if bad:
+                return 13, "ARTIFACT_CONTENT_MISMATCH", [f"ARTIFACT_CONTENT_MISMATCH:{fid}:{d}" for d in bad]
+            return None, None, []
+        covered = [d for d in e.dimensions if d in DIMS7 and d in METHOD_CAPABILITY.get(e.method, frozenset())]
+        if not all(d in rb and rb[d] == src_rb[d] and not _agrees(v, d, rb[d]) for d in covered):
+            return 13, "ADVERSE_CONTENT_NOT_PROVEN", []
+        return None, None, []
+
     # -------------------------------------------------------------------------------- receipt
     def receipt(self):
         reasons = sorted(set(self.reasons))
@@ -1234,6 +1854,7 @@ def admit_semantics(wire: bytes, expected_pin: bytes | None) -> dict:
     run = _Run("S", wire, expected_pin)
     try:
         run.common()
+        run.semantics()
     except _Stop:
         pass
     return run.receipt()
