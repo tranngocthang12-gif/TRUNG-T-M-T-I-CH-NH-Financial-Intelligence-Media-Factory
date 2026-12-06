@@ -1,0 +1,318 @@
+{
+ "base_candidate_commit": "4af4fee",
+ "cases": {
+  "E01_demo_12800_valid_wait": {
+   "actual_executable_quantity": 0,
+   "b1_status": "NO_ACTION",
+   "economic_basis": "ELIGIBLE",
+   "implied_growth_status": {
+    "BASELINE": "UNIQUE_ROOT",
+    "S1_IMPORT_PARITY": "UNIQUE_ROOT",
+    "S2_DOMESTIC_COMPETITION": "UNIQUE_ROOT"
+   },
+   "intent": "WAIT",
+   "simulated_daily_eligible_quantity": 0
+  },
+  "E02_demo_9000_reverse_ineligible_positive_gap": {
+   "b1_status": "UNKNOWN",
+   "card_action": "WAIT",
+   "economic_basis": "NOT_ELIGIBLE",
+   "first_reason": "B01_ECONOMIC_VETO_NO_EXPOSURE_INCREASE",
+   "forward_buy_conditions_met": true,
+   "simulated_daily_eligible_quantity": 0,
+   "veto_reasons": [
+    "IMPLIED_GROWTH_NO_ROOT_PROVEN:BASELINE",
+    "IMPLIED_GROWTH_NO_ROOT_PROVEN:S1_IMPORT_PARITY",
+    "IMPLIED_GROWTH_NO_ROOT_PROVEN:S2_DOMESTIC_COMPETITION"
+   ]
+  },
+  "E03_witness_10000_positive_path": {
+   "actual_executable_quantity": 0,
+   "b1_status": "ACTION",
+   "economic_basis": "ELIGIBLE",
+   "exposure_increase": "SUPPORTED",
+   "intent": "BUY",
+   "market_gate": "SYNTHETIC_CONSISTENT_NOT_VERIFIED",
+   "q06_gate": "PASS",
+   "risk_gate": "PASS",
+   "simulated_daily_eligible_quantity": 50000
+  },
+  "E04_witness_10500_reconciliation_flip": {
+   "b1_status": "UNKNOWN",
+   "card_action": "WAIT",
+   "economic_basis": "ELIGIBLE",
+   "exposure_increase": "NOT_SUPPORTED",
+   "first_reason": "B01_ECONOMIC_VETO_NO_EXPOSURE_INCREASE",
+   "forward_buy_conditions_met": true,
+   "veto_reasons": [
+    "RECONCILIATION_FLIPS_EXPOSURE_DECISION"
+   ]
+  },
+  "M03_feasibility_inclusion": {
+   "base": 50000,
+   "max_adv_participation=0.005": 25000,
+   "target_weight=0.03": 30000
+  },
+  "P01_backfill_after_lock": {
+   "backfill_entries": 2,
+   "replay": "VERIFIED"
+  },
+  "P02_undated_entry_anchored_after_lock": {
+   "backfill_entries": 2,
+   "replay": "VERIFIED"
+  },
+  "P03_second_period": {
+   "b1_status_t1": "NO_ACTION",
+   "b1_status_t2": "NO_ACTION",
+   "replay_t1": "VERIFIED",
+   "replay_t2": "VERIFIED",
+   "t1_baseline_value_per_share": "6120213125/491139",
+   "t2": "2026-04-16T04:00:00+00:00",
+   "t2_baseline_value_per_share": "7902525625/491139"
+  },
+  "R04_schema2_card_sha256_on_main_fdf2a06": "79fdcd477d206c95285a9d73d4e6ba00569e0b43af9444fdbc7c6cd019c09ff7",
+  "S01_market_gate_wrong_entity": {
+   "b1_status": "REFUSED",
+   "reason": "MARKET_GATE_BLOCKED"
+  },
+  "S02_k5_input_error": {
+   "b1_status": "ERROR"
+  },
+  "S03_input_not_canonical": {
+   "b1_status": "ERROR"
+  },
+  "S04_semantic_gate": {
+   "b1_status": "REFUSED",
+   "intent": "NEEDS_REVIEW"
+  },
+  "S05_missing_fact": {
+   "b1_status": "UNKNOWN",
+   "reason_prefix": "Q06_FACT:debt_floating:"
+  },
+  "S06_risk_only_reduce_semantic_blocked": {
+   "actual_executable_quantity": 0,
+   "b1_status": "ACTION",
+   "basis": "RISK_REDUCTION_INDEPENDENT_OF_THESIS",
+   "intent": "REDUCE",
+   "price": 12800,
+   "proposed_quantity": 121900,
+   "quantity": 200000,
+   "sector_value": "3200000000",
+   "simulated_daily_eligible_quantity": 39000
+  },
+  "S07_risk_only_reduce_not_tradable": {
+   "b1_status": "REFUSED",
+   "intent": "REDUCE",
+   "simulated_daily_eligible_quantity": 0
+  },
+  "S09_wait_not_tradable": {
+   "b1_status": "NO_ACTION",
+   "intent": "WAIT",
+   "qualified": false
+  }
+ },
+ "contract": [
+  "ADR-0032 B-01, B-02, B-03, status taxonomy",
+  "README_B1.md (TTC_B1_IMPLEMENTATION_HANDOFF_20261205)"
+ ],
+ "demo_conflict": {
+  "assumptions": "q08q10_slice.demo_assumptions() unchanged; reverse domain g in [-0.05, 0.15] unchanged",
+  "consequence": "under the locked contract no BUY exists with the demo assumptions; the old candidate's BUY at calibrated prices is a B-01 violation, not a positive path",
+  "observed_before_fix": "entry ceiling 0.8 x min forward value/share = 9272 VND < value/share at g=-0.05 for every scenario (BASELINE 10695, S1 9922, S2 10292): at every price that clears the BUY rule the implied growth has NO_ROOT_PROVEN in the declared domain"
+ },
+ "locked_before_fix": true,
+ "oracle_rows_12800": {
+  "price": 12800,
+  "rows": [
+   {
+    "id": "STEEL.BASELINE.nopat_1",
+    "value": "8660/1"
+   },
+   {
+    "id": "STEEL.BASELINE.enterprise_value",
+    "value": "1543482625/15972"
+   },
+   {
+    "id": "STEEL.BASELINE.equity_value",
+    "value": "1224042625/15972"
+   },
+   {
+    "id": "STEEL.BASELINE.value_per_share",
+    "value": "6120213125/491139"
+   },
+   {
+    "id": "STEEL.BASELINE.net_debt",
+    "value": "20000/1"
+   },
+   {
+    "id": "STEEL.BASELINE.diluted_shares",
+    "value": "6150/1"
+   },
+   {
+    "id": "STEEL.BASELINE.reconciliation_ev",
+    "value": "1543482625/15972"
+   },
+   {
+    "id": "STEEL.BASELINE.reconciliation_difference",
+    "value": "0/1"
+   },
+   {
+    "id": "STEEL.BASELINE.reverse_target_ev",
+    "value": "98720/1"
+   },
+   {
+    "id": "STEEL.BASELINE.reverse_interval",
+    "value": "SIGN_CHANGE"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.nopat_1",
+    "value": "8180/1"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.enterprise_value",
+    "value": "1457931625/15972"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.equity_value",
+    "value": "1138491625/15972"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.value_per_share",
+    "value": "5692458125/491139"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.net_debt",
+    "value": "20000/1"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.diluted_shares",
+    "value": "6150/1"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.reconciliation_ev",
+    "value": "289211413/2904"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.reconciliation_difference",
+    "value": "88487431/10648"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.reverse_target_ev",
+    "value": "98720/1"
+   },
+   {
+    "id": "STEEL.S1_IMPORT_PARITY.reverse_interval",
+    "value": "SIGN_CHANGE"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.nopat_1",
+    "value": "210254/25"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.enterprise_value",
+    "value": "272536969/2904"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.equity_value",
+    "value": "214456969/2904"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.value_per_share",
+    "value": "1072284845/89298"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.net_debt",
+    "value": "20000/1"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.diluted_shares",
+    "value": "6150/1"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.reconciliation_ev",
+    "value": "7078267661/79860"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.reconciliation_difference",
+    "value": "-277665991/53240"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.reverse_target_ev",
+    "value": "98720/1"
+   },
+   {
+    "id": "STEEL.S2_DOMESTIC_COMPETITION.reverse_interval",
+    "value": "SIGN_CHANGE"
+   },
+   {
+    "id": "STEEL.BRIDGE.ebit",
+    "value": "10000/1"
+   },
+   {
+    "id": "STEEL.BRIDGE.nopat",
+    "value": "8000/1"
+   },
+   {
+    "id": "STEEL.BRIDGE.fcff",
+    "value": "2500/1"
+   },
+   {
+    "id": "STEEL.BRIDGE.net_reinvestment",
+    "value": "5500/1"
+   },
+   {
+    "id": "STEEL.BRIDGE.interest_excluded",
+    "value": "1750/1"
+   },
+   {
+    "id": "STEEL.EQUITY.gross_debt",
+    "value": "25000/1"
+   },
+   {
+    "id": "STEEL.EQUITY.cash",
+    "value": "5000/1"
+   },
+   {
+    "id": "STEEL.EQUITY.net_debt",
+    "value": "20000/1"
+   },
+   {
+    "id": "STEEL.EQUITY.basic_shares",
+    "value": "6000/1"
+   },
+   {
+    "id": "STEEL.EQUITY.dilutive_shares",
+    "value": "150/1"
+   },
+   {
+    "id": "STEEL.EQUITY.diluted_shares",
+    "value": "6150/1"
+   }
+  ],
+  "source": "GROK_Q05Q10_REFERENCE_ORACLE_20261204/expected/steel_expected.json",
+  "source_sha256": "9dcd724af70f407515cd4d1342c907d7f12de7ad31a8a51ad013ba1f39b2bbdc"
+ },
+ "schema": "Q05Q10_B1_PUBLIC_EXPECTED_v1",
+ "scope": {
+  "currency": "VND",
+  "cutoff": "2026-04-15T03:00:00+00:00",
+  "fy": [
+   "2025-01-01",
+   "2025-12-31"
+  ],
+  "issuer": "SYNTH_STEEL",
+  "k5_window": "tests/_q05q07_fixtures.entry_window (ENTRY sessions 2026-04-08..2026-04-14)",
+  "namespace": "SYNTHETIC"
+ },
+ "witness": {
+  "declared_after_observing_demo_conflict": true,
+  "domain_unchanged": true,
+  "note": "Separately declared synthetic positive witness (checked synthetic, not HPG/real data): reverse domain, decision rules and K5 gate untouched; only the two model assumptions differ and are pinned in the record.",
+  "overrides": {
+   "A_ROIC_NEW": "0.25",
+   "A_YEARS": 10
+  },
+  "price": 10000,
+  "rules_unchanged": true
+ }
+}
