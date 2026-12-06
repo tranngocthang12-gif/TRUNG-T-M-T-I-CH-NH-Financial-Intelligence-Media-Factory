@@ -1849,6 +1849,55 @@ def admit_structure(wire: bytes, expected_pin: bytes | None) -> dict:
     return run.receipt()
 
 
+RECEIPT_KEYS = ("schema", "contract", "kind", "stage", "verdict", "reasons", "expected_identity", "observed_identity",
+                "trace", "limits", "code")
+
+
+def _receipt_obj(receipt):
+    """The receipt as a JSON object, or None when it is malformed (shape of §11 only; content is replayed)."""
+    try:
+        rc = _strict_load(receipt) if isinstance(receipt, (bytes, bytearray)) else json.loads(cj(receipt))
+    except (WireError, TypeError, ValueError):
+        return None
+    if type(rc) is not dict or set(rc) != set(RECEIPT_KEYS) or rc["schema"] != RECEIPT_SCHEMA \
+            or rc["contract"] != CONTRACT_ID or rc["kind"] not in ("P", "S"):
+        return None
+    obs, exp = rc["observed_identity"], rc["expected_identity"]
+    if type(obs) is not dict or "envelope_sha256" not in obs or "envelope_size" not in obs:
+        return None
+    if exp is not None and (type(exp) is not dict or "pin_sha256" not in exp):
+        return None
+    return rc
+
+
+def replay(wire: bytes | None, expected_pin: bytes | None, receipt) -> dict:
+    """Replay a receipt from the retained bytes (§11). Nothing is repaired, resealed or re-pinned."""
+    rc = _receipt_obj(receipt)
+    kind = rc["kind"] if rc is not None else None
+
+    def out(status, reasons):
+        return {"schema": REPLAY_SCHEMA, "contract": CONTRACT_ID, "kind": kind, "status": status, "reasons": reasons}
+    if rc is None:
+        return out("REPLAY_MISMATCH", ["RECEIPT_MALFORMED"])
+    if wire is None:
+        return out("REPLAY_UNAVAILABLE", ["INPUT_NOT_RETAINED"])
+    if isinstance(wire, bytearray):
+        wire = bytes(wire)
+    if not isinstance(wire, bytes) or h(wire) != rc["observed_identity"]["envelope_sha256"] \
+            or len(wire) != rc["observed_identity"]["envelope_size"]:
+        return out("REPLAY_INPUT_MISMATCH", ["ENVELOPE_IDENTITY_DIFFERS"])
+    exp = rc["expected_identity"]
+    if isinstance(expected_pin, bytearray):
+        expected_pin = bytes(expected_pin)
+    if (expected_pin is None) != (exp is None) or (
+            expected_pin is not None and (not isinstance(expected_pin, bytes) or h(expected_pin) != exp["pin_sha256"])):
+        return out("REPLAY_INPUT_MISMATCH", ["PIN_IDENTITY_DIFFERS"])
+    again = (admit_structure if kind == "P" else admit_semantics)(wire, expected_pin)
+    if receipt_bytes(again) == cj(rc):
+        return out("REPLAY_MATCH", [])
+    return out("REPLAY_MISMATCH", ["RECEIPT_DIFFERS"])
+
+
 def admit_semantics(wire: bytes, expected_pin: bytes | None) -> dict:
     """Kind S: C1-C10 (its own run), then S1-S11 (§8 S). Never consults a P receipt."""
     run = _Run("S", wire, expected_pin)
