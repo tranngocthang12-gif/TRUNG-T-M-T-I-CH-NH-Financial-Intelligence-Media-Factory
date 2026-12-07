@@ -1,8 +1,8 @@
 {
   "period": {
     "start": "2026-09-25",
-    "end": "2026-12-04",
-    "n_days": 46
+    "end": "2026-12-07",
+    "n_days": 47
   },
   "actual_return": 0.0,
   "counterfactuals": {
