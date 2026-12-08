@@ -447,6 +447,164 @@ class BaselineMainComparisonTests(unittest.TestCase):
         self.assertIn("không kết luận", b["reading"])
 
 
+# ----------------------------------------------------------------------------- M1 (08/12/2026): bảo trì Q08–Q09
+# 14 ca và kỳ vọng chép nguyên từ khóa công khai độc lập GROK_Q08_NATIVE_MAINTENANCE_PRECODE_20261208 (ZIP SHA-256
+# 512323829e332eb3e4313a625a3d4f4864837c92afd33c19b45221948d664b73: probes/test_q08q09_lock.py,
+# probes/independent_expected.py; #148/7515087204, #7515572704). Không suy lại kỳ vọng từ mã đã sửa. Trên base e035def
+# và CPython 3.12.3: 8 xanh, 6 đỏ (KeyError 'reinvestment_rate' tại dòng 533; ngày không chính tắc lọt cổng giá).
+M1_RR_STATUS = "UNDEFINED_NONPOSITIVE_NOPAT"
+M1_Q09_UNSUPPORTED = {"status": "UNSUPPORTED", "reason": "NOPAT kỳ gốc không dương: ngoài miền value-driver"}
+M1_FCFF_FLAG = "BASE_FCFF_NONPOSITIVE: dcf() của main không nhận; mô hình ràng buộc dùng NOPAT/ROIC"
+M1_MALFORMED = {"status": "BLOCKED", "blocked_reasons": ["METADATA_INVALID:price"], "stub": None, "q08": False,
+                "q09": False}
+M1_ASOF = {"status": "BLOCKED", "blocked_reasons": ["AS_OF_VIOLATION:price_date"], "stub": None, "q08": False,
+           "q09": False}
+M1_CONCEALED = {"status": "BLOCKED", "blocked_reasons": ["METADATA_INVALID:price", "MISSING_INPUT:A_WACC"], "stub": None,
+                "q08": False, "q09": False}
+M1_LIMITS = {"economic_edge": "NOT_VALIDATED", "real_case_authorized": False,
+             "real_case": "REAL_CASE_PIT_ADAPTER_NOT_READY", "decision_authorized": False, "diagnostic_only": True,
+             "causal_attribution": "NOT_IDENTIFIED", "ledger_written": False}
+
+
+def m1_store_opex(value):
+    v, d, k = S.steel_fixture()
+    f = v["other_cash_opex"]
+    v["other_cash_opex"] = replace(f, quantity=Quantity(Decimal(str(value)), f.quantity.unit))
+    return S.build_store(v, d, k)
+
+
+def m1_price(price_date, available_at="2026-04-14T15:30:00+07:00"):
+    p = S.demo_price()
+    p.update(price_date=price_date, available_at=available_at)
+    return p
+
+
+def m1_gate(card):
+    return {"status": card.get("status"), "blocked_reasons": card.get("blocked_reasons"),
+            "stub": (card.get("as_of") or {}).get("stub_days_not_modeled"), "q08": "q08" in card, "q09": "q09" in card}
+
+
+class M1MaintenanceLockTests(unittest.TestCase):
+    """RR không xác định khi NOPAT <= 0 (null + đúng một trường trạng thái), ngày giá chính tắc ở cổng giá, lý do ghép,
+    ưu tiên miền Q08 có sẵn. Giữ schema v2 / adapter q08q10-slice-2 và thẻ lãi."""
+
+    def card(self, store, assumptions=None, price=None):
+        a = S.demo_assumptions() if assumptions is None else assumptions
+        p = S.demo_price() if price is None else price
+        a0, p0, head = copy.deepcopy(a), copy.deepcopy(p), store.head_at(CUTOFF)
+        card = S.analyze(store, cutoff=CUTOFF, assumptions=a, price=p, ledger=S.load_ledger())
+        self.assertEqual((a, p, store.head_at(CUTOFF)), (a0, p0, head))                  # read-only
+        self.assertFalse({k for k in keys(card) if k not in ALLOWED_TARGET_KEYS and FORBIDDEN & set(k.lower().split("_"))})
+        self.assertEqual((card["schema"], card["adapter_version"]), ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2", "q08q10-slice-2"))
+        for k, v in M1_LIMITS.items():
+            self.assertEqual(card["limits"][k], v, k)
+        return card
+
+    def assert_profit(self, card, stub):
+        self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
+        self.assertEqual(card["as_of"]["stub_days_not_modeled"], stub)
+        bb = card["q08"]["base_bridge"]
+        self.assertEqual((bb["ebit"], bb["nopat"], bb["net_reinvestment"], bb["fcff"]), ("10000", "8000", "5500", "2500"))
+        self.assertEqual(P(bb["reinvestment_rate"]), F(11, 16))
+        self.assertEqual(bb["reinvestment_rate"], "0.6875")                                # serializer không đổi
+        self.assertNotIn("reinvestment_rate_status", bb)
+        self.assertEqual(bb["flags"], [])
+        for sid in S.SCENARIO_IDS:
+            self.assertEqual(card["q09"]["scenarios"][sid]["status"], "COMPUTED")
+            self.assertIn("forward", card["q09"]["scenarios"][sid])
+        self.assertEqual(card["q09"]["baseline_main"]["status"], "COMPUTED")
+
+    def assert_nonpositive_nopat(self, opex, ebit, nopat, fcff):
+        card = self.card(m1_store_opex(opex))
+        self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
+        bb = card["q08"]["base_bridge"]
+        self.assertEqual((bb["ebit"], bb["nopat"], bb["net_reinvestment"], bb["fcff"]), (ebit, nopat, "5500", fcff))
+        self.assertIsNone(bb["reinvestment_rate"])                                         # không 0, không chia
+        self.assertEqual(bb["reinvestment_rate_status"], M1_RR_STATUS)
+        self.assertEqual(bb["flags"], [M1_FCFF_FLAG])
+        for sid in S.SCENARIO_IDS:
+            self.assertEqual(card["q08"]["scenarios"][sid]["status"], "OK")
+            self.assertIn("periods", card["q08"]["scenarios"][sid])
+            self.assertEqual(card["q09"]["scenarios"][sid], M1_Q09_UNSUPPORTED)
+        self.assertEqual(card["q09"]["sensitivity"]["cells"], [])
+        b = card["q09"]["baseline_main"]
+        self.assertEqual(b["status"], "BASELINE_REJECTS_NONPOSITIVE_FCFF")
+        self.assertIsNone(b["base_reinvestment_rate_fy2025"])
+        self.assertNotIn("forward_value_per_share", b)
+        self.assertEqual(b["base_fcff_fy2025"], fcff)
+        return card
+
+    def test_profit_canonical_interior_date(self):
+        self.assert_profit(self.card(m1_store_opex(15000)), 104)
+
+    def test_profit_date_equal_base_end(self):
+        card = self.card(m1_store_opex(15000), price=m1_price("2025-12-31", "2025-12-31T16:00:00+07:00"))
+        self.assert_profit(card, 0)
+        self.assertNotIn("blocked_reasons", card)
+
+    def test_profit_date_equal_cutoff_day(self):
+        self.assert_profit(self.card(m1_store_opex(15000), price=m1_price("2026-04-15", "2026-04-15T08:00:00+07:00")), 105)
+
+    def test_canonical_before_base_end_and_after_cutoff(self):
+        for d, avail in (("2025-12-30", "2025-12-30T16:00:00+07:00"), ("2026-04-16", "2026-04-15T08:00:00+07:00")):
+            with self.subTest(price_date=d):
+                self.assertEqual(m1_gate(self.card(S.demo_store(), price=m1_price(d, avail))), M1_ASOF)
+
+    def test_noncanonical_price_date_is_metadata_invalid_at_price_gate(self):
+        for d in ("2026-02-31", "2026-04-14\n", "20260414", "20250601", "2026-W16-2"):
+            with self.subTest(price_date=d):
+                self.assertEqual(m1_gate(self.card(S.demo_store(), price=m1_price(d))), M1_MALFORMED)
+
+    def test_date_error_not_concealed_by_independent_assumption_error(self):
+        a = S.demo_assumptions()
+        del a["A_WACC"]
+        self.assertEqual(m1_gate(self.card(S.demo_store(), assumptions=a, price=m1_price("20250601"))), M1_CONCEALED)
+
+    def test_ordinary_q08_domain_refusal_precedes_q09(self):
+        a = S.demo_assumptions()
+        a["A_FX_SHOCK"]["value"] = "0.25"
+        sc = a["scenarios"]["S1_IMPORT_PARITY"]
+        sc["pass_through"]["value"], sc["demand_elasticity"]["value"], sc["pass_through_lag_periods"]["value"] = "1", "-10", 0
+        card = self.card(m1_store_opex(15000), assumptions=a)
+        self.assertEqual(card["status"], "DIAGNOSTIC_ONLY")
+        blocked = card["q08"]["scenarios"]["S1_IMPORT_PARITY"]
+        self.assertEqual(blocked["status"], "OUTSIDE_DOMAIN")
+        self.assertNotIn("periods", blocked)
+        self.assertEqual([r["period"] for r in blocked["violations"]], ["FY2026", "FY2027"])
+        for r in blocked["violations"]:
+            self.assertEqual((r["rule"], P(r["p"]), P(r["v"])), ("VOLUME_LEVEL_FACTOR_NONPOSITIVE", F(1, 8), F(-5, 4)))
+        refused = card["q09"]["scenarios"]["S1_IMPORT_PARITY"]
+        self.assertEqual((refused["status"], refused["source_status"]), ("NOT_COMPUTED_Q08_OUTSIDE_DOMAIN", "OUTSIDE_DOMAIN"))
+        for absent in ("forward", "reverse", "reconciliation", "nopat_next"):
+            self.assertNotIn(absent, refused)
+        self.assertEqual(card["q09"]["scenarios"]["BASELINE"]["status"], "COMPUTED")
+        self.assertEqual(card["q08"]["scenarios"]["BASELINE"]["status"], "OK")
+        self.assertEqual(P(card["q08"]["base_bridge"]["reinvestment_rate"]), F(11, 16))
+
+    def test_breakeven_opex_25000(self):
+        self.assert_nonpositive_nopat(25000, "0", "0", "-5500")
+
+    def test_loss_opex_26000(self):
+        self.assert_nonpositive_nopat(26000, "-1000", "-800", "-6300")
+
+    def test_nonpositive_nopat_card_replays_and_detects_tamper(self):
+        store = m1_store_opex(26000)
+        kw = dict(assumptions=S.demo_assumptions(), price=S.demo_price(), ledger=S.load_ledger())
+        card = S.analyze(store, cutoff=CUTOFF, **kw)
+        self.assertEqual(S.replay(card, store, **kw)["status"], "REPLAY_MATCH")
+        bad = copy.deepcopy(card)
+        bad["q08"]["base_bridge"]["reinvestment_rate"] = "0"
+        self.assertEqual(S.replay(bad, store, **kw)["status"], "CARD_HASH_MISMATCH")
+
+    def test_status_only_when_nopat_nonpositive(self):
+        base = {"ebit": F(0), "tax_rate": F(1, 5), "nopat": F(0), "da": F(5000), "capex": F(9000), "delta_nwc": F(1500),
+                "fcff": F(-5500), "net_reinvestment": F(5500), "flags": [], "bridge_digest": "d"}
+        view = S._base_bridge_view(base)
+        self.assertEqual((view["reinvestment_rate"], view["reinvestment_rate_status"]), (None, M1_RR_STATUS))
+        with self.assertRaises(KeyError):                       # thiếu RR mà NOPAT > 0: trái hợp đồng cầu, không gắn nhãn
+            S._base_bridge_view(dict(base, nopat=F(1)))
+
+
 class CliTests(unittest.TestCase):
     def test_demo_entrypoint_is_deterministic(self):
         cmd = [sys.executable, "-m", "decision_support.q08q10_slice", "--demo"]
