@@ -24,6 +24,48 @@ python -m decision_support --case /PRIVATE/case.json
 
 Có thể thêm `--evaluated-at` với dấu thời gian có múi giờ để tái hiện kiểm thời hạn. Khi kiểm một quyết định tại thời điểm thật, phải dùng đúng thời điểm đánh giá; không lùi đồng hồ để làm dữ liệu cũ trông còn hạn. Không chuyển đầu ra của mã thật vào thư mục công khai hoặc commit dữ liệu riêng.
 
+### 2.1. Hai đường native đã gộp — bàn giao kiến trúc cơ bản
+
+Bàn giao theo #148/7508709643 và ADR-0038 đã merge #176. Base tham chiếu `a58c2d1ed0d6139fb7bafb3034523c9009d65353`; chạy từ checkout sạch được phép, với phụ thuộc đã có theo `requirements.txt`, ưu tiên Python 3.12 như workflow Tests. Ghi commit, phiên bản Python/phụ thuộc, đầu vào, cutoff, pin và kết quả thực tế; không tự sửa pin nếu replay sai. Các lệnh dưới dùng API/fixture hiện có, không cần candidate ngoài kho.
+
+**Phân tích (Q06→Q08→Q09→Q10, SYNTH_STEEL).**
+
+```bash
+python -B -m decision_support.q08q10_slice --demo
+```
+
+CLI native in thẻ JSON; `DIAGNOSTIC_ONLY` khi hợp lệ, `BLOCKED` khi thiếu điều kiện. Đọc facts/lineage/as-of, cơ chế cạnh tranh, giả định truyền dẫn, cầu định giá, miền nghiệm ngược và lý do; Q10 NHỚ chỉ gợi ý nghiên cứu. Tái hiện bằng API native, giữ cùng store/assumptions/price/ledger và cutoff:
+
+```python
+from decision_support import q08q10_slice as S
+store = S.demo_store()
+args = dict(assumptions=S.demo_assumptions(), price=S.demo_price(), ledger=S.load_ledger())
+card = S.analyze(store, cutoff=S.DEMO_CUTOFF, **args)
+replay = S.replay(card, store, **args)
+print(card['status'], card['card_sha256'], replay)
+```
+
+`REPLAY_MATCH` là tính lại trùng SHA của đúng input/mã; CARD_HASH_MISMATCH, INPUT_PIN_MISMATCH, RUNNING_CODE_DIFFERS hoặc RECOMPUTATION_DIFFERS không được làm tròn hoặc re-pin để ép match. Giữ bản ghi gốc ngoài kho nếu lưu phiên nghiên cứu. Hợp đồng và giới hạn: [Q08Q10_INTEGRATION.md](Q08Q10_INTEGRATION.md), kể cả §12 thu hẹp scope B2. Bằng chứng sử dụng trực tiếp A đã kiểm nhận tại [#148/7504851335](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7504851335), không mở A code slot mới.
+
+**Quyết định giấy và hậu kiểm (Q05→Q07, SYNTH_ISS3).** Dùng native `q05q07_slice.Slice.decide/postmortem`, K5, V3 và public fixtures đã gộp #162. Chạy ví dụ xuyên suốt public fixture hiện có (không phải giao dịch):
+
+```bash
+python -B -m unittest discover -s tests -p test_q05q07_slice.py
+python -B -m unittest discover -s tests -p test_q05q07_d1d2.py
+python -B -m unittest discover -s tests -p test_q0607_v3.py
+```
+
+`World` và `P_Duong.test_P1_xuyen_suot_mua_giay_co_dieu_kien_va_hau_kiem_cham_duoc` trong `tests/test_q05q07_slice.py` là fixture minh họa actual native, không phải API nhận mã thật. Khi dùng trực tiếp native, giữ hai bản ghi và các pin, payload K5/khai báo/mapping/luận đề, policy, lịch sử và exit observation; đọc [Q05Q07_INTEGRATION.md](Q05Q07_INTEGRATION.md) §2.4. `grading_eligible` về xác thực không tự chứng minh kết quả kinh tế: với BUY phải có `OUTCOME_STATUS=OBSERVED`, horizon_end <= exit_observed_for <= price_known_at <= review_at và không có nhãn UNDETERMINED để diễn giải kết quả quan sát; thiếu điều kiện thì không suy kết luận học/causal. Giá thoát sớm hoặc replay không tương thích không phải bằng chứng dương. Giữ historical native record/replay nguyên vẹn; khác runtime có thể khác byte, không normalize lịch sử. Q14 native V0 không được gọi (PARKED_FROZEN, 10/12, #7508572939); không có chức năng tự promote/phương pháp mới được nghiệm thu.
+
+**Giới hạn và kiểm hồi quy.** Hai miền issuer/fixture độc lập, không ghép Q09 thành Q07 BUY hoặc tạo B1/B2/B3/B4 giả. Không gọi Q11 scanner, Q12 planner, Q13 settlement hay Q14 consumer chưa đạt. Không có pipeline REAL/PIT đã xác minh, không có actual execution, không tuyên bố đầu tư hoặc edge. Kiểm phần chẩn đoán đã gộp:
+
+```bash
+python -B -m unittest discover -s tests -p test_q08q10_slice.py
+python -B -m unittest discover -s tests -p test_q08q10_repair.py
+```
+
+Đây là các entrypoint từ mã và test đã gộp, không phải lượt test mới được xác nhận khi viết hướng dẫn. Kết quả phải lấy từ lần chạy thực, không cộng mẫu số với holdout hay tự gọi CI xanh. Q03/Q04 và legacy tiếp tục theo giao thức riêng. Handoff này không phải RELEASE paper có quyền/REAL, Q15 run hay economic validation; tất cả safety locks giữ nguyên.
+
 ## 3. Đọc kết quả và giới hạn
 
 Đọc trạng thái/mức kiểm chứng, ngày dữ liệu và hạn dùng trước hành động có điều kiện. Kiểm nguồn, chủ thể, chỉ tiêu, kỳ, đơn vị và phạm vi báo cáo. Giá trị tính từ giả định không phải giá chắc chắn. Nếu cổng rủi ro chặn, điều kiện chưa đủ hoặc dữ liệu lỗi thì giải quyết lý do đó, không dùng kịch bản đẹp để bỏ qua cổng.

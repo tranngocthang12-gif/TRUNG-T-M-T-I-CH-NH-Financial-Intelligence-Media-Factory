@@ -1,10 +1,10 @@
 version: 0.7
 phase: V3_G0_DAT_DIEU_KIEN_KY_THUAT
-current_focus: '04/12/2026: ADR-0030/0031 ACCEPTED (#147/#164); #162 Q05-Q07 và #163 Q08-Q10 synthetic theo phạm vi. Full Q05-Q10 PARKED, Q11 draft PARKED, Q12 REVIEW_CLOSED NOT_ACCEPTED_FULL_GATE. ADR-0032 PROPOSED, chưa mở slot triển khai mới. IMPLEMENTED_NOT_VALIDATED; REAL/PIT và kinh tế chưa đủ bằng chứng. Q03/Q04 hạn cũ giữ nguyên. Không sửa hồ sơ niêm phong, Ledger, legacy hay Safety.'
+current_focus: '08/12/2026: ADR-0030–0038 ACCEPTED về thiết kế/phạm vi; #162 và #163 native synthetic scoped, sử dụng độc lập theo #148/7504851335 và #7508709643. Q14 native V0 PARKED_FROZEN 10 PASS / 2 FAIL / 0 NOT_RUN, original gate CLOSED #148/7508572939. Full B1 và Q11–Q14 chưa accepted; Q05 REAL/PIT BLOCKED; Q15 NOT_RUN, Q16 helper scoped NO_RELEASE; Q17–18 chờ. IMPLEMENTED_NOT_VALIDATED; không thay safety, Ledger, legacy hay quyền.'
 deployment_level: 0
 open_blockers:
-- Q05 REAL nguồn/quyền/PIT/custody chưa đủ; Q05-Q10 full boundary/replay chưa accepted. Source export đã verified ở pin 1d606956; exact runtime điều phối chưa tái lập.
-- ADR-0032 PROPOSED, chờ L-09/CI/Owner merge trước khi thay sequencing phát triển Q11-Q14.
+- Q05 REAL nguồn/quyền/PIT/custody chưa đủ; Q05-Q10 full boundary/replay chưa accepted. B1_NARROW_PREACTIVATION_STOP. Native #162/#163 chỉ sử dụng độc lập trong đúng miền đã gộp.
+- 'ADR-0032–0038 đã merge thiết kế. Các cổng B1–B4, Q11–Q14 chưa đạt; Q14 native V0 original gate CLOSED. Không mở lại ứng viên frozen hoặc dùng làm dependency; #148/7508572939 và #7508709643.'
 - Sổ dự báo ở base c1b9b16 có 26 dòng, chưa có dòng phân định. Số dòng không phải số quan sát độc lập đã chấm. Giao thức cũ
   và mốc phân định giữ nguyên theo Ledger; scorecard STALE không dùng kết luận năng lực.
 - 'Thư viện SOURCED 1/40: Luật Kế toán 88/2015 (PDF và text.md đã ghim, pdf_check MATCH); ghi chú KN-T2-luat-ke-toan-88-2015-goc
@@ -43,9 +43,7 @@ last_session:
   - 'PR #147: sửa bốn lỗi chặn Grok, Gemini chấm GỘP ĐƯỢC đúng 5f7597a; Owner gộp 6e1e46e.'
   tests: 'PR #147 HEAD 5f7597a: CI 46453369633 success (1039 test, 806 subtest theo hồ sơ PR);
     L-09 46458327205 success. Kiểm thử kỹ thuật không xác nhận lợi thế đầu tư.'
-next_gap: Q02 đồng bộ trạng thái và refresh scorecard đúng đường dẫn xuất; Q05 dữ liệu PIT; bổ sung dữ liệu và xác minh nguồn theo ca; nối macro và kinh nghiệm vào ca phân tích
-  thực có kiểm chứng; khóa rồi chạy đối chứng AI cùng ngân sách; theo dõi kết quả tương lai. Tiếp tục hậu kiểm hồ sơ/ledger
-  cũ đúng giao thức. Không hồi sinh thang vốn hoặc tự gán PROVEN.
+next_gap: 'Bàn giao và sử dụng phần native đã gộp đúng miền; Q03/Q04 theo hạn, Q05 REAL chờ nguồn/quyền/PIT, Q15 chờ parameter lock, Q16 NO_RELEASE, Q17–18 chờ prerequisites. Chỉ mở năng lực thiếu khi có điều kiện thực tế mới và lệnh riêng. Không refresh scorecard ngoài dẫn xuất được phép; không tự nâng PROVEN/phase/deployment_level.'
 previous_current_focus_20261128: 'Ngày 28/11/2026, main 820ffb1: ADR-0019 tới ADR-0025 đã gộp. Dự án giúp Owner phân tích
   một mã cổ phiếu và giữ kỷ luật đầu tư; Owner quyết định và tự đặt lệnh (ADR-0019). Hồ sơ mã do ghế phân tích làm theo docs/QUY_TRINH_HO_SO_MA.md
   và phải có phiếu máy ĐẠT (ADR-0020); hồ sơ, tệp gốc và sổ số liệu nằm ngoài kho. Ba hồ sơ mã đã giao (FPT bản 2, HPG bản

@@ -1,6 +1,7 @@
 schema_version: 1
-as_of: '2026-12-04'
-# Status snapshot at base 1d606956; proposed ADR-0032 does not confer capability acceptance.
+as_of: '2026-12-08'
+# Baseline documentation handoff at a58c2d1ed0d6139fb7bafb3034523c9009d65353; no capability status promotion.
+# ADR-0032–0038 merged design, not product or economic acceptance. #148/7508709643.
 economic_edge: NOT_VALIDATED
 # Chỉ chấm kỹ thuật/quản trị bản gộp #147, không áp cho thay đổi sau.
 # Gemini (Google) HEAD 5f7597acbba12c269ee2376b303ebe1772cbadb7; CI 46453369633; L-09 46458327205; merge 6e1e46eccb180e296d9c85c6d19ddade00b790ef.
@@ -53,5 +54,8 @@ items:
   status: NOT_MEASURED
 - name: live_orders
   status: DISABLED_NOT_IMPLEMENTED
-# Q11 draft PARKED; Q12 off-repo REVIEW_CLOSED / NOT_ACCEPTED_FULL_GATE; Q13/Q14 not opened.
-# Full Q05-Q10 PARKED. ADR-0032 PROPOSED, no capability promotion.
+# Q11 draft PARKED; Q12 V0 and Q13 R1 PARKED_FROZEN, not accepted.
+# Q14 native V0 PARKED_FROZEN, 10 PASS / 2 FAIL / 0 NOT_RUN; original gate CLOSED (#148/7508572939).
+# Full Q05-Q10/B1–B4 NOT_ACCEPTED; native #162/#163 separate scoped usage (#148/7504851335).
+# Q15 PARAMETER_LOCK_BLOCKED/NOT_RUN; Q16 helper scoped NO_RELEASE; Q17–18 WAIT_PREREQUISITES.
+# Economic edge, safety, external_review and all item status values unchanged.
