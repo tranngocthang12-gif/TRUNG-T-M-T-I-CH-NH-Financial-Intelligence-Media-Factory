@@ -33,7 +33,7 @@ ADR-0031 **ACCEPTED** qua #164 (HEAD 8d231d94, merge 3cfbac8b); ADR-0032–0038 
 python -B -m decision_support.q08q10_slice --demo
 ```
 
-Thẻ `DIAGNOSTIC_ONLY` hoặc `BLOCKED` có pin/giới hạn, không có quyền hành động. Đường Q05/Q07 #162 (`SYNTH_ISS3`) và cách replay/hậu kiểm được mô tả riêng tại [hướng dẫn vận hành mục 2.1](docs/HUONG_DAN_VAN_HANH.md#21-hai-đường-native-đã-gộp-bàn-giao-kiến-trúc-cơ-bản). Không nối hai fixture hay dùng output Q09 cấp BUY. CLI dưới đây là demo ADR-0030 riêng, không thay native slices.
+Thẻ `DIAGNOSTIC_ONLY` hoặc `BLOCKED` có pin/giới hạn, không có quyền hành động. Đường Q05/Q07 #162 (`SYNTH_ISS3`) và cách replay/hậu kiểm được mô tả riêng tại [hướng dẫn vận hành mục 2.1](docs/HUONG_DAN_VAN_HANH.md). Không nối hai fixture hay dùng output Q09 cấp BUY. CLI dưới đây là demo ADR-0030 riêng, không thay native slices.
 
 ```bash
 python -m decision_support --demo

@@ -47,7 +47,23 @@ print(card['status'], card['card_sha256'], replay)
 
 `REPLAY_MATCH` là tính lại trùng SHA của đúng input/mã; CARD_HASH_MISMATCH, INPUT_PIN_MISMATCH, RUNNING_CODE_DIFFERS hoặc RECOMPUTATION_DIFFERS không được làm tròn hoặc re-pin để ép match. Giữ bản ghi gốc ngoài kho nếu lưu phiên nghiên cứu. Hợp đồng và giới hạn: [Q08Q10_INTEGRATION.md](Q08Q10_INTEGRATION.md), kể cả §12 thu hẹp scope B2. Bằng chứng sử dụng trực tiếp A đã kiểm nhận tại [#148/7504851335](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7504851335), không mở A code slot mới.
 
-**Quyết định giấy và hậu kiểm (Q05→Q07, SYNTH_ISS3).** Dùng native `q05q07_slice.Slice.decide/postmortem`, K5, V3 và public fixtures đã gộp #162. Chạy ví dụ xuyên suốt public fixture hiện có (không phải giao dịch):
+**Quyết định giấy và hậu kiểm (Q05→Q07, SYNTH_ISS3).** Dùng native `q05q07_slice.Slice.decide/postmortem`, K5, V3 và public fixtures đã gộp #162. Xem một kết quả native tổng hợp thực thi trực tiếp từ public fixture có sẵn (từ gốc repo, cùng runtime):
+
+```python
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path('tests').resolve()))
+from test_q05q07_slice import World
+w = World()
+slice_pin = w.slice.slice_log.export_pin()
+v3_pin = w.slice.v3_log.export_pin()
+review = w.pm(slice_pin=slice_pin, v3_pin=v3_pin)
+print(w.rec['status'], w.v3rec['intent'])
+print(review['grading_eligible'], review['v3_postmortem']['evidence']['OUTCOME_STATUS'])
+print(review['postmortem_sha256'], review['causal_attribution'])
+```
+
+Đoạn minh họa tạo bản ghi/luận đề synthetic mới, chụp cả hai pin trước khi `pm` thêm outcome, rồi gọi native postmortem. Đây là pin fixture trong cùng tiến trình, **không** phải lưu giữ độc lập ngoài hệ thống. Chạy trong Python (`python -B`), không sao chép kết quả làm bằng chứng REAL. Không giả định mọi runtime cho cùng hash. Đây là hướng dẫn từ code hiện có, chưa phải receipt thực thi riêng. Kiểm hồi quy public fixture (không phải giao dịch):
 
 ```bash
 python -B -m unittest discover -s tests -p test_q05q07_slice.py
