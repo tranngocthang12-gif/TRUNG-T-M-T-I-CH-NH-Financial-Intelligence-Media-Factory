@@ -1,0 +1,184 @@
+{
+ "P02": {
+  "claude_validate_witness": {
+   "mutation": "none",
+   "record_and_both_prefixes": "VERIFIED_FROM_ORIGINAL_B"
+  },
+  "locked_expected": {
+   "admission": {
+    "learning_eligible": false,
+    "reason": "SYNTHETIC_CONTROL_PASSED",
+    "status": "SYNTHETIC_CONTROL"
+   },
+   "native_requalification": "EXACT_NATIVE_ISSUES",
+   "native_review": "EXACT_DIRECT_NATIVE",
+   "proposal": {
+    "decision_effect": "NONE",
+    "probability_adjustment": "NONE",
+    "promoted": false,
+    "reason": "INDEPENDENT_CUSTODY_NOT_PROVEN",
+    "status": "NO_CHANGE"
+   }
+  },
+  "native_state": "NORMAL",
+  "receipt_slice_pin_present": true,
+  "receipt_v3_pin_present": true,
+  "requalification_at": "2026-04-15T04:00:00+00:00",
+  "review_at": "2027-05-01T00:00:00+00:00",
+  "target": "Historical count1 prefix in actual count2 extension; same value changed support at t2"
+ },
+ "Q02": {
+  "claude_validate_witness": {
+   "mutation": "none"
+  },
+  "locked_expected": {
+   "admission": {
+    "learning_eligible": false,
+    "reason": "EVIDENCE_UNKNOWN",
+    "status": "UNKNOWN"
+   },
+   "control": null,
+   "native_requalification": "EXACT_NATIVE_ISSUES",
+   "native_review": "EXACT_DIRECT_NATIVE",
+   "proposal": {
+    "decision_effect": "NONE",
+    "probability_adjustment": "NONE",
+    "promoted": false,
+    "reason": "EVIDENCE_UNKNOWN",
+    "status": "NO_CHANGE"
+   }
+  },
+  "native_state": "NORMAL",
+  "receipt_slice_pin_present": true,
+  "receipt_v3_pin_present": true,
+  "requalification_at": "2027-05-03T00:00:00+00:00",
+  "review_at": "2027-05-03T00:00:00+00:00",
+  "target": "Later conflicting facts, native ambiguity; even authentic historical review is not gradeable learning"
+ },
+ "Q02_native_conflict_review": {
+  "grading_eligible": true,
+  "labels": [
+   "DATA_AMBIGUOUS_AT_REVIEW",
+   "PNL_NOT_ATTRIBUTABLE",
+   "UNDETERMINED"
+  ],
+  "postmortem_sha256": "300e9986889518538929f4d8262c75ed3ccd11f32c08cd811b4801969d6e5daa",
+  "replay": "VERIFIED"
+ },
+ "R12": {
+  "claude_validate_witness": {
+   "mutation": "missing_slice_pin"
+  },
+  "locked_expected": {
+   "admission": {
+    "learning_eligible": false,
+    "reason": "PIN_MISSING",
+    "status": "NOT_ELIGIBLE"
+   },
+   "control": null,
+   "native_requalification": "EXACT_NATIVE_ISSUES",
+   "native_review": "EXACT_DIRECT_NATIVE",
+   "proposal": {
+    "decision_effect": "NONE",
+    "probability_adjustment": "NONE",
+    "promoted": false,
+    "reason": "PIN_MISSING",
+    "status": "NO_CHANGE"
+   }
+  },
+  "native_state": "NORMAL",
+  "receipt_slice_pin_present": false,
+  "receipt_v3_pin_present": true,
+  "requalification_at": "2027-05-01T00:00:00+00:00",
+  "review_at": "2027-05-01T00:00:00+00:00",
+  "target": "Only V3 pin"
+ },
+ "R13": {
+  "claude_validate_witness": {
+   "mutation": "missing_v3_pin"
+  },
+  "locked_expected": {
+   "admission": {
+    "learning_eligible": false,
+    "reason": "PIN_MISSING",
+    "status": "NOT_ELIGIBLE"
+   },
+   "control": null,
+   "native_requalification": "EXACT_NATIVE_ISSUES",
+   "native_review": "EXACT_DIRECT_NATIVE",
+   "proposal": {
+    "decision_effect": "NONE",
+    "probability_adjustment": "NONE",
+    "promoted": false,
+    "reason": "PIN_MISSING",
+    "status": "NO_CHANGE"
+   }
+  },
+  "native_state": "NORMAL",
+  "receipt_slice_pin_present": true,
+  "receipt_v3_pin_present": false,
+  "requalification_at": "2027-05-01T00:00:00+00:00",
+  "review_at": "2027-05-01T00:00:00+00:00",
+  "target": "Only Slice pin"
+ },
+ "R34": {
+  "claude_validate_witness": {
+   "actual_object_state": "missing_hypothesis_support",
+   "mutation": "missing_hypothesis_support",
+   "native_issues": [
+    "HYPOTHESIS_EXPIRED_AT_DECISION",
+    "SUPPORTING_FACT_NOT_FOUND:ffffffffffffffff",
+    "ASSUMPTION_ALREADY_REALIZED_AT_DECISION:revenue_fy26",
+    "FALSIFIER_DEADLINE_OUTSIDE_DECISION_EXPIRY:F_MECH_GP",
+    "FALSIFIER_ALREADY_KNOWN:F_MECH_GP:REFUTED",
+    "FALSIFIER_DEADLINE_OUTSIDE_DECISION_EXPIRY:F_OUT_NP",
+    "FALSIFIER_ALREADY_KNOWN:F_OUT_NP:SUPPORTED",
+    "FALSIFIER_DEADLINE_OUTSIDE_DECISION_EXPIRY:F_VALID_GP",
+    "VALIDITY_ALREADY_REFUTED:F_VALID_GP:REFUTED"
+   ]
+  },
+  "locked_expected": {
+   "admission": {
+    "learning_eligible": false,
+    "reason": "RECORD_BINDING_MISMATCH",
+    "status": "NOT_ELIGIBLE"
+   },
+   "control": null,
+   "native_requalification": "EXACT_NATIVE_ISSUES",
+   "native_review": "EXACT_DIRECT_NATIVE",
+   "proposal": {
+    "decision_effect": "NONE",
+    "probability_adjustment": "NONE",
+    "promoted": false,
+    "reason": "RECORD_BINDING_MISMATCH",
+    "status": "NO_CHANGE"
+   }
+  },
+  "native_state": "MISSING_HYPOTHESIS_SUPPORT",
+  "receipt_slice_pin_present": true,
+  "receipt_v3_pin_present": true,
+  "requalification_at": "2027-05-01T00:00:00+00:00",
+  "review_at": "2027-05-01T00:00:00+00:00",
+  "target": "Actual typed different hypothesis; preserve missing-support issue"
+ },
+ "late_numeric_lineage": {
+  "available_at": "2026-03-30T08:00:00+07:00",
+  "available_at_decision": true,
+  "head": "304fcb501a07959408ffc417b93f809c9d1b382e7930c9a9a8946e41fddf75d0",
+  "old": "a985c4f3f03a978d58b02969dd70b65a72a41eecceb38aee10c41aec126dae4c",
+  "recorded_at": "2026-05-01T00:00:00+00:00",
+  "recorded_at_decision": false,
+  "resolution": "RESOLVED",
+  "same_value": false
+ },
+ "same_value_lineage_P02": {
+  "available_at": "2026-03-30T08:00:00+07:00",
+  "available_at_decision": true,
+  "head": "a985c4f3f03a978d58b02969dd70b65a72a41eecceb38aee10c41aec126dae4c",
+  "old": "86d848cd7f22e2f7dbd2ace0e653ad6875ee7a421c1d4299708394931f7d729a",
+  "recorded_at": "2026-04-15T03:30:00+00:00",
+  "recorded_at_decision": false,
+  "resolution": "RESOLVED",
+  "same_value": true
+ }
+}

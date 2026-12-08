@@ -1,0 +1,147 @@
+{
+ "A21_native_control": {
+  "content_hash": "MATCH",
+  "effects": {
+   "caller_declared_replay": "OK",
+   "content_hash": "OK",
+   "hypothesis_binding": "OK",
+   "replay": "OK",
+   "retained_lock": "OK"
+  },
+  "grading_eligible": true,
+  "hypothesis_binding": "MATCH",
+  "replay": "VERIFIED",
+  "retained_lock": "VERIFIED"
+ },
+ "A24": {
+  "d1_lock_eq": true,
+  "d2_grading_eligible": true,
+  "d2_labels": [
+   "FACT_ERROR_KNOWABLE_AT_DECISION",
+   "MECHANISM_PREDICTION_REFUTED",
+   "THESIS_VALIDITY_REFUTED",
+   "PNL_POSITIVE_WITH_REFUTED_PREDICTION_NOT_CONFIRMATION"
+  ],
+  "d2_lock_eq": true,
+  "decision_effect": "NONE",
+  "native_prediction_F_VALID_GP": [
+   "VALIDITY",
+   "REFUTED",
+   "55339656aad39e8859fec4f485f9094089aba157529aa1360a3726e9a91e8c77"
+  ],
+  "negative_control": {
+   "decision_effect": "NONE",
+   "probability_adjustment": "NONE",
+   "promoted": false,
+   "reason": "MISSING_INDEPENDENT_RETAINED_PIN",
+   "status": "NO_CHANGE"
+  },
+  "old_method_code_identity_eq_v3_d2": true,
+  "postmortem_ref": "74b80a93eb4d4593455256821c512505e09b5cac3144f9a1f1d793973ad3c646",
+  "postmortem_ref_eq_native_d2_review": true,
+  "probability_adjustment": "NONE",
+  "promoted": false,
+  "replay": "VERIFIED",
+  "rollback_eq_old_method": true,
+  "status": "PROPOSAL_ONLY"
+ },
+ "chains": {
+  "d1_slice": [
+   1,
+   true
+  ],
+  "d1_v3": [
+   1,
+   true
+  ],
+  "d2_extends_d1_v3": true,
+  "d2_slice": [
+   2,
+   true
+  ],
+  "d2_v3": [
+   2,
+   true
+  ]
+ },
+ "d1_slice": {
+  "bytes": 5669,
+  "bytes_sha256": "8fd9e43d272e148e231fe77fff6a50937eecbbbd8e3ed576bed806bade299221",
+  "canonical_roundtrip_identical": true,
+  "lock_recomputed_match": true,
+  "lock_sha256": "dcaac69b96f779864f8b7b27b1ef35a0be3e8bad7ea6fd415b256e23c0b61fac"
+ },
+ "d1_slice_binds_v3": true,
+ "d1_v3": {
+  "bytes": 13520,
+  "bytes_sha256": "72dc48129f5b9dfefcea2d27419c1cac151d701d9147fecbca828f81a4b0c1a9",
+  "canonical_roundtrip_identical": true,
+  "lock_recomputed_match": true,
+  "lock_sha256": "e40f244002e3b9be2f8c8be6cc9fddea7d220f1eab82c2bbfb28422ecded48da"
+ },
+ "d2_slice": {
+  "bytes": 5669,
+  "bytes_sha256": "6e4ad4f57d1db31a7c7326f557efe93de84fb5690169d92307c252fdf3cfc3f3",
+  "canonical_roundtrip_identical": true,
+  "lock_recomputed_match": true,
+  "lock_sha256": "7cdfe4607e2b911fb8dbf6d428da166b10ae393bb86dd31e234e52f4e2a7d9f2"
+ },
+ "d2_slice_binds_v3": true,
+ "d2_v3": {
+  "bytes": 13520,
+  "bytes_sha256": "0a28f33adc74fbbea66ff0ddd2d9a97c26ffd120603309907e92edb077fa6ade",
+  "canonical_roundtrip_identical": true,
+  "lock_recomputed_match": true,
+  "lock_sha256": "9a64594aeff6eea632dd13ae8f6d18549180f8a0388624a9f3aca9ddbbae587b"
+ },
+ "early_review_d1": {
+  "grading_eligible": false,
+  "labels": [
+   "EXIT_PRICE_NOT_BOUND"
+  ],
+  "postmortem_sha256": "1ec7127adb96c399066754de355cf18271c98e34b5d3506332b02f31758e8356"
+ },
+ "final_review_d1": {
+  "causal_attribution": "NOT_IDENTIFIED",
+  "consistent_with_predictions": false,
+  "fact_error_pairs": [
+   [
+    "86d848cd7f22e2f7dbd2ace0e653ad6875ee7a421c1d4299708394931f7d729a",
+    "304fcb501a07959408ffc417b93f809c9d1b382e7930c9a9a8946e41fddf75d0"
+   ]
+  ],
+  "grading_eligible": true,
+  "labels": [
+   "FACT_ERROR_KNOWABLE_AT_DECISION",
+   "MECHANISM_PREDICTION_REFUTED",
+   "PNL_POSITIVE_WITH_REFUTED_PREDICTION_NOT_CONFIRMATION"
+  ],
+  "net_paper_return_after_cost": "0.189895479487849490462503266",
+  "postmortem_sha256": "ce4e9c7cffdf3c897f91589c0abd51b5f1504344928bf6d29d4d4d0d60aea447"
+ },
+ "final_review_d2": {
+  "causal_attribution": "NOT_IDENTIFIED",
+  "consistent_with_predictions": false,
+  "fact_error_pairs": [
+   [
+    "a985c4f3f03a978d58b02969dd70b65a72a41eecceb38aee10c41aec126dae4c",
+    "304fcb501a07959408ffc417b93f809c9d1b382e7930c9a9a8946e41fddf75d0"
+   ]
+  ],
+  "grading_eligible": true,
+  "labels": [
+   "FACT_ERROR_KNOWABLE_AT_DECISION",
+   "MECHANISM_PREDICTION_REFUTED",
+   "THESIS_VALIDITY_REFUTED",
+   "PNL_POSITIVE_WITH_REFUTED_PREDICTION_NOT_CONFIRMATION"
+  ],
+  "net_paper_return_after_cost": "0.189895479487849490462503266",
+  "postmortem_sha256": "74b80a93eb4d4593455256821c512505e09b5cac3144f9a1f1d793973ad3c646"
+ },
+ "receipt_objects_agree": {
+  "d1_lock": true,
+  "d2_lock": true,
+  "v3_d1_lock": true,
+  "v3_d2_lock": true
+ }
+}

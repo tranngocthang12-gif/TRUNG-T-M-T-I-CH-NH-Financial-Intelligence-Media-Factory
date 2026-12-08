@@ -1,0 +1,83 @@
+{
+ "D2_native_review_exact_original_identical": true,
+ "all_fixture_reachable": true,
+ "all_non_runtime_content_identical": true,
+ "audit_denied_identical": true,
+ "candidate_executed_identical": true,
+ "direct_native_review_count_identical": true,
+ "fixture_count_identical": true,
+ "flags": {
+  "D2_native_review_exact_original": true,
+  "audit_denied": [],
+  "candidate_executed": false,
+  "direct_native_review_count": 2,
+  "independent_custody": false,
+  "original_25_rerun": false,
+  "original_input_bytes_match": true,
+  "status": "PRECODE_FIXTURE_REACHABILITY_ONLY",
+  "typed_record_byte_reproductions": 2
+ },
+ "independent_custody_identical": true,
+ "keys": [
+  "D2_native_review_exact_original",
+  "actual_runtime",
+  "audit_denied",
+  "candidate_executed",
+  "direct_native_review_count",
+  "fixture_count",
+  "independent_custody",
+  "late_numeric",
+  "native_conflict_review",
+  "native_d2_review",
+  "native_issues",
+  "old_early_review_ref",
+  "original_25_rerun",
+  "original_input_bytes_match",
+  "results",
+  "same_value",
+  "status",
+  "typed_record_byte_reproductions"
+ ],
+ "late_numeric_identical": true,
+ "native_conflict_review_identical": true,
+ "native_conflict_review_postmortem_sha256": "300e9986889518538929f4d8262c75ed3ccd11f32c08cd811b4801969d6e5daa",
+ "native_d2_review_identical": true,
+ "native_d2_review_postmortem_sha256": "74b80a93eb4d4593455256821c512505e09b5cac3144f9a1f1d793973ad3c646",
+ "native_issues_identical": true,
+ "non_runtime_sha256": {
+  "claude": "c77833e0d53052b0e9e43c83af1e06ebf651b9461fd54269a656395eb9c26d85",
+  "original": "c77833e0d53052b0e9e43c83af1e06ebf651b9461fd54269a656395eb9c26d85"
+ },
+ "old_early_review_ref": "1ec7127adb96c399066754de355cf18271c98e34b5d3506332b02f31758e8356",
+ "old_early_review_ref_identical": true,
+ "original_25_rerun_identical": true,
+ "original_input_bytes_match_identical": true,
+ "per_case_identical": 49,
+ "result_expected_equals_locked_expected": true,
+ "result_ids_order_equal_expected": true,
+ "results_count": [
+  49,
+  49
+ ],
+ "results_identical": true,
+ "runtime": {
+  "executable_sha256": [
+   "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+   "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+  ],
+  "hash_probe": [
+   -800839672349654011,
+   -800839672349654011
+  ],
+  "python": [
+   "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+   "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]"
+  ],
+  "source_rows": 28,
+  "source_rows_identical": true
+ },
+ "same_value_identical": true,
+ "status_identical": true,
+ "top_keys_equal": true,
+ "typed_record_byte_reproductions_identical": true
+}

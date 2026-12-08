@@ -1,0 +1,4 @@
+ACTUAL_SOURCE_PINS raw pins verified (size+git blob+sha256): 34 of 34 bad []
+same blobs at origin/main 6940a64b: 34 of 34
+origins ['EXACT_CURRENT_GITHUB', 'ORIGINAL_B']
+metadata_only ['decision_support/__main__.py'] origin/main blob a9bedf5584ad168faae2a541e270a5c751999ce1 (not in packet; not executed)

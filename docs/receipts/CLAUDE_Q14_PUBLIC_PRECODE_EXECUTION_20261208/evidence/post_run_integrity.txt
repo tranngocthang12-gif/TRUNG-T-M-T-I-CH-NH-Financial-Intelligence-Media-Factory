@@ -1,0 +1,11 @@
+# post-run integrity 2026-12-08T05:20:15Z
+0c7a751e7b5a78efa290ffc2942f4b89116dfb4c18b67399097313d49c5416f4  <uploaded outer zip>
+342609 bytes
+orig_outer vs pristine extraction:
+  read-only reference unchanged
+validate scratch packet vs pristine (expect only 3 new evidence files differ):
+Files /tmp/claude-0/s/784646831994/scratchpad/q14/postcheck/evidence/native_validate.process.json and /tmp/claude-0/s/784646831994/scratchpad/q14/run_validate49/packet/evidence/native_validate.process.json differ
+Files /tmp/claude-0/s/784646831994/scratchpad/q14/postcheck/evidence/native_validate.stdout and /tmp/claude-0/s/784646831994/scratchpad/q14/run_validate49/packet/evidence/native_validate.stdout differ
+native25 scratch vs nested original:
+  native25 scratch unchanged
+  post-run outer_lock 15 / 15 inner_lock 5 / 5 orchestrator True inner pins 28 /28 outer manifest_ok 20 bad ['evidence/native_validate.process.json', 'evidence/native_validate.stdout']

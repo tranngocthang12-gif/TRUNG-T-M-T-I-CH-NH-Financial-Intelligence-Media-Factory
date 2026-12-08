@@ -1,0 +1,74 @@
+{
+  "actual_source_pins_keys": [
+    "actual_raw_pins",
+    "metadata_only",
+    "protected_count"
+  ],
+  "git": {
+    "base_commit_present": true,
+    "base_tree": "2f5ad9729591e2e9e27cce419129559030ca4690",
+    "inner_28_match_base": 28,
+    "inner_28_match_origin_main": 28,
+    "inner_mismatch_rows": [],
+    "local_head": "6940a64b6e00b2eab96c5011314fecf800636e79",
+    "origin_main": "6940a64b6e00b2eab96c5011314fecf800636e79",
+    "origin_main_tree": "1d5b788088c1aba7936651a91b54142da59c6a6c",
+    "prospective_paths_on_origin_main": {
+      "decision_support/q14_native_review.py": null,
+      "docs/Q14_NATIVE_REVIEW_CONTRACT.md": null,
+      "tests/test_q14_native_review.py": null
+    },
+    "protected_6_match_origin_main": 6,
+    "protected_mismatch": []
+  },
+  "inner": {
+    "files_on_disk": 46,
+    "manifest_bad": [],
+    "manifest_entries": 44,
+    "manifest_ok": 44,
+    "manifest_sha256": "d7953cdbb7ecb53aa5b0f1b9eee0172ab1f318896166d56929440939db3002c4",
+    "sha256sums_bad": [],
+    "sha256sums_lines": 45,
+    "sha256sums_missing": [],
+    "sha256sums_ok": 45,
+    "sha256sums_sha256": "d13232d748e682ee85f3e33d24d9939d638c03a8ba1718a8db1b642c3697dd93",
+    "uncovered_by_manifest": []
+  },
+  "inner_lock": {
+    "files_ok": 5,
+    "files_total": 5,
+    "orchestrator_ok": true,
+    "sha256": "2632f27ee33d6654c94d0de2ad4d550b040c1a69f710180547c80c8b8b5b92ee",
+    "source_base": "bf63c6bacd0c9fac2bedc8d22328baa9d9a19eda",
+    "status": "PRE_SCORE_PUBLIC_FREEZE"
+  },
+  "inner_source_pins": {
+    "bad": [],
+    "commit": "bf63c6bacd0c9fac2bedc8d22328baa9d9a19eda",
+    "entries": 28,
+    "ok": 28,
+    "set_equal": true,
+    "tree": "2f5ad9729591e2e9e27cce419129559030ca4690"
+  },
+  "nested_zip_sha256": "9e51124ccf13ee86d116f4c92a0e25477dbd146f6f0950a3dc10e80fc5c1965e",
+  "outer": {
+    "files_on_disk": 24,
+    "manifest_bad": [],
+    "manifest_entries": 22,
+    "manifest_ok": 22,
+    "manifest_sha256": "803963d5a3e18f09734a4d8501bf30a3c474ba050ae3711209e0b364ab123197",
+    "sha256sums_bad": [],
+    "sha256sums_lines": 23,
+    "sha256sums_missing": [],
+    "sha256sums_ok": 23,
+    "sha256sums_sha256": "830499ea2513e8d15619d0afac297fc4fcf6c751139c9b6824d5c0f998efd6a6",
+    "uncovered_by_manifest": []
+  },
+  "outer_lock": {
+    "candidate_exists": false,
+    "ok": 15,
+    "schema": "Q14_PUBLIC_PRECODE_FREEZE_V1",
+    "sha256": "efabe70eb3407c4e77efb6f27ac1f9f09cf8c078275310e26a87e49a30211f7a",
+    "total": 15
+  }
+}

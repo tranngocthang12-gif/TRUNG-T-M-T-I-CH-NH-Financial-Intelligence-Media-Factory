@@ -1,0 +1,5 @@
+# F01 read-only value check (grep over existing files; no execution). Windows author values vs Gemini-reported Linux 1-ULP values
+original_B_author_score.stdout share_6957.766979460806=9 share_6957.7669794608055=0 EV_1685998346741.9666=3 EV_1685998346741.9663=0
+claude_native25_score.stdout share_6957.766979460806=9 share_6957.7669794608055=0 EV_1685998346741.9666=3 EV_1685998346741.9663=0
+original_B_INPUTS.json share_6957.766979460806=1 share_6957.7669794608055=0 EV_1685998346741.9666=0 EV_1685998346741.9663=0
+runtime: 3.12.3 ('glibc', '2.39') PRETTY_NAME="Ubuntu 24.04.5 LTS"

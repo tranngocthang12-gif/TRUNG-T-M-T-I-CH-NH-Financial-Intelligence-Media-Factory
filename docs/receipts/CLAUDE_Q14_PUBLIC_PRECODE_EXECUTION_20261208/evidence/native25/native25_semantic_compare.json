@@ -1,0 +1,299 @@
+{
+ "all_non_runtime_content_identical": true,
+ "checks": [
+  {
+   "actual_identical": true,
+   "actual_sha256": "4c8883cc99652baae57f716e74f618c17db7aa1eec1f54fa164a1419ed17ecee",
+   "id": "A01",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "195bd58c33dde1d62ca58188f9233f2e5f727babf0794ea6fdfe958e88600c20",
+   "id": "A02",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "f7670935d117f8805ed3d39ed3d9c4a412520c9191877a8acc06551583f374eb",
+   "id": "A03",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "0cf3e01e2141c36538f8b645d8ad668a921e18ebf6ace5ccf67e27b5ee5905aa",
+   "id": "A04",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "7bde0f188d5459cbcb7623a782e57fffa7b016a2be303bf1911a5317d541ea97",
+   "id": "A05",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "193243bceba35b1b0c55ba94787af22c518a0de0da140517a2b9c2a6460d3055",
+   "id": "A06",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "b57063c3fca46a24f75c9c4ade550b8c42172a0dff70871ab94e1bd8ef2773d1",
+   "id": "A07",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "c9efcb673218f56205eddb54517cc33478385441a23e5266b64a1cf32c3b1764",
+   "id": "A08",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "3b93da63fd770089365059a70de876fde1663bcbec065fce1ae762f29fd3040a",
+   "id": "A09",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "07a25db06e56eb3d44d7d8a4984755298d6bd9f031e34744d550a7ea45e52b26",
+   "id": "A10",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "e79aa96eaecfd87f54e0a0650e4117c69424140d0d5c850faf91ad48f9fcfc06",
+   "id": "A11",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "457a56f6200606093f5fee2cbb7502be72faf78f30a613468890b40dc92f8bbd",
+   "id": "A12",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "000222b06d98d5c6f2326059893b3e26678330fff616ea1067a836b0fd1d7697",
+   "id": "A13",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "f8953458e2f314e35ccb0404ca75d8d12f8d39a18180933149a039d9f8a27ee1",
+   "id": "A14",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "e743dbb06f1113f58eb86bc0de6c252e158a5d52ded56786a8fd7f410096f7b3",
+   "id": "A15",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "134b80f1fdaeb488400c90b29962176ae0ef0485296439e60b34add922479b0a",
+   "id": "A16",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "32b0e4161dff9f6c16230f168da50e6375685bf42659c1c6d45356fe0fdc2faf",
+   "id": "A17",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "52a1b201b706813df6c7961f6d2c4f70dec6fbe388c012106cd19963cf215e2c",
+   "id": "A18",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "7824ffd6e350dda177dfaafcab30dd04232606e0dd81f428141b297880bee335",
+   "id": "A19",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "0faea3adceba4e2a9fc59d06647c42d590d3ed7570b90511249b7f2106004f47",
+   "id": "A20",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "0ec9105ab652d541a756abe939e8481ef62868c4ede44b6e9642408799bd0d92",
+   "id": "A21",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "f620a4b7e6ea86d7c7e518065ccf812f08aaf303672cb327880f39202e33bde7",
+   "id": "A22",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "cf0736a0ebf2f4ab3700ba345a77074aeaf79a19af5eb91d82c849e649f17026",
+   "id": "A23",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "2ece70638fe9a32d374479087effc2acc9b36236914fb9b8f4b5600c6c34e9a6",
+   "id": "A24",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  },
+  {
+   "actual_identical": true,
+   "actual_sha256": "1f59f8f0eb4a544bb2e9a61263f7d94225ed6ad58ece649284385242eda5887b",
+   "id": "A25",
+   "id_match": true,
+   "passed_claude": true,
+   "passed_original": true
+  }
+ ],
+ "checks_actual_identical_count": 25,
+ "checks_all_ids_match": true,
+ "checks_all_passed_claude": true,
+ "expected_ids": true,
+ "limitations_identical": true,
+ "limitations_sha256": "b6ee671fbcbbd68600111f83d19d6dfa26cc95057ad7c8ca65d7d926da658fc8",
+ "native_identical": true,
+ "native_sha256": "4a27fbf98d322959f08d976c813240a4b956d4faa91da0389a4a97a2cb3571a0",
+ "no_change_identical": true,
+ "no_change_sha256": "d0f32de5ddc385a810173cbd175e3a18315f7c12ef6f6fe811524b6ba2612ad5",
+ "non_runtime_sha256": {
+  "claude": "471fc8c123881865e6d7c1fa6bb2b716e15cf7e2ee04f6d974a8cb3114253fc8",
+  "original": "471fc8c123881865e6d7c1fa6bb2b716e15cf7e2ee04f6d974a8cb3114253fc8"
+ },
+ "passed_total": {
+  "claude": [
+   25,
+   25
+  ],
+  "original": [
+   25,
+   25
+  ]
+ },
+ "proposal_identical": true,
+ "proposal_sha256": "394cdd7fdbf07ecd55c157a81e9a302143ec969de190afeb673ce954b2cfdc77",
+ "runtime": {
+  "decimal": "Context(prec=28, rounding=ROUND_HALF_EVEN, Emin=-999999, Emax=999999, capitals=1, clamp=0, flags=[Inexact, Rounded], traps=[InvalidOperation, DivisionByZero, Overflow])",
+  "decimal_context_identical": true,
+  "distributions": [
+   {
+    "PyYAML": "6.0.3",
+    "tzdata": "2026.6"
+   },
+   {
+    "PyYAML": "6.0.1",
+    "tzdata": "NOT_INSTALLED"
+   }
+  ],
+  "executable_sha256": [
+   "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+   "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+  ],
+  "hash_probe": [
+   -3595383313262336342,
+   -3595383313262336342
+  ],
+  "implementation": [
+   "cpython",
+   "cpython"
+  ],
+  "loaded_files_count": [
+   190,
+   187
+  ],
+  "only_in_claude": [
+   "_distutils_hack",
+   "_json",
+   "_sysconfigdata__x86_64-linux-gnu",
+   "_tarfile_data_filter_default",
+   "sitecustomize"
+  ],
+  "only_in_original": [
+   "_socket",
+   "importlib.readers",
+   "importlib.resources._itertools",
+   "importlib.resources.readers",
+   "select",
+   "tzdata",
+   "tzdata.zoneinfo",
+   "tzdata.zoneinfo.Asia"
+  ],
+  "platform": [
+   "win32",
+   "linux"
+  ],
+  "project_module_hashes_identical": true,
+  "project_modules_loaded": [
+   24,
+   24
+  ],
+  "python": [
+   "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+   "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]"
+  ],
+  "source_rows": 28,
+  "source_rows_identical": true,
+  "yaml_module_hashes_identical": false
+ },
+ "schema": [
+  "Q14_NATIVE_REVIEW_PUBLIC_RECEIPT_V1",
+  "Q14_NATIVE_REVIEW_PUBLIC_RECEIPT_V1"
+ ],
+ "top_keys_equal": true
+}
