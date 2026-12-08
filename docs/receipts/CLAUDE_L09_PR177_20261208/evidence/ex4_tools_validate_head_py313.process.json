@@ -1,0 +1,26 @@
+{
+  "PYTHON_env_names": [
+    "PYTHONUNBUFFERED"
+  ],
+  "argv": [
+    "python3.13",
+    "-B",
+    "tools/validate.py"
+  ],
+  "changed": [],
+  "checkout_files": 623,
+  "checkout_unchanged": true,
+  "env": "inherited container env; PYTHONPATH removed; no PYTHONHASHSEED override",
+  "executable": "/usr/local/bin/python3.13",
+  "executable_sha256": "3fff8e682225671f0ab9659e9a0f540f7c81491352004fc1397b16f57bed56ca",
+  "exit": 0,
+  "label": "ex4_tools_validate_head_py313",
+  "started_utc": "2026-12-08T06:58:48.450687+00:00",
+  "stderr_bytes": 0,
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stdin_bytes": null,
+  "stdin_sha256": null,
+  "stdout_bytes": 391,
+  "stdout_sha256": "929e26b752c146dc0f25ec0e665a7aef66830529d67ab7f8f6bf484f77e7930d",
+  "wall_seconds": 2.345
+}

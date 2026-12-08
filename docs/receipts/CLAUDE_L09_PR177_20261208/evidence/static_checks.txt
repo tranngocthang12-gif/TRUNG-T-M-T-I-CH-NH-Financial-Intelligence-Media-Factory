@@ -1,0 +1,32 @@
+# PR #177 static checks (read-only) 2026-12-08T06:59:56Z
+live main: a58c2d1ed0d6139fb7bafb3034523c9009d65353 tree 2820fe04d24a0c8891028ba18df5a53528ee2e38
+PR head: 35a3b145bb1a0e955f603047b42539235395fa24 draft=true base=a58c2d1ed0d6139fb7bafb3034523c9009d65353
+head tree 5c7d4d3776ec89fe280d0c61be46b74cb7013d3c; base tree 2820fe04d24a0c8891028ba18df5a53528ee2e38; ahead 2 behind 0
+commit 35a3b145bb1a0e955f603047b42539235395fa24 Q02: làm rõ ví dụ hậu kiểm native và nghĩa vụ scorecard còn mở
+commit b9e351d5f845712d7781a2227394fa9ed89a0cc9 Q02: bàn giao kiến trúc cơ bản trên native đã gộp, đồng bộ trạng thái thực
+ 7 files changed, 101 insertions(+), 20 deletions(-)
+M	BOOT.md
+M	README.md
+M	architecture/ARCHITECTURE.md
+M	architecture/adr/README.md
+M	docs/HUONG_DAN_VAN_HANH.md
+M	state/DECISION_CAPABILITIES.yaml
+M	state/PROJECT_STATE.yaml
+blobs base 622 head 622; outside-7 diff empty: yes
+delta diff sha256 3a3504268be62369ce754e2f6e7633516a63ac84963c9ecebebb60c2eca90b35; reverse-apply reproduces base tree: yes
+## ADR merge metadata
+PR#166 ADR-0032 doc=fdf2a06f actual=true fdf2a06fb15b00e54eaca10aa9c93343ba6adcfe prefix=OK ancestor_of_base=yes
+PR#168 ADR-0033 doc=904a9a1e actual=true 904a9a1e2353e7615f969b0ca29fcadfd68f2ef1 prefix=OK ancestor_of_base=yes
+PR#169 ADR-0034 doc=87af69bf actual=true 87af69bf62898fdbd649ef796f5119138a34f9d0 prefix=OK ancestor_of_base=yes
+PR#170 ADR-0035 doc=67fe89c5 actual=true 67fe89c5dcfba4e3ac6b961cb47606f6109161bc prefix=OK ancestor_of_base=yes
+PR#173 ADR-0036 doc=f30a9974 actual=true f30a9974cf437b152b585d186d116a05a1564138 prefix=OK ancestor_of_base=yes
+PR#174 ADR-0037 doc=bf63c6ba actual=true bf63c6bacd0c9fac2bedc8d22328baa9d9a19eda prefix=OK ancestor_of_base=yes
+PR#176 ADR-0038 doc=74dc021d actual=true 74dc021d377130e0a36ce5ee5dfe22b142dcd383 prefix=OK ancestor_of_base=yes
+## YAML/state
+DECISION_CAPABILITIES parse OK; changed keys ['as_of'] ; items identical True 13 ; economic_edge NOT_VALIDATED
+  items: typed_financial_facts=IMPLEMENTED_FUNCTIONAL_TESTS, conditional_dcf_and_expectations=IMPLEMENTED_FUNCTIONAL_TESTS, macro_transmission=IMPLEMENTED_FUNCTIONAL_TESTS, book_inventory=IMPLEMENTED_FUNCTIONAL_TESTS, experience_applicability=IMPLEMENTED_FUNCTIONAL_TESTS, conditional_decisions=IMPLEMENTED_FUNCTIONAL_TESTS, market_evidence_diagnostics_and_candidate_vintages=IMPLEMENTED_FIXTURE_TESTS, q05q07_synthetic_slice=IMPLEMENTED_FIXTURE_TESTS, q08q10_synthetic_diagnostic_slice=IMPLEMENTED_FIXTURE_TESTS, pit_market_and_fundamental_pipeline=NOT_IMPLEMENTED_FOR_NEW_LANE, matched_budget_ai_benchmark=DESIGNED_NOT_RUN, prospective_investment_edge=NOT_MEASURED, live_orders=DISABLED_NOT_IMPLEMENTED
+PROJECT_STATE parse OK; changed keys ['current_focus', 'next_gap', 'open_blockers'] ; version/phase/deployment_level [('version', 0.7, 0.7), ('phase', 'V3_G0_DAT_DIEU_KIEN_KY_THUAT', 'V3_G0_DAT_DIEU_KIEN_KY_THUAT'), ('deployment_level', 0, 0)] ; open_blockers 13 -> 13 unchanged 11
+## CI at head (at time of this file)
+L-09 nguoi cham khac nha cung cap (pull_request)	completed	failure
+L-09 nguoi cham khac nha cung cap (pull_request_target)	completed	failure
+Test bat buoc (chan merge)	in_progress	-

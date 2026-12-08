@@ -1,0 +1,2789 @@
+{
+ "adapter_version": "q08q10-slice-2",
+ "as_of": {
+  "balance_date": "2025-12-31",
+  "base_period": {
+   "basis": "FY",
+   "end": "2025-12-31",
+   "start": "2025-01-01"
+  },
+  "cutoff": "2026-04-15T09:00:00+07:00",
+  "forecast_periods": [
+   "FY2026",
+   "FY2027"
+  ],
+  "store_head_at_cutoff": "9ad972d384b83786cc6125605939fe30a21185e399dcdb504d14986e09cee193",
+  "stub_days_not_modeled": 104,
+  "timing_convention": "Dòng tiền cuối năm t=1..N tính từ ngày định giá; không mid-year, không stub kỳ",
+  "valuation_date": "2026-04-14"
+ },
+ "assumptions": {
+  "A_CAPEX_SHOCK": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "Capex không đổi theo cú sốc (khai rõ, không mặc định)",
+   "unit": "VND_BN",
+   "value": "0"
+  },
+  "A_DA_SHOCK": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "D&A không đổi theo cú sốc (khai rõ, không mặc định)",
+   "unit": "VND_BN",
+   "value": "0"
+  },
+  "A_DEBT_FIXED_MATURITY": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "tranche cố định đáo hạn cuối FY2026, tái tài trợ",
+   "unit": "PERIOD_LABEL",
+   "value": "FY2026"
+  },
+  "A_FX_BASE": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "tỷ giá bình quân FY2025 giả định; đối chiếu với tỷ giá ngầm định Q06",
+   "unit": "VND_PER_USD",
+   "value": "25000"
+  },
+  "A_FX_SHOCK": {
+   "kind": "SCENARIO_ASSUMPTION",
+   "rationale": "VND mất giá 10% so với USD từ đầu FY2026; kịch bản, không dự báo",
+   "unit": "FRACTION",
+   "value": "0.10"
+  },
+  "A_GT": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "tăng trưởng dài hạn",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.03"
+  },
+  "A_G_FORWARD": {
+   "kind": "SCENARIO_ASSUMPTION",
+   "rationale": "g giả định cho định giá xuôi",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.05"
+  },
+  "A_HEDGE_RATIO": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "periods": [
+    "FY2026"
+   ],
+   "rationale": "phòng hộ kỳ hạn 50% vị thế USD ròng, chỉ FY2026, forward = tỷ giá gốc",
+   "unit": "FRACTION",
+   "value": "0.5"
+  },
+  "A_RATE_REF_BASE": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "lãi tham chiếu gốc giả định",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.05"
+  },
+  "A_RATE_SHOCK": {
+   "kind": "SCENARIO_ASSUMPTION",
+   "rationale": "lãi tham chiếu +2 điểm % từ đầu FY2026; kịch bản",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.02"
+  },
+  "A_REVERSE_DOMAIN": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "miền g khai báo cho giải ngược",
+   "unit": "RATE_PER_YEAR",
+   "value": {
+    "g_hi": "0.15",
+    "g_lo": "-0.05"
+   }
+  },
+  "A_RHO": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "lợi suất trên tái đầu tư ròng FY2025 (chuyển kỳ NOPAT_0 -> NOPAT_1)",
+   "unit": "RATIO",
+   "value": "0.12"
+  },
+  "A_ROIC_NEW": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "ROIC trên vốn mới giai đoạn 1",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.15"
+  },
+  "A_RT": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "ROIC dài hạn",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.12"
+  },
+  "A_WACC": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "WACC giả định; WACC theo cú sốc lãi là giả định riêng ở lưới nhạy",
+   "unit": "RATE_PER_YEAR",
+   "value": "0.10"
+  },
+  "A_YEARS": {
+   "kind": "SYNTHETIC_ASSUMPTION",
+   "rationale": "số năm giai đoạn 1",
+   "unit": "YEARS",
+   "value": 5
+  },
+  "excluded_channels": {
+   "EXPORT_PRICING_TO_MARKET": "UNKNOWN: giá xuất khẩu USD giữ nguyên theo giả định, chưa mô hình hóa phản ứng",
+   "FX_ON_DEBT": "NOT_APPLICABLE: dữ kiện Q06 cho nợ bằng VND",
+   "RATE_TO_DEMAND": "UNKNOWN: không có độ co giãn cầu theo lãi suất; không gán 0 ngầm"
+  },
+  "scenarios": {
+   "S1_IMPORT_PARITY": {
+    "demand_elasticity": {
+     "kind": "SCENARIO_ASSUMPTION",
+     "rationale": "cầu nội địa ít co giãn",
+     "unit": "ELASTICITY",
+     "value": "-0.5"
+    },
+    "label": "đối thủ cũng nhập khẩu: giá nội địa theo ngang giá nhập khẩu, trễ một kỳ",
+    "pass_through": {
+     "kind": "SCENARIO_ASSUMPTION",
+     "rationale": "chuyển 90% chi phí nhập khẩu giao ngay vào giá nội địa",
+     "unit": "FRACTION",
+     "value": "0.9"
+    },
+    "pass_through_lag_periods": {
+     "kind": "SCENARIO_ASSUMPTION",
+     "rationale": "hợp đồng giá năm: hiệu lực từ FY2027",
+     "unit": "PERIODS",
+     "value": 1
+    }
+   },
+   "S2_DOMESTIC_COMPETITION": {
+    "demand_elasticity": {
+     "kind": "SCENARIO_ASSUMPTION",
+     "rationale": "cầu nội địa co giãn do có hàng thay thế",
+     "unit": "ELASTICITY",
+     "value": "-1.5"
+    },
+    "label": "cạnh tranh với nhà sản xuất tích hợp trong nước: chuyển giá thấp, ngay",
+    "pass_through": {
+     "kind": "SCENARIO_ASSUMPTION",
+     "rationale": "chuyển 20% chi phí nhập khẩu giao ngay",
+     "unit": "FRACTION",
+     "value": "0.2"
+    },
+    "pass_through_lag_periods": {
+     "kind": "SCENARIO_ASSUMPTION",
+     "rationale": "giá điều chỉnh ngay FY2026",
+     "unit": "PERIODS",
+     "value": 0
+    }
+   }
+  },
+  "sensitivity": {
+   "note": "W = 0,11 đại diện giả định WACC theo cú sốc lãi; không suy từ lãi vay",
+   "roic_new": [
+    "0.12",
+    "0.15",
+    "0.18"
+   ],
+   "wacc": [
+    "0.09",
+    "0.10",
+    "0.11"
+   ]
+  }
+ },
+ "card_sha256": "dde1501c90597af67043a609b021e10fb0704940913c76057ddd0c978b023d8f",
+ "limits": {
+  "causal_attribution": "NOT_IDENTIFIED",
+  "decision_authorized": false,
+  "diagnostic_only": true,
+  "economic_edge": "NOT_VALIDATED",
+  "evidence": "SYNTHETIC_UNVERIFIED",
+  "ledger_written": false,
+  "money_or_api": "CLOSED",
+  "namespace": "SYNTHETIC",
+  "q07_gate": "NOT_INVOKED_UNCHANGED",
+  "real_case": "REAL_CASE_PIT_ADAPTER_NOT_READY",
+  "real_case_authorized": false
+ },
+ "q06": {
+  "api": "FactStore.known_observations + constraints.interp_from + paper.resolve_key",
+  "derived": {
+   "capex": {
+    "formula": "-capex_cash (B03.21 in dấu chi)",
+    "inputs": [
+     "capex_cash"
+    ],
+    "unit": "VND_BN",
+    "value": "9000"
+   },
+   "delta_nwc": {
+    "formula": "-(chg_receivables + chg_inventory + chg_payables)",
+    "inputs": [
+     "chg_receivables",
+     "chg_inventory",
+     "chg_payables"
+    ],
+    "unit": "VND_BN",
+    "value": "1500"
+   },
+   "diluted_shares": {
+    "formula": "shares_out + dilutive_shares (pha loãng do người khai; không treasury method)",
+    "inputs": [
+     "shares_out",
+     "dilutive_shares"
+    ],
+    "unit": "MN_SHARES",
+    "value": "6150"
+   },
+   "domestic_allocation": {
+    "formula": "revenue_domestic / revenue (phân bổ chi phí nhập khẩu theo tỷ trọng doanh thu, giả định)",
+    "inputs": [
+     "revenue_domestic",
+     "revenue"
+    ],
+    "unit": "RATIO",
+    "value": "0.7"
+   },
+   "ebit": {
+    "formula": "revenue - import_cost - other_cash_opex - da (EBIT trước khoản tài chính)",
+    "inputs": [
+     "revenue",
+     "import_cost",
+     "other_cash_opex",
+     "da"
+    ],
+    "unit": "VND_BN",
+    "value": "10000"
+   },
+   "gross_debt": {
+    "formula": "debt_fixed + debt_floating",
+    "inputs": [
+     "debt_fixed",
+     "debt_floating"
+    ],
+    "unit": "VND_BN",
+    "value": "25000"
+   },
+   "net_debt": {
+    "formula": "gross_debt - cash",
+    "inputs": [
+     "gross_debt",
+     "cash"
+    ],
+    "unit": "VND_BN",
+    "value": "20000"
+   },
+   "nwc_ratio": {
+    "formula": "(receivables + inventory - payables) / revenue; giữ không đổi (giả định)",
+    "inputs": [
+     "receivables",
+     "inventory",
+     "payables",
+     "revenue"
+    ],
+    "unit": "RATIO",
+    "value": "1/6"
+   }
+  },
+  "facts": {
+   "capex_cash": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "24934d7c21fd9c6974bbcc715861aa4f12dde856c8eb05837f6ceed0ef6ab228"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B03:21",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "-9000",
+    "version_id": "24934d7c21fd9c6974bbcc715861aa4f12dde856c8eb05837f6ceed0ef6ab228"
+   },
+   "cash": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "a63988cf220ae81f7f21a59ca3521849509f0c3f12d5769a5e65f0c76ca4b608"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B01:110",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "5000",
+    "version_id": "a63988cf220ae81f7f21a59ca3521849509f0c3f12d5769a5e65f0c76ca4b608"
+   },
+   "chg_inventory": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "3245b56b8bde5bb0dfc4ec623ecac60a13d7bc497873246857fb124a9ddf8c13"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B03:10",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "-1500",
+    "version_id": "3245b56b8bde5bb0dfc4ec623ecac60a13d7bc497873246857fb124a9ddf8c13"
+   },
+   "chg_payables": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "2e7d85d468bc57aa73471c967d90cee7fe00cd5562019eda868aaa20b9b1cc40"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B03:11",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "1000",
+    "version_id": "2e7d85d468bc57aa73471c967d90cee7fe00cd5562019eda868aaa20b9b1cc40"
+   },
+   "chg_receivables": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "738996f84f67e56f8c950eca501a01d19858444a520881b51722cdbccf46bb21"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B03:09",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "-1000",
+    "version_id": "738996f84f67e56f8c950eca501a01d19858444a520881b51722cdbccf46bb21"
+   },
+   "cit_rate": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "ee92c8565ac6b2b51c89454119f3f078ca8a0e3400d11c491b01463c722a2d9f"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_TAX:CIT_RATE",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "ratio",
+     null
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "RATIO",
+    "value": "0.2",
+    "version_id": "ee92c8565ac6b2b51c89454119f3f078ca8a0e3400d11c491b01463c722a2d9f"
+   },
+   "da": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "e6b8449318974389acabaf0b1a887f7b26f5833427b12fbb2cb1a0c247f30960"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B03:02",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "5000",
+    "version_id": "e6b8449318974389acabaf0b1a887f7b26f5833427b12fbb2cb1a0c247f30960"
+   },
+   "debt_fixed": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "770e85a9ad3fdf5972622c283f32ee6e89fef5021f58ef5f71bdf2d8ecd0acbc"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_DEBT:FIXED_PRINCIPAL",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "15000",
+    "version_id": "770e85a9ad3fdf5972622c283f32ee6e89fef5021f58ef5f71bdf2d8ecd0acbc"
+   },
+   "debt_fixed_rate": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "088bce7e022566d14747ec54ee8badd5fe5b470e71697c888d98cf9cc8d297e1"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_DEBT:FIXED_RATE",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "ratio",
+     null
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "RATIO",
+    "value": "0.07",
+    "version_id": "088bce7e022566d14747ec54ee8badd5fe5b470e71697c888d98cf9cc8d297e1"
+   },
+   "debt_floating": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "86c3e73197e47dc96cadb539a359f6afcc743740fcfa797b0e4000f5f4d9239c"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_DEBT:FLOATING_PRINCIPAL",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "10000",
+    "version_id": "86c3e73197e47dc96cadb539a359f6afcc743740fcfa797b0e4000f5f4d9239c"
+   },
+   "debt_floating_spread": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "e6007dca7c5e59343dd59b259eee2c7b2dd49d3c784332082c450b85b4c5c6d0"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_DEBT:FLOATING_SPREAD",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "ratio",
+     null
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "RATIO",
+    "value": "0.02",
+    "version_id": "e6007dca7c5e59343dd59b259eee2c7b2dd49d3c784332082c450b85b4c5c6d0"
+   },
+   "dilutive_shares": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "105cb322cccf803139daf7d7e33ed58f6dab431b882a144676b51ad58257dfd2"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_SHARES:DILUTIVE_POTENTIAL",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "shares",
+     null
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "MN_SHARES",
+    "value": "150",
+    "version_id": "105cb322cccf803139daf7d7e33ed58f6dab431b882a144676b51ad58257dfd2"
+   },
+   "import_cost": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "7f40de53a390276667beefbabb5be2bb1f9b2db8cc6fcd48e6c5adafcc766a3e"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_COST:IMPORT_MATERIALS",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "30000",
+    "version_id": "7f40de53a390276667beefbabb5be2bb1f9b2db8cc6fcd48e6c5adafcc766a3e"
+   },
+   "import_cost_usd": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "9753be7b9f9adb45433aa57be71cb0d47cc2f690976edcf0c3c245febbacc859"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_COST:IMPORT_MATERIALS_USD",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "USD"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "USD_MN",
+    "value": "1200",
+    "version_id": "9753be7b9f9adb45433aa57be71cb0d47cc2f690976edcf0c3c245febbacc859"
+   },
+   "interest_expense": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "b9b4fdf326c4e16c1f9428189d0d949d7b6ee1c407300223922e5d05180091c5"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B02:23",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "1750",
+    "version_id": "b9b4fdf326c4e16c1f9428189d0d949d7b6ee1c407300223922e5d05180091c5"
+   },
+   "inventory": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "e6558300f9c29dad2de18f5fa3cf02fd166451ce0685f3f0de04088dddab0791"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B01:140",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "8000",
+    "version_id": "e6558300f9c29dad2de18f5fa3cf02fd166451ce0685f3f0de04088dddab0791"
+   },
+   "other_cash_opex": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "ee68d41527566261a23294f5e47f45a962e25b138984b86f565dd77d6e77d9cd"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_COST:OTHER_CASH_OPEX",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "15000",
+    "version_id": "ee68d41527566261a23294f5e47f45a962e25b138984b86f565dd77d6e77d9cd"
+   },
+   "payables": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "0e0eacec2e3ddd3d9dfd2212920f73a6090bab91c24e481b37c25f0198382a0a"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B01:311",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "5000",
+    "version_id": "0e0eacec2e3ddd3d9dfd2212920f73a6090bab91c24e481b37c25f0198382a0a"
+   },
+   "receivables": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "ef7827f10a9e6488d234bc44da4e7661926ac592f42c04a0964a60a51a197f5e"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B01:130",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "7000",
+    "version_id": "ef7827f10a9e6488d234bc44da4e7661926ac592f42c04a0964a60a51a197f5e"
+   },
+   "revenue": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "459cc9b9376e7f55963e0d3bcb3951799324821c361a6fefb19d28683cc4b9eb"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:B02:10",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "60000",
+    "version_id": "459cc9b9376e7f55963e0d3bcb3951799324821c361a6fefb19d28683cc4b9eb"
+   },
+   "revenue_domestic": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "f06b3b5c52b6c416b85be4addcb4cfa6818101ca045404fa6049aeb2e74cd8ef"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_SEGMENT:REV_DOM",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "42000",
+    "version_id": "f06b3b5c52b6c416b85be4addcb4cfa6818101ca045404fa6049aeb2e74cd8ef"
+   },
+   "revenue_export": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "c61b5474f3c88514f3d2e9254b356ab8b37d0ddc0ed36037f2e2f2d86e06b25e"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_SEGMENT:REV_EXP",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "VND"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "VND_BN",
+    "value": "18000",
+    "version_id": "c61b5474f3c88514f3d2e9254b356ab8b37d0ddc0ed36037f2e2f2d86e06b25e"
+   },
+   "revenue_export_usd": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "36ca018bb835d1336961ec1dc58db7fd9a06f502c7cbb80d96844e6d461878ac"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_SEGMENT:REV_EXP_USD",
+     "2025-01-01",
+     "2025-12-31",
+     "FY",
+     "CONSOLIDATED",
+     "money",
+     "USD"
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "USD_MN",
+    "value": "720",
+    "version_id": "36ca018bb835d1336961ec1dc58db7fd9a06f502c7cbb80d96844e6d461878ac"
+   },
+   "shares_out": {
+    "available_at": "2026-03-30T08:00:00+07:00",
+    "candidates": [
+     "2beddcd8ae2c48940a3d77242a6ab3101d9d5f700f72c17645eef335ea88e10b"
+    ],
+    "doc_sha256": "e6b8c9c337b8fb88db2dfbdd57e3a7c25510518e6470f4b28bedb9caabba6c26",
+    "evidence_label": "SYNTHETIC_UNVERIFIED",
+    "evidence_status": {
+     "AVAILABILITY": "TIMESTAMPED_UNANCHORED",
+     "ENTITY": "UNCHECKED",
+     "LINE_ITEM": "UNCHECKED",
+     "PERIOD": "UNCHECKED",
+     "SCALE_UNIT": "UNCHECKED",
+     "SCOPE": "UNCHECKED",
+     "SIGN": "UNCHECKED",
+     "SOURCE_AUTHENTIC": "UNCHECKED",
+     "VALUE_TOKEN": "GAP_NL09_NOT_ACCEPTED"
+    },
+    "key": [
+     "SYNTHETIC",
+     "SYNTH_STEEL",
+     "UNMAPPED:TT200:NOTE_SHARES:SHARES_OUT",
+     "2025-12-31",
+     "2025-12-31",
+     "INSTANT",
+     "CONSOLIDATED",
+     "shares",
+     null
+    ],
+    "recorded_at": "2026-03-30T10:05:00+07:00",
+    "resolution": "RESOLVED",
+    "unit": "MN_SHARES",
+    "value": "6000",
+    "version_id": "2beddcd8ae2c48940a3d77242a6ab3101d9d5f700f72c17645eef335ea88e10b"
+   }
+  },
+  "trust_added": false
+ },
+ "q08": {
+  "base_bridge": {
+   "bridge_digest": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510",
+   "capex": "9000",
+   "da": "5000",
+   "delta_nwc": "1500",
+   "ebit": "10000",
+   "fcff": "2500",
+   "flags": [],
+   "net_reinvestment": "5500",
+   "nopat": "8000",
+   "reinvestment_rate": "0.6875",
+   "tax_rate": "0.2"
+  },
+  "causal_status": "CONDITIONAL_SCENARIO_NOT_CAUSAL",
+  "excluded_channels": {
+   "EXPORT_PRICING_TO_MARKET": "UNKNOWN: giá xuất khẩu USD giữ nguyên theo giả định, chưa mô hình hóa phản ứng",
+   "FX_ON_DEBT": "NOT_APPLICABLE: dữ kiện Q06 cho nợ bằng VND",
+   "RATE_TO_DEMAND": "UNKNOWN: không có độ co giãn cầu theo lãi suất; không gán 0 ngầm"
+  },
+  "exposure_scaling": "NOT_APPLIED",
+  "interest_schedule": {
+   "fy2025_fact_check": {
+    "comparability": "dòng chảy FY2025 so với dư nợ cuối kỳ và lãi tham chiếu giả định cho kỳ dự báo: khớp không chứng minh lịch đúng, lệch không tự kết luận dữ kiện sai",
+    "difference": "0",
+    "effect_on_fcff_wacc": "NONE",
+    "interest_expense_fact": {
+     "evidence_label": "SYNTHETIC_UNVERIFIED",
+     "period": {
+      "basis": "FY",
+      "end": "2025-12-31",
+      "start": "2025-01-01"
+     },
+     "value": "1750",
+     "version_id": "b9b4fdf326c4e16c1f9428189d0d949d7b6ee1c407300223922e5d05180091c5"
+    },
+    "schedule_at_base_rates": {
+     "basis": "dư nợ 31/12/2025 × (lãi cố định | A_RATE_REF_BASE + spread)",
+     "inputs": [
+      "debt_fixed",
+      "debt_fixed_rate",
+      "debt_floating",
+      "debt_floating_spread",
+      "ASSUMPTION:A_RATE_REF_BASE"
+     ],
+     "value": "1750"
+    },
+    "status": "CONSISTENT_AT_DECLARED_BASIS"
+   },
+   "included_in_fcff": false,
+   "periods": {
+    "FY2026": {
+     "base": "1750",
+     "delta": "200",
+     "scenario": "1950"
+    },
+    "FY2027": {
+     "base": "1750",
+     "delta": "500",
+     "scenario": "2250"
+    }
+   },
+   "repricing": {
+    "fixed": "giữ lãi cố định tới hết FY2026, sau đó tái tài trợ ở tham chiếu + spread",
+    "floating": "đầu mỗi kỳ, trễ 0"
+   },
+   "wacc_link": "NONE_WACC_IS_SEPARATE_SCENARIO_ASSUMPTION"
+  },
+  "level_basis": "FY2025_STRUCTURE_HELD",
+  "mechanism_version": "q08-fx-rate-2period-2",
+  "propagate_comparison": {
+   "baseline_function": "decision_support.scenarios.propagate",
+   "scenarios": {
+    "S1_IMPORT_PARITY": {
+     "FY2026": {
+      "excluded_paths": 2,
+      "horizon_days": 365,
+      "interaction_exact": "0",
+      "linear_terms_exact": "-600",
+      "propagate_delta_ebit": -600.0
+     },
+     "FY2027": {
+      "excluded_paths": 0,
+      "horizon_days": 730,
+      "interaction_exact": "4.725",
+      "linear_terms_exact": "453.75",
+      "propagate_delta_ebit": 453.75
+     }
+    },
+    "S2_DOMESTIC_COMPETITION": {
+     "FY2026": {
+      "excluded_paths": 1,
+      "horizon_days": 365,
+      "interaction_exact": "25.2",
+      "linear_terms_exact": "-337.5",
+      "propagate_delta_ebit": -337.5
+     },
+     "FY2027": {
+      "excluded_paths": 0,
+      "horizon_days": 730,
+      "interaction_exact": "25.2",
+      "linear_terms_exact": "-937.5",
+      "propagate_delta_ebit": -937.5
+     }
+    }
+   },
+   "value_added_note": "propagate tái tạo thay đổi mức bậc nhất theo kỳ (trễ 1 + 365·L, cạnh âm cho phòng hộ hết hạn); macro_bridge chỉ thêm tương tác chính xác, ΔNWC theo kỳ, cầu EBIT→NOPAT→FCFF, tách lãi vay, thiếu ⇒ UNKNOWN. propagate không phải tổng FCFF nhiều kỳ."
+  },
+  "scenarios": {
+   "BASELINE": {
+    "mechanism": "NO_SHOCK",
+    "periods": {
+     "FY2026": {
+      "bridge": {
+       "base": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       },
+       "delta": {
+        "capex": "0",
+        "da": "0",
+        "delta_nwc": "0",
+        "ebit": "0",
+        "fcff": "0",
+        "nopat": "0"
+       },
+       "level_basis": "FY2025_STRUCTURE_HELD",
+       "scenario": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       }
+      },
+      "contributions": {
+       "commercial_pass_through": "0",
+       "demand_volume": "0",
+       "export_translation": "0",
+       "hedge_settlement": "0",
+       "import_cost_spot": "0"
+      },
+      "delta_revenue": "0",
+      "domestic_price_change": "0",
+      "domestic_volume_change": "0"
+     },
+     "FY2027": {
+      "bridge": {
+       "base": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       },
+       "delta": {
+        "capex": "0",
+        "da": "0",
+        "delta_nwc": "0",
+        "ebit": "0",
+        "fcff": "0",
+        "nopat": "0"
+       },
+       "level_basis": "FY2025_STRUCTURE_HELD",
+       "scenario": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       }
+      },
+      "contributions": {
+       "commercial_pass_through": "0",
+       "demand_volume": "0",
+       "export_translation": "0",
+       "hedge_settlement": "0",
+       "import_cost_spot": "0"
+      },
+      "delta_revenue": "0",
+      "domestic_price_change": "0",
+      "domestic_volume_change": "0"
+     }
+    },
+    "refutation_conditions": [],
+    "status": "OK"
+   },
+   "S1_IMPORT_PARITY": {
+    "mechanism": {
+     "demand_elasticity": "-0.5",
+     "hedge_periods": [
+      "FY2026"
+     ],
+     "hedge_ratio": "0.5",
+     "label": "đối thủ cũng nhập khẩu: giá nội địa theo ngang giá nhập khẩu, trễ một kỳ",
+     "pass_through": "0.9",
+     "pass_through_lag_periods": 1
+    },
+    "periods": {
+     "FY2026": {
+      "bridge": {
+       "base": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       },
+       "delta": {
+        "capex": "0",
+        "da": "0",
+        "delta_nwc": "300",
+        "ebit": "-600",
+        "fcff": "-780",
+        "nopat": "-480"
+       },
+       "level_basis": "FY2025_STRUCTURE_HELD",
+       "scenario": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1800",
+        "ebit": "9400",
+        "fcff": "1720",
+        "nopat": "7520"
+       }
+      },
+      "contributions": {
+       "commercial_pass_through": "0",
+       "demand_volume": "0",
+       "export_translation": "1800",
+       "hedge_settlement": "600",
+       "import_cost_spot": "-3000"
+      },
+      "delta_revenue": "1800",
+      "domestic_price_change": "0",
+      "domestic_volume_change": "0"
+     },
+     "FY2027": {
+      "bridge": {
+       "base": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       },
+       "delta": {
+        "capex": "0",
+        "da": "0",
+        "delta_nwc": "150.4125",
+        "ebit": "458.475",
+        "fcff": "216.3675",
+        "nopat": "366.78"
+       },
+       "level_basis": "FY2025_STRUCTURE_HELD",
+       "scenario": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1650.4125",
+        "ebit": "10458.475",
+        "fcff": "2716.3675",
+        "nopat": "8366.78"
+       }
+      },
+      "contributions": {
+       "commercial_pass_through": "1890",
+       "demand_volume": "-231.525",
+       "export_translation": "1800",
+       "hedge_settlement": "0",
+       "import_cost_spot": "-3000"
+      },
+      "delta_revenue": "2702.475",
+      "domestic_price_change": "0.045",
+      "domestic_volume_change": "-0.0225"
+     }
+    },
+    "refutation_conditions": [
+     {
+      "observable": "domestic_realized_price_change_vs_FY2025",
+      "period": "FY2026",
+      "refuted_if": "quan sát khác dấu hoặc lệch quá dung sai đã khóa trước khi quan sát",
+      "scenario_implied_value": "0",
+      "tolerance": "UNSPECIFIED_REQUIRES_PROTOCOL_BEFORE_OBSERVATION"
+     },
+     {
+      "observable": "domestic_realized_price_change_vs_FY2025",
+      "period": "FY2027",
+      "refuted_if": "quan sát khác dấu hoặc lệch quá dung sai đã khóa trước khi quan sát",
+      "scenario_implied_value": "0.045",
+      "tolerance": "UNSPECIFIED_REQUIRES_PROTOCOL_BEFORE_OBSERVATION"
+     }
+    ],
+    "status": "OK"
+   },
+   "S2_DOMESTIC_COMPETITION": {
+    "mechanism": {
+     "demand_elasticity": "-1.5",
+     "hedge_periods": [
+      "FY2026"
+     ],
+     "hedge_ratio": "0.5",
+     "label": "cạnh tranh với nhà sản xuất tích hợp trong nước: chuyển giá thấp, ngay",
+     "pass_through": "0.2",
+     "pass_through_lag_periods": 0
+    },
+    "periods": {
+     "FY2026": {
+      "bridge": {
+       "base": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       },
+       "delta": {
+        "capex": "0",
+        "da": "0",
+        "delta_nwc": "263.95",
+        "ebit": "-312.3",
+        "fcff": "-513.79",
+        "nopat": "-249.84"
+       },
+       "level_basis": "FY2025_STRUCTURE_HELD",
+       "scenario": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1763.95",
+        "ebit": "9687.7",
+        "fcff": "1986.21",
+        "nopat": "7750.16"
+       }
+      },
+      "contributions": {
+       "commercial_pass_through": "420",
+       "demand_volume": "-132.3",
+       "export_translation": "1800",
+       "hedge_settlement": "600",
+       "import_cost_spot": "-3000"
+      },
+      "delta_revenue": "1583.7",
+      "domestic_price_change": "0.01",
+      "domestic_volume_change": "-0.015"
+     },
+     "FY2027": {
+      "bridge": {
+       "base": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "10000",
+        "fcff": "2500",
+        "nopat": "8000"
+       },
+       "delta": {
+        "capex": "0",
+        "da": "0",
+        "delta_nwc": "0",
+        "ebit": "-912.3",
+        "fcff": "-729.84",
+        "nopat": "-729.84"
+       },
+       "level_basis": "FY2025_STRUCTURE_HELD",
+       "scenario": {
+        "capex": "9000",
+        "da": "5000",
+        "delta_nwc": "1500",
+        "ebit": "9087.7",
+        "fcff": "1770.16",
+        "nopat": "7270.16"
+       }
+      },
+      "contributions": {
+       "commercial_pass_through": "420",
+       "demand_volume": "-132.3",
+       "export_translation": "1800",
+       "hedge_settlement": "0",
+       "import_cost_spot": "-3000"
+      },
+      "delta_revenue": "1583.7",
+      "domestic_price_change": "0.01",
+      "domestic_volume_change": "-0.015"
+     }
+    },
+    "refutation_conditions": [
+     {
+      "observable": "domestic_realized_price_change_vs_FY2025",
+      "period": "FY2026",
+      "refuted_if": "quan sát khác dấu hoặc lệch quá dung sai đã khóa trước khi quan sát",
+      "scenario_implied_value": "0.01",
+      "tolerance": "UNSPECIFIED_REQUIRES_PROTOCOL_BEFORE_OBSERVATION"
+     },
+     {
+      "observable": "domestic_realized_price_change_vs_FY2025",
+      "period": "FY2027",
+      "refuted_if": "quan sát khác dấu hoặc lệch quá dung sai đã khóa trước khi quan sát",
+      "scenario_implied_value": "0.01",
+      "tolerance": "UNSPECIFIED_REQUIRES_PROTOCOL_BEFORE_OBSERVATION"
+     }
+    ],
+    "status": "OK"
+   }
+  },
+  "shock": {
+   "fx": "0.1",
+   "fx_base": "25000",
+   "label": "SCENARIO_ASSUMPTION_NOT_FORECAST",
+   "rate": "0.02",
+   "start": "FY2026"
+  }
+ },
+ "q09": {
+  "baseline_main": {
+   "base_fcff_fy2025": "2500",
+   "base_reinvestment_rate_fy2025": "0.6875",
+   "counterfactual_mapping": {
+    "conditions": [
+     "g_NOPAT = g_FCFF (cùng tốc độ)",
+     "RR ổn định qua các kỳ",
+     "ROIC_mới áp dụng cho tái đầu tư ròng",
+     "g = ROIC × RR"
+    ],
+    "counterexample_note": "NOPAT 100 -> 100 với RR 0,5 -> 0,36 cho FCFF 50 -> 64 (+28%) dù g_NOPAT = 0: g của FCFF không suy ra RR hay ROIC bắt buộc",
+    "is_requirement_of_baseline": false,
+    "label": "COUNTERFACTUAL_ONLY_NOT_A_REQUIREMENT",
+    "numeric_mapping_status": "NOT_COMPUTED_SCOPE_REDUCED",
+    "roic_if_conditions_hold_at_base_rr": null,
+    "roic_if_conditions_hold_at_base_rr_reason": "NUMERIC_MAPPING_OMITTED",
+    "rr_if_conditions_hold_at_roic_new": null,
+    "rr_if_conditions_hold_at_roic_new_reason": "NUMERIC_MAPPING_OMITTED"
+   },
+   "forward_pv_terminal_fraction": 0.7279363956878088,
+   "forward_value_per_share": 3259.657421552017,
+   "functions": "decision_support.valuation.dcf / implied_growth / expectation_surface (main, không đổi)",
+   "implied_fcff_growth": 0.28024602106473206,
+   "implied_growth_quantity": "FCFF",
+   "implied_growth_status": "CONDITIONAL_SOLUTION",
+   "model": "FCFF_0 tăng trưởng cố định g trong N năm, tái đầu tư ngầm định; không ràng buộc ROIC",
+   "nopat_growth_first_step": {
+    "from": {
+     "measure": "NOPAT_0",
+     "period": "FY2025",
+     "source": "Q06 -> fcff_bridge"
+    },
+    "note": "một bước chuyển kỳ, không phải tăng trưởng dài hạn; không so trực tiếp với g FCFF của baseline",
+    "to": {
+     "measure": "NOPAT_1_BASELINE",
+     "period": "FY2026",
+     "source": "chuyển kỳ NOPAT_0 + rho * NR_0 (giả định A_RHO)"
+    },
+    "value": "0.0825"
+   },
+   "reading": "Baseline cho một g của FCFF (tái đầu tư ngầm định, không ràng buộc ROIC); mô hình ràng buộc cho g của NOPAT. Hai đại lượng và hai giả định khác nhau; không kết luận mô hình nào đúng, không suy RR bắt buộc, không kết luận lợi thế kinh tế.",
+   "status": "COMPUTED",
+   "surface": [
+    {
+     "discount_rate": 0.09,
+     "growth": 0.2353147393609304,
+     "status": "CONDITIONAL_SOLUTION"
+    },
+    {
+     "discount_rate": 0.1,
+     "growth": 0.28024602106473206,
+     "status": "CONDITIONAL_SOLUTION"
+    },
+    {
+     "discount_rate": 0.11,
+     "growth": 0.32148343425017856,
+     "status": "CONDITIONAL_SOLUTION"
+    }
+   ]
+  },
+  "interpretation_guard": "NO_ROOT_AVERAGING_ROOTS_ARE_NOT_MARKET_BELIEF",
+  "model_version": "q09-constrained-1",
+  "primary_method": "Q09_TWO_STAGE_LEAD_FROM_Q08_NOPAT1",
+  "reconciliation_method": "Q08_EXPLICIT_TWO_PERIODS_PLUS_SAME_MODEL_CONTINUATION",
+  "scenarios": {
+   "BASELINE": {
+    "forward": {
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "diluted_shares": "6150",
+     "domain_rule": {
+      "g_floor": "-1/10",
+      "roic_range": "(0, 1]",
+      "self_financing_rr_max": "1",
+      "spread_floor": "1/100",
+      "status": "DECLARED_MODEL_DOMAIN_NOT_ECONOMIC_LAW",
+      "terminal_cap": "99/100",
+      "terminal_reinvestment_range": "[0, 1]"
+     },
+     "economic_edge": "NOT_VALIDATED",
+     "enterprise_value": "1543482625/15972",
+     "equity_value": "1224042625/15972",
+     "fcff_path": [
+      "17320/3",
+      "6062",
+      "6365.1",
+      "6683.355",
+      "7894.71309375"
+     ],
+     "growth": "0.05",
+     "input_digest": "5cb866b43a97e5c63d8d8e40913ae13bdc278bb31818dd051d5b7b3f18842fd6",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "kind": "TWO_STAGE_LEAD",
+     "model_version": "q09-constrained-1",
+     "net_debt": "20000",
+     "nopat_next_provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "0",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "other_claims": "0",
+     "pv_terminal_fraction": "25754841/34505570",
+     "real_case_authorized": false,
+     "reasons": [],
+     "stability": {
+      "enterprise_value": "1543482625/15972",
+      "g": "0.05",
+      "pv_terminal_fraction": "25754841/34505570",
+      "reasons": [],
+      "reinvestment_rate": "1/3",
+      "spread": "0.07"
+     },
+     "status": "OK",
+     "timing": "Dòng tiền cuối năm t=1..N tính từ ngày định giá; không mid-year, không stub kỳ",
+     "units": {
+      "amount": "VND_BN",
+      "price": "VND_PER_SHARE",
+      "rate": "RATE_PER_YEAR",
+      "shares": "MN_SHARES"
+     },
+     "value_per_share": "6120213125/491139"
+    },
+    "nopat_next": {
+     "available_at": "2026-03-30T08:00:00+07:00",
+     "currency": "VND",
+     "entity": "SYNTH_STEEL",
+     "period": {
+      "basis": "FY",
+      "end": "2026-12-31",
+      "start": "2026-01-01"
+     },
+     "provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "0",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "scope": "CONSOLIDATED",
+     "unit": "VND_BN",
+     "value": "8660"
+    },
+    "readable_decimal": {
+     "enterprise_value": "96636.778424743301",
+     "equity_value": "76636.778424743301",
+     "nopat_next": "8660.000000000000",
+     "pv_terminal_fraction": "0.746396625241",
+     "reconciliation_difference": "0.000000000000",
+     "reconciliation_enterprise_value": "96636.778424743301",
+     "value_per_share": "12461.264784511106"
+    },
+    "reconciliation": {
+     "base_nopat_1": "8660",
+     "components": {
+      "continuation_pv_difference": "0",
+      "explicit_periods_pv_difference": "0"
+     },
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "difference": "0",
+     "economic_edge": "NOT_VALIDATED",
+     "growth": "0.05",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "method": "Q08_EXPLICIT_TWO_PERIODS_PLUS_SAME_MODEL_CONTINUATION",
+     "model_version": "q09-constrained-1",
+     "note": "Chênh lệch là phần phương pháp chính một NOPAT_1 không biểu diễn (trễ, phòng hộ hết hạn, ΔNWC một lần); không chọn phương pháp đúng, không trung bình",
+     "primary_enterprise_value": "1543482625/15972",
+     "real_case_authorized": false,
+     "reconciliation_enterprise_value": "1543482625/15972",
+     "role": "RECONCILIATION_ONLY_NOT_ADDED",
+     "status": "OK"
+    },
+    "reverse": {
+     "certificate": {
+      "degree": 4,
+      "method": "Sturm trên phần square-free, bội theo phân rã Yun đúng điểm/khoảng, hệ số hữu tỷ",
+      "sturm_length": 5,
+      "tolerance": "0.000000000000001"
+     },
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "distinct_root_count": 1,
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "domain_rule": {
+      "g_floor": "-1/10",
+      "roic_range": "(0, 1]",
+      "self_financing_rr_max": "1",
+      "spread_floor": "1/100",
+      "status": "DECLARED_MODEL_DOMAIN_NOT_ECONOMIC_LAW",
+      "terminal_cap": "99/100",
+      "terminal_reinvestment_range": "[0, 1]"
+     },
+     "economic_edge": "NOT_VALIDATED",
+     "eligibility": {
+      "reasons": [],
+      "status": "ALL_ROOTS_STABLE"
+     },
+     "flags": [],
+     "input_digest": "5cb866b43a97e5c63d8d8e40913ae13bdc278bb31818dd051d5b7b3f18842fd6",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "kind": "TWO_STAGE_LEAD",
+     "model_version": "q09-constrained-1",
+     "nopat_next_provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "0",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "proof": {
+      "domain_ok": true,
+      "holds": true,
+      "shape": "MONOTONE",
+      "value_creation_sign_explicit": 1,
+      "value_creation_sign_terminal": 1
+     },
+     "real_case_authorized": false,
+     "reasons": [],
+     "roots": [
+      {
+       "at_boundary": false,
+       "eligibility": "STABLE_FOR_DIAGNOSTIC",
+       "exact": false,
+       "g_hi": "0.066392681628526162285197642631828784942626953125",
+       "g_lo": "0.066392681628525451742461882531642913818359375",
+       "g_mid": "0.0663926816285258070138297625817358493804931640625",
+       "g_mid_decimal": "0.066392681629",
+       "multiplicity": 1,
+       "reinvestment_rate_at_root": "186878785151473/422212465065984",
+       "residual_ev_vnd_bn_at_mid": "1786979361404444499998144710372432615471473798395545/482490994165931063582428912962213080990311576827589128842379264",
+       "root_flags": [],
+       "stability": {
+        "enterprise_value": "47631510944060716383836743692074175353508269236852214270793479337625/482490994165931063582428912962213080990311576827589128842379264",
+        "g": "0.0663926816285258070138297625817358493804931640625",
+        "pv_terminal_fraction": "75250176948868170166781372469325794413083835597873804185477516767/96803070740816236530661280482737354067176159188059927386370119670",
+        "reasons": [],
+        "reinvestment_rate": "186878785151473/422212465065984",
+        "spread": "0.07"
+       },
+       "value_slope_sign": 1
+      }
+     ],
+     "status": "UNIQUE_ROOT",
+     "target_enterprise_value": "98720",
+     "target_price": "12800"
+    },
+    "status": "COMPUTED"
+   },
+   "S1_IMPORT_PARITY": {
+    "forward": {
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "diluted_shares": "6150",
+     "domain_rule": {
+      "g_floor": "-1/10",
+      "roic_range": "(0, 1]",
+      "self_financing_rr_max": "1",
+      "spread_floor": "1/100",
+      "status": "DECLARED_MODEL_DOMAIN_NOT_ECONOMIC_LAW",
+      "terminal_cap": "99/100",
+      "terminal_reinvestment_range": "[0, 1]"
+     },
+     "economic_edge": "NOT_VALIDATED",
+     "enterprise_value": "1457931625/15972",
+     "equity_value": "1138491625/15972",
+     "fcff_path": [
+      "16360/3",
+      "5726",
+      "6012.3",
+      "6312.915",
+      "7457.13084375"
+     ],
+     "growth": "0.05",
+     "input_digest": "08aa199924e2eebd02726f71cec97ea79902ed8a17c803a6de592b34c7c5ab60",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "kind": "TWO_STAGE_LEAD",
+     "model_version": "q09-constrained-1",
+     "net_debt": "20000",
+     "nopat_next_provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "-480",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "other_claims": "0",
+     "pv_terminal_fraction": "25754841/34505570",
+     "real_case_authorized": false,
+     "reasons": [],
+     "stability": {
+      "enterprise_value": "1457931625/15972",
+      "g": "0.05",
+      "pv_terminal_fraction": "25754841/34505570",
+      "reasons": [],
+      "reinvestment_rate": "1/3",
+      "spread": "0.07"
+     },
+     "status": "OK",
+     "timing": "Dòng tiền cuối năm t=1..N tính từ ngày định giá; không mid-year, không stub kỳ",
+     "units": {
+      "amount": "VND_BN",
+      "price": "VND_PER_SHARE",
+      "rate": "RATE_PER_YEAR",
+      "shares": "MN_SHARES"
+     },
+     "value_per_share": "5692458125/491139"
+    },
+    "nopat_next": {
+     "available_at": "2026-03-30T08:00:00+07:00",
+     "currency": "VND",
+     "entity": "SYNTH_STEEL",
+     "period": {
+      "basis": "FY",
+      "end": "2026-12-31",
+      "start": "2026-01-01"
+     },
+     "provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "-480",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "scope": "CONSOLIDATED",
+     "unit": "VND_BN",
+     "value": "8180"
+    },
+    "readable_decimal": {
+     "enterprise_value": "91280.467380415728",
+     "equity_value": "71280.467380415728",
+     "nopat_next": "8180.000000000000",
+     "pv_terminal_fraction": "0.746396625241",
+     "reconciliation_difference": "8310.239575507137",
+     "reconciliation_enterprise_value": "99590.706955922865",
+     "value_per_share": "11590.319899254590"
+    },
+    "reconciliation": {
+     "base_nopat_1": "8660",
+     "components": {
+      "continuation_pv_difference": "88079397/10648",
+      "explicit_periods_pv_difference": "18547/484"
+     },
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "difference": "88487431/10648",
+     "economic_edge": "NOT_VALIDATED",
+     "growth": "0.05",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "method": "Q08_EXPLICIT_TWO_PERIODS_PLUS_SAME_MODEL_CONTINUATION",
+     "model_version": "q09-constrained-1",
+     "note": "Chênh lệch là phần phương pháp chính một NOPAT_1 không biểu diễn (trễ, phòng hộ hết hạn, ΔNWC một lần); không chọn phương pháp đúng, không trung bình",
+     "primary_enterprise_value": "1457931625/15972",
+     "real_case_authorized": false,
+     "reconciliation_enterprise_value": "289211413/2904",
+     "role": "RECONCILIATION_ONLY_NOT_ADDED",
+     "status": "OK"
+    },
+    "reverse": {
+     "certificate": {
+      "degree": 4,
+      "method": "Sturm trên phần square-free, bội theo phân rã Yun đúng điểm/khoảng, hệ số hữu tỷ",
+      "sturm_length": 5,
+      "tolerance": "0.000000000000001"
+     },
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "distinct_root_count": 1,
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "domain_rule": {
+      "g_floor": "-1/10",
+      "roic_range": "(0, 1]",
+      "self_financing_rr_max": "1",
+      "spread_floor": "1/100",
+      "status": "DECLARED_MODEL_DOMAIN_NOT_ECONOMIC_LAW",
+      "terminal_cap": "99/100",
+      "terminal_reinvestment_range": "[0, 1]"
+     },
+     "economic_edge": "NOT_VALIDATED",
+     "eligibility": {
+      "reasons": [],
+      "status": "ALL_ROOTS_STABLE"
+     },
+     "flags": [],
+     "input_digest": "08aa199924e2eebd02726f71cec97ea79902ed8a17c803a6de592b34c7c5ab60",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "kind": "TWO_STAGE_LEAD",
+     "model_version": "q09-constrained-1",
+     "nopat_next_provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "-480",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "proof": {
+      "domain_ok": true,
+      "holds": true,
+      "shape": "MONOTONE",
+      "value_creation_sign_explicit": 1,
+      "value_creation_sign_terminal": 1
+     },
+     "real_case_authorized": false,
+     "reasons": [],
+     "roots": [
+      {
+       "at_boundary": false,
+       "eligibility": "STABLE_FOR_DIAGNOSTIC",
+       "exact": false,
+       "g_hi": "0.108581557640903980654911720193922519683837890625",
+       "g_lo": "0.1085815576409032701121759600937366485595703125",
+       "g_mid": "0.1085815576409036253835438401438295841217041015625",
+       "g_mid_decimal": "0.108581557641",
+       "multiplicity": 1,
+       "reinvestment_rate_at_root": "0.72387705093935750255695893429219722747802734375",
+       "residual_ev_vnd_bn_at_mid": "1204273386086801414326580280114792827422237110840715/160830331388643687860809637654071026996770525609196376280793088",
+       "root_flags": [],
+       "stability": {
+        "enterprise_value": "15877170314686906069892513516011306111701466402932693688677004488075/160830331388643687860809637654071026996770525609196376280793088",
+        "g": "0.1085815576409036253835438401438295841217041015625",
+        "pv_terminal_fraction": "9764881779209158037041513933559680967758150030151612551029729223/11387049614445376806442878479290912288750847949943578195628169478",
+        "reasons": [],
+        "reinvestment_rate": "0.72387705093935750255695893429219722747802734375",
+        "spread": "0.07"
+       },
+       "value_slope_sign": 1
+      }
+     ],
+     "status": "UNIQUE_ROOT",
+     "target_enterprise_value": "98720",
+     "target_price": "12800"
+    },
+    "status": "COMPUTED"
+   },
+   "S2_DOMESTIC_COMPETITION": {
+    "forward": {
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "diluted_shares": "6150",
+     "domain_rule": {
+      "g_floor": "-1/10",
+      "roic_range": "(0, 1]",
+      "self_financing_rr_max": "1",
+      "spread_floor": "1/100",
+      "status": "DECLARED_MODEL_DOMAIN_NOT_ECONOMIC_LAW",
+      "terminal_cap": "99/100",
+      "terminal_reinvestment_range": "[0, 1]"
+     },
+     "economic_edge": "NOT_VALIDATED",
+     "enterprise_value": "272536969/2904",
+     "equity_value": "214456969/2904",
+     "fcff_path": [
+      "420508/75",
+      "5887.112",
+      "6181.4676",
+      "6490.54098",
+      "7666.951532625"
+     ],
+     "growth": "0.05",
+     "input_digest": "86a5de264557b9e4d84898f4836f33ad38a47bcce0c6810c509a5120f1598af3",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "kind": "TWO_STAGE_LEAD",
+     "model_version": "q09-constrained-1",
+     "net_debt": "20000",
+     "nopat_next_provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "-249.84",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "other_claims": "0",
+     "pv_terminal_fraction": "25754841/34505570",
+     "real_case_authorized": false,
+     "reasons": [],
+     "stability": {
+      "enterprise_value": "272536969/2904",
+      "g": "0.05",
+      "pv_terminal_fraction": "25754841/34505570",
+      "reasons": [],
+      "reinvestment_rate": "1/3",
+      "spread": "0.07"
+     },
+     "status": "OK",
+     "timing": "Dòng tiền cuối năm t=1..N tính từ ngày định giá; không mid-year, không stub kỳ",
+     "units": {
+      "amount": "VND_BN",
+      "price": "VND_PER_SHARE",
+      "rate": "RATE_PER_YEAR",
+      "shares": "MN_SHARES"
+     },
+     "value_per_share": "1072284845/89298"
+    },
+    "nopat_next": {
+     "available_at": "2026-03-30T08:00:00+07:00",
+     "currency": "VND",
+     "entity": "SYNTH_STEEL",
+     "period": {
+      "basis": "FY",
+      "end": "2026-12-31",
+      "start": "2026-01-01"
+     },
+     "provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "-249.84",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "scope": "CONSOLIDATED",
+     "unit": "VND_BN",
+     "value": "8410.16"
+    },
+    "readable_decimal": {
+     "enterprise_value": "93848.818526170799",
+     "equity_value": "73848.818526170799",
+     "nopat_next": "8410.160000000000",
+     "pv_terminal_fraction": "0.746396625241",
+     "reconciliation_difference": "-5215.364218632607",
+     "reconciliation_enterprise_value": "88633.454307538192",
+     "value_per_share": "12007.937971735089"
+    },
+    "reconciliation": {
+     "base_nopat_1": "8660",
+     "components": {
+      "continuation_pv_difference": "-236442171/53240",
+      "explicit_periods_pv_difference": "-187381/242"
+     },
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "difference": "-277665991/53240",
+     "economic_edge": "NOT_VALIDATED",
+     "growth": "0.05",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "method": "Q08_EXPLICIT_TWO_PERIODS_PLUS_SAME_MODEL_CONTINUATION",
+     "model_version": "q09-constrained-1",
+     "note": "Chênh lệch là phần phương pháp chính một NOPAT_1 không biểu diễn (trễ, phòng hộ hết hạn, ΔNWC một lần); không chọn phương pháp đúng, không trung bình",
+     "primary_enterprise_value": "272536969/2904",
+     "real_case_authorized": false,
+     "reconciliation_enterprise_value": "7078267661/79860",
+     "role": "RECONCILIATION_ONLY_NOT_ADDED",
+     "status": "OK"
+    },
+    "reverse": {
+     "certificate": {
+      "degree": 4,
+      "method": "Sturm trên phần square-free, bội theo phân rã Yun đúng điểm/khoảng, hệ số hữu tỷ",
+      "sturm_length": 5,
+      "tolerance": "0.000000000000001"
+     },
+     "decision_authorized": false,
+     "diagnostic_only": true,
+     "distinct_root_count": 1,
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "domain_rule": {
+      "g_floor": "-1/10",
+      "roic_range": "(0, 1]",
+      "self_financing_rr_max": "1",
+      "spread_floor": "1/100",
+      "status": "DECLARED_MODEL_DOMAIN_NOT_ECONOMIC_LAW",
+      "terminal_cap": "99/100",
+      "terminal_reinvestment_range": "[0, 1]"
+     },
+     "economic_edge": "NOT_VALIDATED",
+     "eligibility": {
+      "reasons": [],
+      "status": "ALL_ROOTS_STABLE"
+     },
+     "flags": [],
+     "input_digest": "86a5de264557b9e4d84898f4836f33ad38a47bcce0c6810c509a5120f1598af3",
+     "interpretation": "Tập g nhất quán với giá dưới giả định khai báo; không phải niềm tin thị trường duy nhất, không phải dự báo, không phải khuyến nghị",
+     "kind": "TWO_STAGE_LEAD",
+     "model_version": "q09-constrained-1",
+     "nopat_next_provenance": {
+      "formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08)",
+      "inputs": {
+       "delta_nopat_1": "-249.84",
+       "net_reinvestment_0": "5500",
+       "nopat_0": "8000",
+       "rho": "0.12",
+       "rho_assumption_id": "A_RHO"
+      },
+      "kind": "DERIVED_FROM_BRIDGE",
+      "ref": "ce1ffeef42e23897709e793e1af9f86ff37eff43cb8c64f56242fccdefae5510"
+     },
+     "proof": {
+      "domain_ok": true,
+      "holds": true,
+      "shape": "MONOTONE",
+      "value_creation_sign_explicit": 1,
+      "value_creation_sign_terminal": 1
+     },
+     "real_case_authorized": false,
+     "reasons": [],
+     "roots": [
+      {
+       "at_boundary": false,
+       "eligibility": "STABLE_FOR_DIAGNOSTIC",
+       "exact": false,
+       "g_hi": "0.088328847570904400754443486221134662628173828125",
+       "g_lo": "0.08832884757090369021170772612094879150390625",
+       "g_mid": "0.0883288475709040454830756061710417270660400390625",
+       "g_mid_decimal": "0.088328847571",
+       "multiplicity": 1,
+       "reinvestment_rate_at_root": "0.58885898380602696988717070780694484710693359375",
+       "residual_ev_vnd_bn_at_mid": "491021202111180082805755782514836203400065141719435/29241878434298852338329025028012913999412822838035704778326016",
+       "root_flags": [],
+       "stability": {
+        "enterprise_value": "2886758239033983193861043461945517675777816385407088175781486018955/29241878434298852338329025028012913999412822838035704778326016",
+        "g": "0.0883288475709040454830756061710417270660400390625",
+        "pv_terminal_fraction": "9070619633208059225902646397369625314570835161058819646143021543/11075421376782747421600738753932787288045753632408346389590996550",
+        "reasons": [],
+        "reinvestment_rate": "0.58885898380602696988717070780694484710693359375",
+        "spread": "0.07"
+       },
+       "value_slope_sign": 1
+      }
+     ],
+     "status": "UNIQUE_ROOT",
+     "target_enterprise_value": "98720",
+     "target_price": "12800"
+    },
+    "status": "COMPUTED"
+   }
+  },
+  "sensitivity": {
+   "cells": [
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "BASELINE",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [
+      "-0.040157928128"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "BASELINE",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "-0.033234540892"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "BASELINE",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [
+      "0.108260659453"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "BASELINE",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [
+      "0.066392681629"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "BASELINE",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "0.052811782720"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "BASELINE",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "BASELINE",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "BASELINE",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "0.147942881309"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "BASELINE",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [
+      "-0.002060587417"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [
+      "-0.001452460182"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "-0.001213675871"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [
+      "0.108581557641"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "0.087296639535"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S1_IMPORT_PARITY",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [
+      "-0.028743926723"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [
+      "-0.020023698888"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "-0.016656728823"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.09"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [
+      "0.088328847571"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "ALL_ROOTS_STABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [
+      "0.070660670220"
+     ],
+     "roots_multiplicity": [
+      1
+     ],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "UNIQUE_ROOT",
+     "wacc": "0.1"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.12"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.12",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.15",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    },
+    {
+     "domain": [
+      "-0.05",
+      "0.15"
+     ],
+     "eligibility": "NOT_APPLICABLE",
+     "roic_new": "0.18",
+     "roots_g_decimal": [],
+     "roots_multiplicity": [],
+     "scenario": "S2_DOMESTIC_COMPETITION",
+     "status": "NO_ROOT_PROVEN",
+     "wacc": "0.11"
+    }
+   ],
+   "note": "W = 0,11 đại diện giả định WACC theo cú sốc lãi; không suy từ lãi vay",
+   "rule": "DOMAIN_G_HI_CAPPED_AT_ROIC_NEW_DECLARED_MODEL_DOMAIN"
+  },
+  "transition_formula": "NOPAT_1 = NOPAT_0 + rho * NR_0 + dNOPAT_1(Q08 FY2026)"
+ },
+ "q10": {
+  "completeness": "PARTIAL_3_LESSONS_NOT_Q10_COMPLETE",
+  "ledger_sha256": "08ad52280a0cbf9578797650d5f31cfd4fa10b7a92e10355bec26918fc499332",
+  "lessons": {
+   "BH-21": {
+    "attribution_status": "UNVERIFIED",
+    "claimed_author": "Howard Marks",
+    "claimed_title": "Mastering the Market Cycle",
+    "conditions": [
+     "Doanh nghiệp phi tài chính có nợ thả nổi hoặc đáo hạn trong horizon; trạng thái ghi tại ngày cutoff",
+     "NO_RATE_SENSITIVE_DEBT_IN_HORIZON: Toàn bộ nợ cố định quá horizon: trạng thái lãi suất không đổi chi phí lãi"
+    ],
+    "decision_effect": "NONE",
+    "effect_on_analysis": "Lịch lãi vay chỉ là số học kịch bản; không kết luận vị trí chu kỳ tín dụng hay hướng lãi suất.",
+    "execution_authorized": false,
+    "falsifiable_question": "Dữ liệu điều kiện tín dụng ghim as-of có cho thấy thắt chặt tại cutoff không? Nếu cho thấy nới lỏng, tiền đề tái tài trợ với lãi tham chiếu +0.02 của kịch bản bị phản bác.",
+    "financial_fact_verified": false,
+    "ledger_question": "Bảng thời thế ở Mục 9 đã có trạng thái lãi suất và tín dụng theo tệp ngoài đã ghim chưa? Chỉ ghi trạng thái ở ngày ghi, không đoán hướng (ADR-0023)",
+    "ledger_row_sha256": "b3b164b6e190dd736f16586b1677ac0277f10e0008124396198840d6c3f68319",
+    "lesson_id": "BH-21",
+    "missing_evidence": [
+     "MARKET:CREDIT_CONDITIONS_ASOF"
+    ],
+    "probability_adjustment": "NONE",
+    "profitability_status": "UNTESTED",
+    "question": null,
+    "reasons": [
+     "required or supporting case facts are unavailable"
+    ],
+    "required_evidence": [
+     "Q06:debt_fixed",
+     "Q06:debt_floating",
+     "MARKET:CREDIT_CONDITIONS_ASOF"
+    ],
+    "rule_id": "EXP-Q10-BH21-CREDIT-STATE-v1",
+    "source_tier": "NHỚ",
+    "status": "INSUFFICIENT_EVIDENCE"
+   },
+   "BH-25": {
+    "attribution_status": "UNVERIFIED",
+    "base_rate": "UNKNOWN",
+    "claimed_author": "Daniel Kahneman",
+    "claimed_title": "Thinking, Fast and Slow (Tư duy nhanh và chậm)",
+    "conditions": [
+     "Ước lượng độ bền ROIC/tăng trưởng của doanh nghiệp thép phi tài chính từ nhóm so sánh có quyền",
+     "COHORT_NOT_COMPARABLE: Nhóm so sánh khác ngành, khác chế độ kế toán hoặc chưa trưởng thành"
+    ],
+    "decision_effect": "NONE",
+    "effect_on_analysis": "Không có tỷ lệ nền: các nghiệm g không được xếp hạng theo độ hợp lý; base_rate = UNKNOWN, không tạo prior.",
+    "execution_authorized": false,
+    "falsifiable_question": "Trong cohort trưởng thành, khóa thời điểm, bao nhiêu doanh nghiệp thép giữ ROIC trên vốn mới >= 0.15? Tỷ lệ thấp làm giả định ROIC_new = 0.15 kém hợp lý.",
+    "financial_fact_verified": false,
+    "ledger_question": "Trước khi viết rằng doanh nghiệp giữ được mức tăng trưởng hay biên lợi nhuận cao, tệp đã ghim cho biết bao nhiêu doanh nghiệp cùng ngành giữ được mức đó? Không có tệp thì câu đó là GIẢ ĐỊNH",
+    "ledger_row_sha256": "39b9f351fafaa0faaf2304f4ac0358b54c90fe48639841f5b01f6b5d29de1bde",
+    "lesson_id": "BH-25",
+    "missing_evidence": [
+     "PEER:ROIC_PERSISTENCE_COHORT_ASOF"
+    ],
+    "prior_created": false,
+    "probability_adjustment": "NONE",
+    "profitability_status": "UNTESTED",
+    "question": null,
+    "reasons": [
+     "every exception must be assessed; missing or unknown does not mean false"
+    ],
+    "required_evidence": [
+     "Q06:revenue",
+     "PEER:ROIC_PERSISTENCE_COHORT_ASOF"
+    ],
+    "rule_id": "EXP-Q10-BH25-BASE-RATE-v1",
+    "source_tier": "NHỚ",
+    "status": "INSUFFICIENT_EVIDENCE"
+   },
+   "BH-48": {
+    "attribution_status": "UNVERIFIED",
+    "claimed_author": "Howard Marks",
+    "claimed_title": "The Most Important Thing (Điều quan trọng nhất)",
+    "conditions": [
+     "Mọi đầu vào FX/lãi suất của thẻ phân tích synthetic",
+     "MACRO_INPUT_IS_PINNED_OBSERVATION: Đầu vào là quan sát as-of đã ghim chứ không phải dự báo"
+    ],
+    "decision_effect": "NONE",
+    "effect_on_analysis": "Kịch bản FX/lãi suất chỉ là giả định có điều kiện; kết quả Q08/Q09 không phải dự báo vĩ mô.",
+    "execution_authorized": false,
+    "falsifiable_question": "Có giá trị FX/lãi suất nào trong thẻ là dự báo hay dữ kiện mà không mang nhãn giả định không? Nếu có, nhãn BH-48 bị vi phạm và thẻ phải BLOCKED.",
+    "financial_fact_verified": false,
+    "ledger_question": "Câu nào trong hồ sơ dựa vào một dự báo về lãi suất, tỷ giá, tăng trưởng kinh tế hay thị trường chung? Câu đó phải mang nhãn GIẢ ĐỊNH, hoặc vào danh sách CHƯA BIẾT",
+    "ledger_row_sha256": "09e7714c7f3e88ee14360248b56f528d6e834bf27a9916002c1b40da2aa3559b",
+    "lesson_id": "BH-48",
+    "missing_evidence": [],
+    "probability_adjustment": "NONE",
+    "profitability_status": "UNTESTED",
+    "question": "Câu nào trong hồ sơ dựa vào một dự báo về lãi suất, tỷ giá, tăng trưởng kinh tế hay thị trường chung? Câu đó phải mang nhãn GIẢ ĐỊNH, hoặc vào danh sách CHƯA BIẾT",
+    "reasons": [
+     "scope, exceptions, and case references passed structural checks only"
+    ],
+    "required_evidence": [
+     "ASSUMPTION:A_FX_BASE",
+     "ASSUMPTION:A_FX_SHOCK",
+     "ASSUMPTION:A_RATE_REF_BASE",
+     "ASSUMPTION:A_RATE_SHOCK"
+    ],
+    "rule_id": "EXP-Q10-BH48-MACRO-AS-ASSUMPTION-v1",
+    "source_tier": "NHỚ",
+    "status": "APPLICABLE_FOR_RESEARCH"
+   }
+  },
+  "note": "Chỉ áp dụng cho câu hỏi nghiên cứu; không học lại sách, không tăng quota, không nâng cấp nguồn"
+ },
+ "schema": "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2",
+ "status": "DIAGNOSTIC_ONLY",
+ "trace": {
+  "code_pins": {
+   "modules": {
+    "experience.py": "fa88c81df25dad6ef83539ceadb8792f4d2a3ad3fa264786518dbbe3f93e3601",
+    "facts.py": "16b435de103af2e377adc1d7e99bdc15d55540507730d4c51f801f02bb0831d0",
+    "macro_bridge.py": "d1af646da47bfeb5587fb65195140a4640811082cd4b0e2544f881233b7e0158",
+    "q08q10_slice.py": "98ccaba52cdb9b9b2d5580c6a82f8c37caa4b9f88efe1076e8d388cb2174073e",
+    "scenarios.py": "2a7f8b63b6c2bcf49ad94cea3e1cb103d4ff15a9c095033fa5be967f52b2c0c9",
+    "valuation.py": "f37188ad3d48bc2e75046fc91e3e6a337f5cdd9ecb40005caf84fed6cf4a1a8a",
+    "valuation_constrained.py": "b8d155f74a01b625566a32ca6bad872d07d3083c8a110fae161f0371c18a40f9"
+   },
+   "q0607": {
+    "__init__.py": "d1a344b6ab6a9c1499323c7a2063872f559987983b4d3bf67537fd550e23a4a6",
+    "ablation.py": "1a3709ab0c30e9ab5d534873c86e2df9f991a3d256a167bfd0c78616b308a229",
+    "constraints.py": "63b78940c1b3b7fdc81936359997288ed03baa693e59c8e014ceea4ef3e4ebeb",
+    "facts_v2.py": "b232f084ba24b6c745c444b339efab224e2b32bc5d952da66c125d12206febfb",
+    "hypothesis.py": "8c45e0dd8b23185fd5267d58b2e7fc7cf456267232c152b257da382470613165",
+    "kernel.py": "759bfeaeefc75f9f522e3daa1f91af673ddd1bd675bf39415e98421df2a7bde2",
+    "paper.py": "e78d3c290c6fa194307fd70343dbc07f3aaa481bb3a498b9435cd013937c7690",
+    "postmortem.py": "54053bbd799e46ff5966ab300488e8d098f8c3bb81d38b9f39877e4f51f4bd62",
+    "registry.py": "d949b0a5b741f092b89db76084c189a1d22493650a540254b8503e5feece1601",
+    "synth.py": "93ac37e5745f4662b7dc91beb7b1cf0e98584b529f931aa9e05d25557de9fb37",
+    "units.py": "10563978677fe0e98dedbef8478c766e65aa329618959a26c65f721c37b702f5",
+    "view.py": "ff49b21e54d5ca65242780c6399d4c7db2263ec6efd4101b82909acb4f09ad01"
+   }
+  },
+  "input_pins": {
+   "assumptions_sha256": "ade67904c7cab886e2711a2fc98734aa86d3811092cc33d3ad17dd8317312d8e",
+   "cutoff": "2026-04-15T09:00:00+07:00",
+   "ledger_sha256": "08ad52280a0cbf9578797650d5f31cfd4fa10b7a92e10355bec26918fc499332",
+   "price_sha256": "a9f09b1e20c9aa885134b3ba04c2cc473af3a5bb1aab3ba1b7157d4ad1b148de",
+   "store_head_at_cutoff": "9ad972d384b83786cc6125605939fe30a21185e399dcdb504d14986e09cee193"
+  }
+ }
+}

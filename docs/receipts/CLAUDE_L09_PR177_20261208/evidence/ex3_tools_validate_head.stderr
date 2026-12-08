@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/784646831994/scratchpad/pr177/head/tools/validate.py", line 147, in <module>
+    from engine import knowledge_notes  # noqa: E402
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/784646831994/scratchpad/pr177/head/engine/knowledge_notes.py", line 37, in <module>
+    from pypdf import PdfReader
+ModuleNotFoundError: No module named 'pypdf'

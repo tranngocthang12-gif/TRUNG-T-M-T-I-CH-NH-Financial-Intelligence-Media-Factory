@@ -1,0 +1,11 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path('tests').resolve()))
+from test_q05q07_slice import World
+w = World()
+slice_pin = w.slice.slice_log.export_pin()
+v3_pin = w.slice.v3_log.export_pin()
+review = w.pm(slice_pin=slice_pin, v3_pin=v3_pin)
+print(w.rec['status'], w.v3rec['intent'])
+print(review['grading_eligible'], review['v3_postmortem']['evidence']['OUTCOME_STATUS'])
+print(review['postmortem_sha256'], review['causal_attribution'])

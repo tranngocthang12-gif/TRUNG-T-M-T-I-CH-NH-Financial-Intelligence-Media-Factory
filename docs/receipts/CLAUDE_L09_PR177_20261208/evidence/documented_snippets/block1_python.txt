@@ -1,0 +1,6 @@
+from decision_support import q08q10_slice as S
+store = S.demo_store()
+args = dict(assumptions=S.demo_assumptions(), price=S.demo_price(), ledger=S.load_ledger())
+card = S.analyze(store, cutoff=S.DEMO_CUTOFF, **args)
+replay = S.replay(card, store, **args)
+print(card['status'], card['card_sha256'], replay)

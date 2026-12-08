@@ -1,0 +1,26 @@
+{
+  "PYTHON_env_names": [
+    "PYTHONUNBUFFERED"
+  ],
+  "argv": [
+    "python3.12",
+    "-B",
+    "-"
+  ],
+  "changed": [],
+  "checkout_files": 622,
+  "checkout_unchanged": true,
+  "env": "inherited container env; PYTHONPATH removed; no PYTHONHASHSEED override",
+  "executable": "/usr/bin/python3.12",
+  "executable_sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f",
+  "exit": 0,
+  "label": "ex2_q05q07_world_postmortem",
+  "started_utc": "2026-12-08T06:58:07.830593+00:00",
+  "stderr_bytes": 0,
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stdin_bytes": 459,
+  "stdin_sha256": "80d5f547c129998bbc973c18348e37eb432d7fee8dad479bbd29bca2862b315d",
+  "stdout_bytes": 129,
+  "stdout_sha256": "18bfd276575e9a54a242a86ecbd585083a63ac75db3ed44e0060da5e5c8ccc20",
+  "wall_seconds": 3.229
+}

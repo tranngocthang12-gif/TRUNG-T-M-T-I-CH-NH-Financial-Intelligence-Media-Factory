@@ -1,0 +1,25 @@
+# CI tại HEAD 35a3b145bb1a0e955f603047b42539235395fa24 — đọc qua GitHub REST API, 2026-12-08 ~07:08Z
+PR #177: draft=true state=open head=35a3b145bb1a0e955f603047b42539235395fa24 base=a58c2d1ed0d6139fb7bafb3034523c9009d65353 (= main live) mergeable_state=unstable
+PR body: 'authored_by: ChatGPT (OpenAI)' ; 'reviewed_by:' (trống)
+
+## workflow runs (head_sha=HEAD)
+48005942547 Tests pull_request completed success 06:53:15Z→07:07:07Z
+48005942595 L-09 nguoi cham pull_request completed failure 06:53:15Z→06:53:25Z
+48005942840 L-09 nguoi cham pull_request_target completed failure 06:53:15Z→06:53:27Z
+
+## check runs
+147272050698 'Test bat buoc (chan merge)' success
+147272051357 'L-09 nguoi cham khac nha cung cap (pull_request)' failure
+147272051085 'L-09 nguoi cham khac nha cung cap (pull_request_target)' failure
+
+## Tests job 147272050698 — 13 bước chính đều success; dòng trích từ log (log 92446 B, sha256 369c166e8750cd0d86d589c138c59b5f842c1b331f1368b8723865676751bcd9, không đính kèm)
+python: /opt/hostedtoolcache/Python/3.12.16/x64
+1406 passed, 266 warnings, 1293 subtests passed in 704.55s (0:11:44)
+37 passed, 2 warnings, 12 subtests passed in 17.39s
+37 passed, 2 warnings, 12 subtests passed in 17.38s
+OK — 25 YAML hợp lệ, 20 năng lực, contract 25/25 theo kiến trúc hiện hành, cấu trúc bắt buộc đầy đủ (1 cảnh báo).
+OK — sổ chỉ-ghi-thêm, khớp Issue thật và có dấu nhận
+##[error] count: 0
+
+## L-09 jobs — lý do fail (log)
+L-09: chưa có người chấm — điền 'reviewed_by: <ghế khác nhà cung cấp>' sau khi chấm xong
