@@ -35,6 +35,7 @@ from .q0607.units import Quantity, Rounding, Unit
 ADAPTER_VERSION = "q08q10-slice-2"           # lệnh 12: miền 1+p/1+v, truyền lý do Q08→Q09, ngữ nghĩa g, đối soát lãi
 CARD_SCHEMA = "Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2"
 SUPERSEDED_SCHEMAS = ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v1",)
+RR_UNDEFINED_STATUS = "UNDEFINED_NONPOSITIVE_NOPAT"   # M1: RR = NR/NOPAT không xác định khi NOPAT <= 0 (không chia, không 0)
 BLOCKED_NOTES = {"UNKNOWN": "thiếu tham số cơ chế: không tính, không gán 0",
                  "OUTSIDE_DOMAIN": "ngoài miền mô hình tuyến tính (1+p > 0, 1+v > 0 mọi kỳ): không tính kịch bản, không clamp",
                  "UNSUPPORTED": "cơ chế không xác định cho exposure này: fail closed, không phải dữ liệu thiếu"}
@@ -451,6 +452,19 @@ def _typed(value, unit, period, avail, kind, ref):
             "period": period, "available_at": avail, "provenance": {"kind": kind, "ref": ref}}
 
 
+def _base_bridge_view(base_br):
+    """Cầu kỳ gốc trên thẻ. `fcff_bridge` chỉ phát `reinvestment_rate` khi NOPAT > 0; khi NOPAT <= 0 thẻ ghi RR null kèm
+    đúng một trường `reinvestment_rate_status`. Thiếu RR mà NOPAT > 0 là trái hợp đồng cầu: để KeyError nổi lên."""
+    out = {}
+    for k in ("ebit", "tax_rate", "nopat", "da", "capex", "delta_nwc", "fcff", "net_reinvestment", "reinvestment_rate",
+              "flags", "bridge_digest"):
+        if k == "reinvestment_rate" and k not in base_br and base_br["nopat"] <= 0:
+            out[k], out["reinvestment_rate_status"] = None, RR_UNDEFINED_STATUS
+        else:
+            out[k] = base_br[k]
+    return out
+
+
 def analyze(store, *, cutoff, assumptions, price, ledger):
     """Thẻ phân tích synthetic có phiên bản. Read-only: không ghi store, không sửa đầu vào."""
     card = {"schema": CARD_SCHEMA, "adapter_version": ADAPTER_VERSION, "limits": dict(LIMITS)}
@@ -470,7 +484,10 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
         try:
             if ts(price["available_at"]) > cut:
                 blocked.append("AS_OF_VIOLATION:price")
-            if date.fromisoformat(valuation_date) > cut.date() or valuation_date < BASE_END:
+            price_day = date.fromisoformat(valuation_date)
+            if price_day.isoformat() != valuation_date:      # M1: chỉ nhận YYYY-MM-DD chính tắc (round-trip như iso_date)
+                raise ValueError("price_date không chính tắc")
+            if price_day > cut.date() or price_day < date.fromisoformat(BASE_END):   # so theo lịch, biên đóng
                 blocked.append("AS_OF_VIOLATION:price_date")
         except (ValueError, TypeError, KeyError):
             blocked.append("METADATA_INVALID:price")
@@ -530,8 +547,7 @@ def analyze(store, *, cutoff, assumptions, price, ledger):
         p = a["scenarios"][sid]
         mechs[sid] = dict(p, hedge_ratio=a["A_HEDGE_RATIO"], hedge_periods=a["hedge_periods"])
     q08 = {"mechanism_version": M.MECHANISM_VERSION, "causal_status": M.CAUSAL_STATUS,
-           "base_bridge": {k: base_br[k] for k in ("ebit", "tax_rate", "nopat", "da", "capex", "delta_nwc", "fcff",
-                                                   "net_reinvestment", "reinvestment_rate", "flags", "bridge_digest")},
+           "base_bridge": _base_bridge_view(base_br),
            "level_basis": "FY2025_STRUCTURE_HELD", "exposure_scaling": "NOT_APPLIED",
            "shock": {"fx": a["A_FX_SHOCK"], "fx_base": a["A_FX_BASE"], "rate": a["A_RATE_SHOCK"],
                      "start": "FY2026", "label": "SCENARIO_ASSUMPTION_NOT_FORECAST"},
