@@ -89,6 +89,8 @@ Hợp đồng ghép nối tối thiểu và ma trận 12 năng lực nằm trong
 
 Đây là bản bàn giao sử dụng kiến trúc hiện có, không phải kiến trúc thứ hai hoặc tiêu chuẩn nghiệm thu mới. Q03/Q04 giữ nghĩa vụ lịch sử theo thời điểm. Các kết luận bị STOP phải giữ nguyên; nếu sau này có điều kiện thực sự mới, mở đúng phạm vi theo lệnh riêng, không hồi tố.
 
+**Đề xuất chẩn đoán BCTC hồi cứu và đối chiếu hai đầu — [ADR-0040](adr/ADR-0040-chan-doan-hoi-cuu-bctc-va-doi-chieu-hai-dau.md), PROPOSED:** lệnh Owner 08/12/2026, một đợt nghiên cứu hữu hạn ngoài kho, chẩn đoán thành phần cạnh Q15 và nghiên cứu Q06/Q08/Q11; không dùng cổng legacy để gọi chấm LLM là phép thử tay. Chuẩn bị giao thức/công cụ/kiểm kê nguồn trước; chỉ chạy dự báo/chấm sau ADR hiệu lực và khóa riêng đã phản biện, không thay Q15 R0, L-05/L-06, Q17, Ledger, REAL/PIT hoặc trạng thái năng lực. Không giá, hành động, engine/Q-ID mới; chỉ bằng chứng chẩn đoán, NOT_RUN / NOT_VALIDATED. Giữ M1 và các nghĩa vụ đến hạn.
+
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 
 Phần dưới bảo tồn quyết định và lý do trước ADR-0030. Các câu như “không định giá”, “chỉ Claude/Grok”, “không thêm năng lực” hoặc mục tiêu/đường vốn trong v3.0 không được dùng ngoài phạm vi lịch sử đã ghi. Với làn mới, áp dụng A/B và bảng thay thế ADR-0030; với hồ sơ/đo lường đã khóa, áp dụng các giao thức cũ còn hiệu lực. Không coi phần này là một kiến trúc hiện hành thứ hai.
