@@ -89,6 +89,8 @@ Hợp đồng ghép nối tối thiểu và ma trận 12 năng lực nằm trong
 
 Đây là bản bàn giao sử dụng kiến trúc hiện có, không phải kiến trúc thứ hai hoặc tiêu chuẩn nghiệm thu mới. Q03/Q04 giữ nghĩa vụ lịch sử theo thời điểm. Các kết luận bị STOP phải giữ nguyên; nếu sau này có điều kiện thực sự mới, mở đúng phạm vi theo lệnh riêng, không hồi tố.
 
+**Đề xuất bảo trì native M2-C — [ADR-0039](adr/ADR-0039-bao-tri-loi-native-co-chung-cu.md), PROPOSED:** M1 #178 đã hoàn thành; chỉ một phạm vi prospective DATE-Q05/NAD-D1/ID-1 trên lõi native tối thiểu, bảo toàn V3/pin/replay, không cứu candidate STOP/PARKED. L-09/CI/Owner merge và exact precode/runtime/expected/holdout/slot riêng trước BUILD. Không wrapper/engine/Q-ID, không tự mở schema/REAL, B1–B4/Q15 hay sửa M1. DESIGN ONLY / NOT_IMPLEMENTED / NOT_VALIDATED. ADR-0040 #179 đã gộp về thiết kế riêng; đoạn PROPOSED kế tiếp giữ lịch sử điều kiện trước merge.
+
 **Đề xuất chẩn đoán BCTC hồi cứu và đối chiếu hai đầu — [ADR-0040](adr/ADR-0040-chan-doan-hoi-cuu-bctc-va-doi-chieu-hai-dau.md), PROPOSED:** lệnh Owner 08/12/2026, một đợt nghiên cứu hữu hạn ngoài kho, chẩn đoán thành phần cạnh Q15 và nghiên cứu Q06/Q08/Q11; không dùng cổng legacy để gọi chấm LLM là phép thử tay. Chuẩn bị giao thức/công cụ/kiểm kê nguồn trước; chỉ chạy dự báo/chấm sau ADR hiệu lực và khóa riêng đã phản biện, không thay Q15 R0, L-05/L-06, Q17, Ledger, REAL/PIT hoặc trạng thái năng lực. Không giá, hành động, engine/Q-ID mới; chỉ bằng chứng chẩn đoán, NOT_RUN / NOT_VALIDATED. Giữ M1 và các nghĩa vụ đến hạn.
 
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
