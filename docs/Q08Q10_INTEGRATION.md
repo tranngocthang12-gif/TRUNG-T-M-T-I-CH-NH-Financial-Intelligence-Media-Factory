@@ -428,3 +428,33 @@ truyền chênh lệch vào FCFF hay WACC.
 ## 12. Scope reduction B2 after the one repair round (architect, OpenAI)
 
 On `7b9cd59`, the optional numeric counterfactual mapping still divides by `A_ROIC_NEW`. With zero ROIC it raises `ZeroDivisionError` in the consumer; negative ROIC produces a negative conditional ratio while the constrained solver refuses that domain. Do not start another general repair round. Narrow the diagnostic output instead: retain the FCFF growth, first-step NOPAT growth, conceptual conditions and counterexample, but omit both numeric RR/ROIC mappings (null with reasons; `NOT_COMPUTED_SCOPE_REDUCED`). This supersedes only the optional numeric mapping in section 10.3. Keep the main DCF and constrained solver unchanged. This is not an economic validation. Existing candidate cards retain their original code pins; changed running code must not repin them. Existing locked tests remain unchanged; two new regression tests cover zero/negative ROIC and positive control. No decision, real data, ledger or capital authorization is added.
+
+## 13. Bảo trì M1 (08/12/2026): NOPAT₀ ≤ 0 và ngày giá chính tắc (giữ nguyên §1–12)
+
+- **Căn cứ:** ADR-0030 §1, §7, §8 và L-07, L-10. Đây là sửa lỗi tuân thủ hợp đồng đã khóa (§3.1, §3.5, §6, §10.1, §10.2), không mở năng lực mới. Lệnh và điều kiện: #148/7515844631 III.1, #7516095451, #7517873880.
+- **Kỳ vọng:** lấy từ khóa công khai độc lập `GROK_Q08_NATIVE_MAINTENANCE_PRECODE_20261208` (ZIP SHA-256 `512323829e33…4b73`), khóa trước mã. Trên base `e035def` khóa này cho 8 xanh và 6 đỏ.
+- **NOPAT₀ ≤ 0:**
+  - Trước: `fcff_bridge` chỉ phát `reinvestment_rate` khi NOPAT > 0, còn adapter lấy cứng khóa này nên ném `KeyError`.
+  - Nay `q08.base_bridge.reinvestment_rate` = `null`, kèm đúng một trường `reinvestment_rate_status` = `UNDEFINED_NONPOSITIVE_NOPAT`, và chỉ khi NOPAT ≤ 0. Không chia, không điền 0.
+  - Thiếu RR mà NOPAT > 0 vẫn là lỗi (không gắn nhãn).
+  - Q08 giữ số cầu, cờ `BASE_FCFF_NONPOSITIVE` và ba kịch bản `OK` (miền §10.1 không thu hẹp).
+  - Q09 mỗi kịch bản là `UNSUPPORTED` "NOPAT kỳ gốc không dương: ngoài miền value-driver", không xuôi/ngược/đối soát/nhạy.
+  - `baseline_main` theo miền FCFF riêng của nó: FCFF ≤ 0 ⇒ `BASELINE_REJECTS_NONPOSITIVE_FCFF`.
+  - Ưu tiên `NOT_COMPUTED_Q08_*` (§10.2) giữ nguyên.
+- **Ngày giá:**
+  - `price_date` chỉ nhận `YYYY-MM-DD` chính tắc (round-trip như `facts_v2.iso_date`, `valuation_constrained._date`), và so theo lịch, không theo thứ tự chuỗi.
+  - Biên đóng: bằng `2025-12-31` (stub 0) và bằng ngày cutoff vẫn hợp lệ.
+  - Trước mốc hoặc sau cutoff ⇒ `AS_OF_VIOLATION:price_date`.
+  - Dạng không chính tắc (`20260414`, `20250601`, `2026-W16-2`, ngày không tồn tại, có ký tự thừa) ⇒ `METADATA_INVALID:price` ngay tại cổng giá, stub `null`, không lý do hạ lưu `fcff_bridge`.
+  - Lỗi giả định độc lập (ví dụ `MISSING_INPUT:A_WACC`) được báo cùng, không che lỗi ngày.
+  - Chuỗi gốc giữ nguyên trong `as_of.valuation_date`, không chuẩn hóa ngầm.
+- **Phiên bản:** giữ thẻ `Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2` và adapter `q08q10-slice-2` theo khóa (#7515671025 §3).
+  - Thẻ lãi giữ nguyên nghĩa và byte, trừ pin mã và `card_sha256`.
+  - Nhánh NOPAT ≤ 0 trước đây không phát thẻ.
+  - Ngày không chính tắc trước đây ra thẻ `BLOCKED` sai tầng; nay bị chặn đúng cổng.
+  - Byte mã đổi, nên thẻ cũ phát lại ra `RUNNING_CODE_DIFFERS`. Không repin; thẻ cũ được giữ.
+- **Phạm vi:**
+  - Chỉ sửa `decision_support/q08q10_slice.py`, `tests/test_q08q10_slice.py` và tài liệu này.
+  - Không sửa `valuation_constrained`, `macro_bridge`, `q0607/` (12 pin không đổi), CI, oracle hay expected lịch sử.
+  - Test thêm vào tệp hiện có: lớp `M1MaintenanceLockTests` (14 ca của khóa công khai, cộng replay/tamper thẻ NOPAT ≤ 0 và chốt chặn trạng thái).
+- **Giới hạn:** chẩn đoán synthetic, không thẩm định kinh tế. Holdout độc lập Gemini, L-09 khác nhà cung cấp đúng HEAD, CI và Owner merge vẫn bắt buộc. Không quyết định, dữ liệu thật, sổ hay vốn.
