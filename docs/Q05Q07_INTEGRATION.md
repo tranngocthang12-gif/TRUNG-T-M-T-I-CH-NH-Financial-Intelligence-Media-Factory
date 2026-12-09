@@ -100,3 +100,51 @@ Holdout Gemini (raw 28/36, diag 36/36) chỉ dùng hồi quy ngoài kho. **Khôn
 - **Market V3:** vẫn một `period`/`available_at`; mốc riêng nằm ở bản ghi lát cắt (khai báo interface v2), không ở case evaluator.
 - **ADV:** cửa sổ ADV vẫn không đi vào case V3 (B5), chỉ được kiểm ở cổng.
 - **Phạm vi thử:** chỉ dữ liệu synthetic; không đo hiệu quả kinh tế.
+
+## 5. Adapter v3 (`q05q07-slice-3`) — biên ngày lịch DATE-Q05 (prospective)
+Căn cứ: #148/7542444533 §§2–3 (phạm vi đã phân xử) và #148/7543103199 §2 (lệnh BUILD); hợp đồng công khai DATE-Q05
+(`PROSPECTIVE_DATE_Q05_CONTRACT.md` `2c591d88…`) và runner gốc (`4484c51e…`). Chỉ đổi biên nhận ngày lịch ở tầng khai báo
+và danh tính/phiên bản adapter. Không đổi wire schema, `PROJECTION_RULE`, V3 `q0607` (12/12 pin), Q08, M1 hay tập import.
+
+### 5.1 Quy tắc ngày lịch chính tắc
+- Bốn trường ngày, năm vị trí trường–mục đích: `declaration.period` (ENTRY và EXIT), `portfolio.period` (ENTRY),
+  `adv_value.window_start` và `adv_value.window_end` (ENTRY, chỉ khi `adv_value` khác `None`).
+- Hợp lệ khi và chỉ khi giá trị là `str` ASCII đúng mẫu `YYYY-MM-DD` (10 ký tự), là ngày Gregorian có thật và khứ hồi đúng
+  `date.fromisoformat(v).isoformat() == v`. `YYYY-02-29` chỉ được nhận ở năm nhuận Gregorian (2000, 2024, 2028; không 1900, 2100).
+- Mọi vi phạm ⇒ đúng một mã `DECLARATION_SCHEMA_INVALID`: basic `YYYYMMDD`, ISO week (`YYYY-Www-D`, `YYYYWwwD`), thiếu số 0,
+  có giờ/múi giờ, khoảng trắng/xuống dòng, dấu `/`, chuỗi rỗng, chữ số không ASCII, ngày không tồn tại, thiếu khóa, sai kiểu
+  JSON (`None`, số, bool, list, dict).
+- Không chuẩn hóa: không đổi chuỗi thô, không sửa dict của caller. `inputs.declaration_sha256` vẫn là `jsha` của khai báo
+  nguyên trạng (biểu diễn canon JSON hiện có, không phải lưu giữ byte vận chuyển thô).
+
+### 5.2 Ngắt mạch có chủ đích và phần giữ nguyên
+- Tầng khai báo trả `DECLARATION_SCHEMA_INVALID` ⇒ `market_gate` dừng trước mọi kiểm hạ lưu (kể cả khi `decision_at` lỗi):
+  `BLOCKED`, `binding`/`adv_money`/`market_projection` là `None`, không dựng `Market`. Trong `decide`: 0 lần gọi evaluator,
+  0 bản ghi V3, không khóa giả thuyết; `slice_log` vẫn nhận đúng một bản ghi chặn có trace (`NOT_QUALIFIED` /
+  `MARKET_GATE_BLOCKED`). `run_k5` vẫn chạy trước `market_gate` như v2 (không tuyên bố K5 không được gọi).
+- EXIT: cổng thoát bị chặn ⇒ không gắn giá thoát (`EXIT_PRICE_NOT_BOUND`), không đủ điều kiện chấm; hậu kiểm không thiết kế lại.
+- Giữ nguyên: tiền kiểm D2 `INPUT_NOT_CANONICAL` (NaN/Inf); `adv_value = None` ⇒ `ADV_MONEY_NOT_DECLARED`; trên ngày chính tắc,
+  các mã ngữ nghĩa `ADV_WINDOW_INVALID`, `PORTFOLIO_PERIOD_NOT_MARKET_PERIOD`, `WINDOW_END_NOT_MARKET_PERIOD`, các mốc
+  available/known/cutoff/độ tươi, K5 và `DECISION_TIME_INVALID`.
+
+### 5.3 Bất tương thích prospective, phiên bản và replay
+- Đây là thay đổi **bất tương thích chiều vào** so với v2: có khai báo v2 từng được nhận (ví dụ `adv_value.window_start =
+  "20260316"` dẫn tới `PAPER_QUALIFIED_SYNTHETIC_ONLY`) nay bị chặn. Vì vậy `ADAPTER_VERSION` = `q05q07-slice-3` và
+  `code_identity()` = `q05q07-slice-3:<sha16>`; năm wire schema giữ nguyên vì cấu trúc bản ghi không đổi.
+- Hậu kiểm: `adapter_code` = `MATCH` khi và chỉ khi **cả** `adapter_version` **lẫn** `adapter_sha256` của bản ghi khớp mã đang
+  chạy; ngược lại `RUNNING_CODE_DIFFERS` ⇒ `NOT_ELIGIBLE`. Vẫn đánh giá đủ 6 chiều; `NOT_ELIGIBLE` không che `VETO`.
+- Bản ghi v2 lưu giữ (#162) replay dưới v3: `RUNNING_CODE_DIFFERS`/`NOT_ELIGIBLE`, không đủ điều kiện chấm, **không repin**.
+  Bản ghi v2 từng lọt ngày không chính tắc còn nhận `market_gate_replay` `MISMATCH` ⇒ `VETO`. Lỗi R5 JSON thô của Q07 giữ
+  nguyên, không sửa ở đây.
+
+### 5.4 Rollback
+- Hoàn tác riêng delta ba tệp về base `ee1687a7…` khôi phục `q05q07_slice.py` SHA-256 `55e4fbe1…` (v2). Dưới bản hoàn tác,
+  bản ghi #162 chuẩn replay khớp `postmortem_sha256` `fe77a35f…`; bản ghi sinh dưới v3 thành `RUNNING_CODE_DIFFERS` /
+  `NOT_ELIGIBLE`. Không migration dữ liệu, không viết lại bản ghi cũ ở cả hai chiều.
+
+### 5.5 Kiểm thử và giới hạn
+- Nối thêm lớp `DATE_Q05_NgayChinhTac` vào cuối `tests/test_q05q07_d1d2.py`; 30 phương thức / 29 test lịch sử giữ nguyên
+  byte tiền tố. Chạy bằng pytest như CI; chế độ script `python tests/test_q05q07_d1d2.py` dừng ở `unittest.main()` lịch sử nên
+  chỉ chạy 29 test cũ.
+- Chỉ synthetic; không đo hiệu quả kinh tế (`economic_edge = NOT_VALIDATED`); không phải dữ liệu thật/PIT. Chưa nghiệm thu:
+  cần chấm độc lập (public 16/16 và đề kín), CI và review L-09 khác hãng trên đúng HEAD; chỉ Owner merge.

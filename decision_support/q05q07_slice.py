@@ -17,6 +17,11 @@ source_available, received, recorded; receipt; checkpoint; as-of K5; cutoff gố
 gốc) và danh mục (kỳ, available_at, nguồn gốc); không dùng giờ nguồn để hợp thức revision ghi muộn; độ tươi từng thành
 phần theo đúng rules của evaluator; chỉ chiếu sang Market V3 khi trung thực (ảnh chụp đầy đủ tại mốc muộn nhất).
 D2 kiểm chuỗi thập phân chuẩn/miền/biểu diễn trước mọi chuyển đổi và trả chẩn đoán có cấu trúc khi đầu vào không canon.
+
+Adapter v3 (DATE-Q05, docs/Q05Q07_INTEGRATION.md §5): tầng khai báo chỉ nhận ngày lịch chính tắc ASCII `YYYY-MM-DD`
+có thật (Gregorian, khứ hồi đúng từng ký tự) tại declaration.period (ENTRY/EXIT), portfolio.period và
+adv_value.window_start/window_end (ENTRY, khi adv_value khác None); sai ⇒ đúng một mã DECLARATION_SCHEMA_INVALID,
+không chuẩn hóa, không sửa dict của caller. Hậu kiểm chỉ coi adapter_code MATCH khi CẢ phiên bản lẫn SHA-256 mã khớp.
 """
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -34,7 +39,7 @@ from .q0607.hypothesis import HypothesisLedger
 from .q0607.paper import DecisionLog, Market, PaperDesk
 from .q0607.postmortem import postmortem as v3_postmortem
 
-ADAPTER_VERSION = "q05q07-slice-2"
+ADAPTER_VERSION = "q05q07-slice-3"
 SLICE_SCHEMA = "Q05Q07_SLICE_DECISION_v2"
 PM_SCHEMA = "Q05Q07_SLICE_POSTMORTEM_v2"
 DECL_SCHEMA = "Q05Q07_MARKET_DECLARATION_v2"
@@ -64,6 +69,8 @@ _MISSING = object()
 # D2: miền khai báo (không phải luật kinh tế); số tiền/giá là chuỗi thập phân chuẩn ASCII, không số mũ, không -0.
 _NUM_RE = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?", re.ASCII)
 MAX_NUM_CHARS = 1000
+# DATE-Q05: ngày khai báo là chuỗi ASCII YYYY-MM-DD đúng 10 ký tự (không basic/ISO week/giờ/khoảng trắng/chữ số Unicode).
+_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 MAX_PRICE = Decimal(10) ** 12          # VND / cổ phiếu
 MAX_MONEY = Decimal(10) ** 18          # VND
 MAX_QUANTITY = 10 ** 12                # cổ phiếu (< 2**53: float hóa không mất chính xác)
@@ -123,6 +130,17 @@ def _rules(rules):
     return {"max_quote_age_hours": q, "max_market_age_days": m} if ok else None
 
 
+def _canonical_date(value):
+    """DATE-Q05: True khi và chỉ khi `value` là str ASCII YYYY-MM-DD, là ngày Gregorian có thật và khứ hồi đúng
+    (`date.fromisoformat(v).isoformat() == v`). Chỉ kiểm, không chuẩn hóa: '20260316' không bao giờ thành '2026-03-16'."""
+    if type(value) is not str or not _DATE_RE.fullmatch(value):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
 def _iso(stamp):
     return None if stamp is None else stamp.isoformat()
 
@@ -160,16 +178,15 @@ def run_k5(bundle):
 
 
 def _decl_problems(decl, purpose):
-    """Khai báo v2: đúng tập trường; chuỗi mốc thời gian parse được. Số KHÔNG kiểm kiểu ở đây (D2 kiểm riêng, có mã)."""
+    """Khai báo v2: đúng tập trường; chuỗi mốc thời gian parse được; ngày lịch chính tắc YYYY-MM-DD (DATE-Q05, adapter v3).
+    Số KHÔNG kiểm kiểu ở đây (D2 kiểm riêng, có mã). Mọi vi phạm ⇒ đúng một mã DECLARATION_SCHEMA_INVALID."""
     top = TOP_KEYS | ({"adv_value", "portfolio"} if purpose == "ENTRY" else set())
     if (not isinstance(decl, dict) or set(decl) != top or decl.get("schema") != DECL_SCHEMA
             or decl.get("purpose") != purpose):
         return ["DECLARATION_SCHEMA_INVALID"]
     if not all(isinstance(decl.get(k), str) and decl[k] for k in ("entity", "venue", "k5_ticker", "period")):
         return ["DECLARATION_SCHEMA_INVALID"]
-    try:
-        date.fromisoformat(decl["period"])
-    except ValueError:
+    if not _canonical_date(decl["period"]):
         return ["DECLARATION_SCHEMA_INVALID"]
     p = decl.get("price")
     if (not isinstance(p, dict) or set(p) != PRICE_KEYS
@@ -179,16 +196,15 @@ def _decl_problems(decl, purpose):
         adv = decl["adv_value"]
         if adv is not None and (not isinstance(adv, dict) or set(adv) != ADV_KEYS
                                 or not all(isinstance(adv[k], str) for k in ADV_KEYS - {"value"})
-                                or _instant(adv["available_at"]) is None):
+                                or _instant(adv["available_at"]) is None
+                                or not _canonical_date(adv["window_start"]) or not _canonical_date(adv["window_end"])):
             return ["DECLARATION_SCHEMA_INVALID"]
         pf = decl["portfolio"]
         if (not isinstance(pf, dict) or set(pf) != PORTFOLIO_KEYS
                 or not all(isinstance(pf[k], str) for k in ("period", "available_at", "evidence", "provenance"))
                 or _instant(pf["available_at"]) is None):
             return ["DECLARATION_SCHEMA_INVALID"]
-        try:
-            date.fromisoformat(pf["period"])
-        except ValueError:
+        if not _canonical_date(pf["period"]):
             return ["DECLARATION_SCHEMA_INVALID"]
     return []
 
@@ -495,7 +511,8 @@ class Slice:
         a["content_hash"] = "MATCH" if jsha(body) == slice_record.get("lock_sha256") else "MISMATCH"
         a["retained_lock"] = (self.slice_log.retained_status(slice_record.get("lock_sha256"), slice_pin)
                               if use_slice_log else "NOT_PROVIDED")
-        a["adapter_code"] = "MATCH" if slice_record.get("adapter_sha256") == adapter_sha256() else "RUNNING_CODE_DIFFERS"
+        a["adapter_code"] = ("MATCH" if slice_record.get("adapter_version") == ADAPTER_VERSION
+                             and slice_record.get("adapter_sha256") == adapter_sha256() else "RUNNING_CODE_DIFFERS")
         inputs = slice_record.get("inputs") or {}
         same = (bundle_digest(retained_k5_bundle) == inputs.get("k5_bundle")
                 and jsha(declaration) == inputs.get("declaration_sha256") and jsha(mapping) == inputs.get("mapping_sha256"))
