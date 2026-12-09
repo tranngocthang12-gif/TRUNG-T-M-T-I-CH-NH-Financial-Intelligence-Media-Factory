@@ -104,6 +104,8 @@ Hợp đồng ghép nối tối thiểu và ma trận 12 năng lực nằm trong
 
 Không đổi quyền Owner, mọi khóa an toàn, giao thức Ledger/legacy, QĐ-B1 hoặc thứ tự INTEGRATE. Không coi mô tả này là quyền BUILD hoặc kết quả đã triển khai.
 
+**Đề xuất bảo trì Q07 direct-only V4 — [ADR-0041](adr/ADR-0041-q07-direct-v4-replay-ben-vung.md), PROPOSED:** opt-in bản ghi synthetic trực tiếp, ingress/replay cấu trúc tách custody độc lập, hậu kiểm bền vững, giữ V3 và pin lịch sử; đúng năm đường tối đa, 21 nghĩa vụ active/3 outer excluded, không sửa DATE/Q08/outer Slice hoặc hồi sinh M2-C/Q12. Chỉ xét Owner merge sau kiểm nhận actual Claude source/caller/custody và CI/L-09; sau hiệu lực vẫn cần exact lock, seal và lệnh BUILD riêng. DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED.
+
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 
 Phần dưới bảo tồn quyết định và lý do trước ADR-0030. Các câu như “không định giá”, “chỉ Claude/Grok”, “không thêm năng lực” hoặc mục tiêu/đường vốn trong v3.0 không được dùng ngoài phạm vi lịch sử đã ghi. Với làn mới, áp dụng A/B và bảng thay thế ADR-0030; với hồ sơ/đo lường đã khóa, áp dụng các giao thức cũ còn hiệu lực. Không coi phần này là một kiến trúc hiện hành thứ hai.
