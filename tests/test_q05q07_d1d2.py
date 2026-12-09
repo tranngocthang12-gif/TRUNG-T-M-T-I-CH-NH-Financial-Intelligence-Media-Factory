@@ -340,3 +340,235 @@ class T_TamperReplay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# ======================================================================================================================
+# DATE-Q05 (adapter q05q07-slice-3): ngày lịch chính tắc YYYY-MM-DD tại tầng khai báo. CHỈ NỐI THÊM; 30 phương thức /
+# 29 test lịch sử ở trên giữ nguyên byte. Chạy bằng pytest như CI (chế độ script dừng ở unittest.main() lịch sử phía trên).
+# Hợp đồng: docs/Q05Q07_INTEGRATION.md §5. SYNTHETIC ONLY; không phải holdout; không cộng với bộ khác thành mẫu số chung.
+# ======================================================================================================================
+from decision_support.decision import evaluate_case                     # noqa: E402
+from test_q05q07_slice import POLICY, POLICY_PIN                        # noqa: E402
+
+DQ05_BAD_STRINGS = (
+    "20260414", "2026-W16-2", "2026W162", "2026-02-29", "1900-02-29", "2026-04-31", "2026-13-01", "2026-00-10",
+    "2026-4-14", "2026-04-14\n", " 2026-04-14", "2026-04-14 ", "2026-04-14T00:00:00Z", "2026/04/14", "",
+    "２０２６-04-14", "٢٠٢٦-٠٤-١٤",
+)
+DQ05_BAD_TYPES = (None, 20260414, True, False, ["2026-04-14"], {"d": "2026-04-14"}, 2026.0414)
+DQ05_ENTRY_FIELDS = {
+    "declaration.period": lambda d, v: d.update(period=v),
+    "portfolio.period": lambda d, v: d["portfolio"].update(period=v),
+    "adv_value.window_start": lambda d, v: d["adv_value"].update(window_start=v),
+    "adv_value.window_end": lambda d, v: d["adv_value"].update(window_end=v),
+}
+
+
+def dq05_spy_decide(w, decl, *, decision_at=None, mapping=None):
+    """Quyết định trên một Slice mới có evaluator đếm số lần gọi; trả (rec, v3rec, số gọi, slice +, v3 +, đã khóa)."""
+    calls = []
+
+    def ev(*a, **k):
+        calls.append(1)
+        return evaluate_case(*a, **k)
+
+    sl = S.Slice(store=w.store, template=TEMPLATE, policy=POLICY, evaluate_case=ev, enabled=F.FULL, policy_pin=POLICY_PIN)
+    sl.register_hypothesis(w.h)
+    s0, v0 = len(sl.slice_log.entries), len(sl.v3_log.entries)
+    args = dict(w.args)
+    if decision_at is not None:
+        args["decision_at"] = decision_at
+    rec, v3rec = sl.decide(k5_bundle=w.bundle, declaration=decl, mapping=w.mapping if mapping is None else mapping,
+                           hypothesis=w.h, **args)
+    return rec, v3rec, len(calls), len(sl.slice_log.entries) - s0, len(sl.v3_log.entries) - v0, w.h.id in sl.ledger.locked
+
+
+class DATE_Q05_NgayChinhTac(unittest.TestCase):
+    def assert_schema_refusal(self, w, decl, **kw):
+        raw = copy.deepcopy(decl)
+        rec, v3rec, calls, s_add, v_add, locked = dq05_spy_decide(w, decl, **kw)
+        g = rec["market_gate"]
+        self.assertEqual(decl, raw)                                   # không chuẩn hóa, không sửa dict của caller
+        self.assertEqual(rec["schema"], S.SLICE_SCHEMA)
+        self.assertEqual(rec["status"], "NOT_QUALIFIED")
+        self.assertEqual(rec["status_reasons"], ["MARKET_GATE_BLOCKED"])
+        self.assertEqual(g["status"], "BLOCKED")
+        self.assertEqual(g["reasons"], ["DECLARATION_SCHEMA_INVALID"])
+        for k in ("binding", "adv_money", "market_projection"):
+            self.assertIsNone(g[k])
+        self.assertIsNone(v3rec)
+        self.assertIsNone(rec["v3"])
+        self.assertEqual((calls, s_add, v_add, locked), (0, 1, 0, False))   # 1 bản ghi chặn có trace, không hơn
+        self.assertEqual(rec["inputs"]["declaration_sha256"], S.jsha(raw))
+        json.dumps(rec, allow_nan=False)
+
+    def test_DQ05_01_bon_truong_ENTRY_tu_choi_ngay_khong_chinh_tac(self):
+        w = World(decide=False)
+        for field, setter in DQ05_ENTRY_FIELDS.items():
+            for bad in DQ05_BAD_STRINGS + DQ05_BAD_TYPES:
+                with self.subTest(field=field, value=bad):
+                    d = copy.deepcopy(w.decl)
+                    setter(d, bad)
+                    self.assert_schema_refusal(w, d)
+                    gate, market = S.market_gate(S.run_k5(w.bundle)[0], w.bundle, d, w.mapping, entity=F.ENTITY,
+                                                 at=F.DECISION_AT, purpose="ENTRY", rules=TEMPLATE["rules"])
+                    self.assertEqual(gate["reasons"], ["DECLARATION_SCHEMA_INVALID"])
+                    self.assertIsNone(market)
+
+    def test_DQ05_02_lo_hong_BUY_window_start_basic_va_week_da_dong(self):
+        for bad in ("20260316", "2026-W12-1", "2026W121"):
+            with self.subTest(window_start=bad):
+                w = World(decide=False, decl_kw={"adv_kw": {"window_start": bad}})
+                self.assertEqual(w.decl["adv_value"]["window_start"], bad)
+                self.assert_schema_refusal(w, w.decl)
+
+    def test_DQ05_03_thieu_khoa_ngay(self):
+        w = World(decide=False)
+        for name, mut in (("period", lambda d: d.pop("period")), ("pf", lambda d: d["portfolio"].pop("period")),
+                          ("start", lambda d: d["adv_value"].pop("window_start")),
+                          ("end", lambda d: d["adv_value"].pop("window_end"))):
+            with self.subTest(missing=name):
+                d = copy.deepcopy(w.decl)
+                mut(d)
+                self.assert_schema_refusal(w, d)
+
+    def test_DQ05_04_EXIT_period_tu_choi_va_khong_gan_gia_thoat(self):
+        w = World()
+        F.publish_fy2026(w.store, w.meta, w.versions)
+        xb, xd0 = w.exit(1.20)
+        rep, err = S.run_k5(xb)
+        for bad in DQ05_BAD_STRINGS + DQ05_BAD_TYPES:
+            with self.subTest(value=bad):
+                xd = copy.deepcopy(xd0)
+                xd["period"] = bad
+                raw = copy.deepcopy(xd)
+                gx, mx = S.market_gate(rep, xb, xd, w.mapping, entity=F.ENTITY, at=F.REVIEW_AT, purpose="EXIT",
+                                       rules=TEMPLATE["rules"], k5_error=err)
+                self.assertEqual((gx["status"], gx["reasons"], gx["binding"], mx),
+                                 ("BLOCKED", ["DECLARATION_SCHEMA_INVALID"], None, None))
+                if bad in DQ05_BAD_STRINGS[:4] + ("",):              # hậu kiểm đầy đủ trên tập đại diện (tốn thời gian)
+                    pm = w.slice.postmortem(slice_record=w.rec, v3_record=w.v3rec, hypothesis=w.h, review_at=F.REVIEW_AT,
+                                            retained_k5_bundle=w.bundle, declaration=w.decl, mapping=w.mapping,
+                                            exit_bundle=xb, exit_declaration=xd)
+                    self.assertEqual(pm["exit_gate"], gx)
+                    self.assertIn("EXIT_PRICE_NOT_BOUND", pm["labels"])
+                    self.assertFalse(pm["grading_eligible"])
+                    self.assertFalse(pm["consistent_with_predictions"])
+                self.assertEqual(xd, raw)
+
+    def test_DQ05_05_ngay_chinh_tac_bien_van_duong(self):
+        for kw in ({"window_start": "2026-04-14"}, {"window_start": "2024-02-29"}, {"window_start": "2000-02-29"}):
+            with self.subTest(adv_kw=kw):
+                w = World(decl_kw={"adv_kw": kw})
+                self.assertEqual(w.rec["status"], S.QUALIFIED, w.rec["market_gate"]["reasons"])
+                self.assertEqual(w.v3rec["intent"], "BUY")
+        w = World()
+        self.assertEqual((w.rec["status"], w.v3rec["intent"], w.v3rec["eligible_quantity"]), (S.QUALIFIED, "BUY", 130600))
+        self.assertEqual(len(w.v3rec["fact_version_ids"]), 32)
+
+    def test_DQ05_06_giu_ma_ngu_nghia_va_D2_tren_ngay_chinh_tac(self):
+        w = World(decide=False)
+        cases = (
+            (lambda d: d["adv_value"].update(window_end="2026-04-13"), ["ADV_WINDOW_INVALID"]),
+            (lambda d: d["adv_value"].update(window_start="2026-04-20"), ["ADV_WINDOW_INVALID"]),
+            (lambda d: d["adv_value"].update(basis="OTHER_BASIS"), ["ADV_WINDOW_INVALID"]),
+            (lambda d: d["portfolio"].update(period="2026-04-13"), ["PORTFOLIO_PERIOD_NOT_MARKET_PERIOD"]),
+            (lambda d: d.update(adv_value=None), ["ADV_MONEY_NOT_DECLARED"]),
+        )
+        for i, (mut, want) in enumerate(cases):
+            with self.subTest(case=i):
+                d = copy.deepcopy(w.decl)
+                mut(d)
+                rec, v3rec, calls, s_add, v_add, locked = dq05_spy_decide(w, d)
+                self.assertEqual(rec["market_gate"]["reasons"], want)
+                self.assertEqual((v3rec, calls, v_add, locked), (None, 0, 0, False))
+        d = copy.deepcopy(w.decl)
+        d["period"] = "2026-04-13"
+        d["adv_value"]["window_end"] = "2026-04-13"
+        d["portfolio"]["period"] = "2026-04-13"
+        rec = dq05_spy_decide(w, d)[0]
+        self.assertIn("WINDOW_END_NOT_MARKET_PERIOD", rec["market_gate"]["reasons"])
+        self.assertNotIn("DECLARATION_SCHEMA_INVALID", rec["market_gate"]["reasons"])
+        for bad in (float("nan"), float("inf")):
+            with self.subTest(d2=bad):
+                d = copy.deepcopy(w.decl)
+                d["adv_value"]["window_start"] = bad
+                diag, v3rec, calls, s_add, v_add, locked = dq05_spy_decide(w, d)
+                self.assertEqual((diag["schema"], diag["status"]), (S.DIAG_SCHEMA, "INPUT_NOT_CANONICAL"))
+                self.assertEqual((v3rec, calls, s_add, v_add, locked), (None, 0, 0, 0, False))
+        rec = dq05_spy_decide(w, copy.deepcopy(w.decl), decision_at="not-an-iso-timestamp")[0]
+        self.assertEqual(rec["market_gate"]["reasons"], ["DECISION_TIME_INVALID"])
+
+    def test_DQ05_07_ngat_mach_co_chu_dich_khi_loi_ghep(self):
+        w = World(decide=False, entry_kw={"late_claim": True}, map_kw={"entries": ()})
+        for field, setter in DQ05_ENTRY_FIELDS.items():
+            with self.subTest(field=field):
+                d = copy.deepcopy(w.decl)
+                setter(d, "20260414")
+                d["price"]["value"] = "-5"
+                d["price"]["unit"] = "BAD_UNIT"
+                d["adv_value"]["available_at"] = "2026-04-15T05:00:00Z"
+                d["portfolio"]["cash"] = "999999999999999999999"
+                self.assert_schema_refusal(w, d, decision_at="invalid-decision-timestamp")
+
+    def test_DQ05_08_kiem_ngay_chinh_tac_truc_tiep(self):
+        for v in ("2026-04-14", "2000-02-29", "2024-02-29", "2028-02-29", "0001-01-01", "9999-12-31", "2026-12-31"):
+            with self.subTest(ok=v):
+                self.assertTrue(S._canonical_date(v))
+        for v in DQ05_BAD_STRINGS + DQ05_BAD_TYPES + ("2100-02-29", "2025-02-29", "0000-01-01", "2026-06-31",
+                                                        "2026-04-14Z", "+2026-04-14", "2026-04-1٤", b"2026-04-14"):
+            with self.subTest(bad=v):
+                self.assertFalse(S._canonical_date(v))
+
+    def test_DQ05_09_phien_ban_adapter_v3_va_wire_khong_doi(self):
+        self.assertEqual(S.ADAPTER_VERSION, "q05q07-slice-3")
+        self.assertEqual(S.Slice.code_identity(), f"q05q07-slice-3:{S.adapter_sha256()[:16]}")
+        self.assertEqual((S.SLICE_SCHEMA, S.PM_SCHEMA, S.DECL_SCHEMA, S.DIAG_SCHEMA, S.MAP_SCHEMA, S.PROJECTION_RULE),
+                         ("Q05Q07_SLICE_DECISION_v2", "Q05Q07_SLICE_POSTMORTEM_v2", "Q05Q07_MARKET_DECLARATION_v2",
+                          "Q05Q07_SLICE_DIAGNOSTIC_v1", "Q05Q07_SYMBOL_MAPPING_v1",
+                          "SNAPSHOT_COMPLETE_AT_MAX_COMPONENT_TIME_V1"))
+        w = World()
+        self.assertEqual((w.rec["adapter_version"], w.rec["adapter_sha256"]), (S.ADAPTER_VERSION, S.adapter_sha256()))
+        pm = w.pm(slice_pin=w.slice.slice_log.export_pin(), v3_pin=w.slice.v3_log.export_pin())
+        self.assertEqual(pm["slice_authenticity"]["adapter_code"], "MATCH")
+        self.assertTrue(pm["grading_eligible"])
+
+    def test_DQ05_10_replay_can_ca_phien_ban_lan_sha(self):
+        w = World()
+        vp = w.slice.v3_log.export_pin()
+        F.publish_fy2026(w.store, w.meta, w.versions)
+        for over in ({"adapter_version": "q05q07-slice-2"}, {"adapter_sha256": "f" * 64},
+                     {"adapter_version": "q05q07-slice-2", "adapter_sha256": "55e4fbe1d481397771e97cf852d62798bcab554"
+                                                                            "0dd0a526463cc6d497656f3c7"}):
+            with self.subTest(override=over):
+                t = copy.deepcopy(w.rec)
+                t.update(over)
+                t["lock_sha256"] = S.jsha({k: v for k, v in t.items() if k != "lock_sha256"})
+                pm = w.pm(publish=False, slice_record=t, use_slice_log=False, v3_pin=vp)
+                self.assertEqual(pm["slice_authenticity"]["adapter_code"], "RUNNING_CODE_DIFFERS")
+                self.assertEqual(pm["slice_authenticity"]["effects"]["adapter_code"], "NOT_ELIGIBLE")
+                self.assertIn("SLICE_AUTHENTICITY_NOT_ELIGIBLE:adapter_code:RUNNING_CODE_DIFFERS", pm["labels"])
+                self.assertFalse(pm["grading_eligible"])
+
+    def test_DQ05_11_NOT_ELIGIBLE_khong_che_VETO(self):
+        w = World()
+        vp = w.slice.v3_log.export_pin()
+        t = copy.deepcopy(w.rec)
+        t["adapter_version"] = "q05q07-slice-2"
+        t["market_gate"]["reasons"] = ["SYNTHETIC_REPLAY_DIVERGENCE"]
+        t["lock_sha256"] = S.jsha({k: v for k, v in t.items() if k != "lock_sha256"})
+        pm = w.pm(slice_record=t, use_slice_log=False, v3_pin=vp)
+        e = pm["slice_authenticity"]["effects"]
+        self.assertEqual((e["content_hash"], e["adapter_code"], e["market_gate_replay"]), ("OK", "NOT_ELIGIBLE", "VETO"))
+        self.assertIn("SLICE_AUTHENTICITY_NOT_ELIGIBLE:adapter_code:RUNNING_CODE_DIFFERS", pm["labels"])
+        self.assertIn("SLICE_AUTHENTICITY_VETO:market_gate_replay:MISMATCH", pm["labels"])
+        self.assertFalse(pm["grading_eligible"])
+        d = copy.deepcopy(w.decl)
+        d["adv_value"]["window_start"] = "20260316"
+        pm2 = w.pm(publish=False, declaration=d, use_slice_log=False, v3_pin=vp)
+        self.assertEqual(pm2["slice_authenticity"]["effects"]["retained_inputs"], "VETO")
+        self.assertFalse(pm2["grading_eligible"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
