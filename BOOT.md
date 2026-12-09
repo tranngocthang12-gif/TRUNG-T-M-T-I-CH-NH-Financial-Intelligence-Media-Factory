@@ -30,6 +30,8 @@ ADR-0031 đã ACCEPTED theo PR #164 ngày 03/12/2026 (HEAD 8d231d94, merge 3cfba
 
 **Điều phối song song GPT1/GPT2:** áp dụng mệnh lệnh thường trực trong mục Mệnh lệnh thực thi của `governance/LAWS.md` ([#148/7442999832](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7442999832)). Mỗi lần khởi động, bàn giao hoặc đường găng bận/chờ, rà việc đủ điều kiện và chủ động phân công hai ghế GPT-6.2 các đầu ra độc lập có ích; không làm lại việc đã đóng, không lấp ghế, không trùng writer hoặc thay L-09/holdout, không mở năng lực ngoài kế hoạch. Khi không có việc có ích, standby có lý do. Giữ nguyên pin, cổng, ngân sách và quyền Owner.
 
+**Tổ chức đa đội chuyên môn, thi công đồng thời:** thực hiện mệnh lệnh thường trực ngày 09/12/2026 trong `governance/LAWS.md` ([#148/7545382851](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7545382851)). Tổng kiến trúc sư khai thác các ghế AI hiện có theo chuyên môn, chủ động giao nhiều phần độc lập cùng lúc theo ADR-0032/0037/0038; mỗi đội chịu trách nhiệm đầu ra hữu hạn và hợp đồng biên đã khóa, không chờ các phần không phải phụ thuộc thật. Kiểm tương thích sớm, tích hợp tăng dần thành một hệ thống duy nhất; giữ một writer mỗi phạm vi, mọi cổng, pin, quyền và kiểm định độc lập hiện hành.
+
 Áp dụng cho Tổng kiến trúc sư trưởng, mọi ghế AI, mọi phiên và mọi lệnh giao việc. Kế thừa sáu mệnh lệnh Khám phá, Đột phá, Kiểm chứng, Sửa sai, Tiến hóa, Thực thi và nguyên tắc sáng tạo trung thành với sự thật. Không thay L-01–L-10, ADR hiện hành, các nghĩa vụ lịch sử, quyền Owner merge hoặc bất kỳ khóa an toàn nào.
 
 ## 1. Mục tiêu, quyền làm việc và trạng thái
