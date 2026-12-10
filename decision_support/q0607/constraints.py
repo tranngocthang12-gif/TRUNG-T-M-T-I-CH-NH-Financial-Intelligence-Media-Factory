@@ -20,11 +20,21 @@ v1 changes (arbitration of 2026-12-02):
 * Confuser library is versioned, includes GLOBAL, JOINT and TAINTED-ANCHOR variants, and a
   resource limit that yields UNKNOWN, never IDENTIFIED (D-Q06-9).
 Row codes/identities follow TT200 shapes on SYNTHETIC data only; real mapping NOT_VALIDATED.
+
+Q06 SR1 (ADR-0042, quarantine slot; legacy frames evaluate exactly as before):
+* `Interp.presentation` carries a declared B03 method. Groups, PERIOD_AGG legs and COMPARATIVE
+  readings are separated by (dimension, method); same-group confuser swaps never cross methods.
+* `interp_from` refuses a method-bearing fact (ReaderNotAdopted) unless the caller opts in with
+  exactly True; no production reader opts in.
+* `required_constraints`: a roster of constraint instance ids declared before evaluation. A
+  required id that is not applicable is returned as (None, ()) (UNKNOWN), never dropped.
 """
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import combinations
+
+from .registry import check_presentation
 
 CONFUSER_LIBRARY_VERSION = "q06-confusers-v1"
 
@@ -56,6 +66,22 @@ def independence(cid: str) -> str:
     return "UNCLASSIFIED"
 
 
+# SR1: the enabling switch of every native constraint family (grammar of `required_constraints`).
+FAMILY_SWITCH = {**{cid: "IDENTITY" for lib in (B02_IDENTITIES, B01_IDENTITIES, B03_IDENTITIES) for cid in lib},
+                 "CASH_LINK": "CROSS_STATEMENT", "CASH_LINK_XREPORT": "CROSS_STATEMENT", "PERIOD_AGG": "PERIOD_AGG",
+                 "COMPARATIVE": "COMPARATIVE", "ROW_CODE": "ANCHORS", "TEMPORAL": "ANCHORS", "PAR": "ANCHORS",
+                 "SCOPE_SIGNATURE": "ANCHORS", "DOMAIN_NONNEG": "DOMAIN", "DOMAIN_PAR_POSITIVE": "DOMAIN",
+                 "DOMAIN_OUT_LE_ISSUED": "DOMAIN", "PERIOD_HEADER": "HEADERS", "SCOPE_HEADER": "HEADERS",
+                 "FILING_PERIOD": "FILING", "FILING_SCOPE": "FILING"}
+PAIR_FAMILIES = frozenset({"CASH_LINK", "CASH_LINK_XREPORT", "COMPARATIVE"})
+
+
+class ReaderNotAdopted(RuntimeError):
+    """SR1 (ADR-0042 C-KHUNG): a legacy reader met a method-bearing B03 input it has not adopted.
+    Raised before any downstream evaluation; deliberately not a LookupError/ValueError so that no
+    existing 'not available' or 'invalid input' handler can swallow it."""
+
+
 @dataclass(frozen=True)
 class Interp:
     fid: str
@@ -84,6 +110,10 @@ class Interp:
     authority: str = "UNKNOWN"
     available_at: str = ""
     recorded_at: str = ""
+    presentation: str | None = None     # SR1: declared B03 method (test-side opt-in only)
+
+    def __post_init__(self):
+        check_presentation(self.statement, self.presentation)
 
     # kernel adapter (G2): an interpretation is resolved by the same kernel as stored facts
     @property
@@ -95,7 +125,7 @@ class Interp:
 
     def econ_key(self):
         return (self.entity, self.regime, self.statement, self.row_code, self.p_start, self.p_end, self.basis,
-                self.scope, self.dim, self.currency)
+                self.scope, self.dim, self.currency) + (() if self.presentation is None else (self.presentation,))
 
     def base(self) -> Decimal:
         return self.sign * self.value_written.scaleb(self.scale_exp)
@@ -104,13 +134,20 @@ class Interp:
         return None if self.rounding is None else self.rounding.half_width_base(self.scale_exp)
 
 
-def interp_from(fid, v) -> Interp:
+def interp_from(fid, v, *, presentation_aware=False) -> Interp:
+    """Project a stored fact for the V3 readers. SR1: a method-bearing fact is refused before any Interp
+    is built unless `presentation_aware` is exactly True (test-side diagnostics only); legacy facts
+    project exactly as before."""
+    if type(presentation_aware) is not bool:
+        raise TypeError("presentation_aware must be exactly True or False")
+    if v.line.presentation is not None and not presentation_aware:
+        raise ReaderNotAdopted(f"METHOD_BEARING_B03_READER_NOT_ADOPTED:interp_from:{fid}")
     return Interp(fid, v.entity, v.line.form_version, v.line.statement, v.line.row_code, v.period.start,
                   v.period.end, v.period.basis, v.scope, v.quantity.value, v.quantity.unit.scale_exp,
                   v.quantity.unit.dim, v.quantity.unit.currency, 1, v.locator.doc_sha256, v.locator.table_id,
                   v.locator.row_code_on_page, v.times.available_at[:10], v.locator.period_header,
                   v.locator.scope_header, v.rounding, v.relation, v.relates_to, v.authority,
-                  v.times.available_at, v.times.recorded_at)
+                  v.times.available_at, v.times.recorded_at, v.line.presentation)
 
 
 def _close(lhs, terms, value):
@@ -121,8 +158,29 @@ def _close(lhs, terms, value):
     return abs(lhs.base() - value) <= sum(halves)
 
 
+def _method(i):
+    """SR1: a declared method separates instances together with its dimension; legacy adds nothing."""
+    return () if i.presentation is None else (i.dim, i.presentation)
+
+
 def _group(i):
-    return (i.entity, i.regime, i.doc, i.statement, i.p_start, i.p_end, i.basis, i.scope, i.currency)
+    return (i.entity, i.regime, i.doc, i.statement, i.p_start, i.p_end, i.basis, i.scope, i.currency) + _method(i)
+
+
+def _required(roster, enabled):
+    """SR1 coverage roster: a tuple of distinct ids FAMILY@anchor of enabled native families."""
+    if type(roster) is not tuple:
+        raise TypeError("required_constraints must be a tuple of constraint instance ids")
+    for cid in roster:
+        if type(cid) is not str:
+            raise TypeError(f"required constraint id must be a str: {cid!r}")
+        family, at, anchor = cid.partition("@")
+        if not at or not anchor or FAMILY_SWITCH.get(family) not in enabled or (
+                family in PAIR_FAMILIES and (anchor.count("|") != 1 or "" in anchor.split("|"))):
+            raise ValueError(f"REQUIRED_CONSTRAINT_MALFORMED: {cid!r}")
+    if len(set(roster)) != len(roster):
+        raise ValueError("REQUIRED_CONSTRAINT_DUPLICATE: the roster lists an id twice")
+    return roster
 
 
 def _xreport_compatible(i, j):
@@ -133,8 +191,10 @@ def _xreport_compatible(i, j):
         (j.entity, j.regime, j.p_end, j.scope, j.currency, j.dim)
 
 
-def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, links=None) -> dict:
-    """{constraint_instance_id: (True|False|None, fact_ids)} for APPLICABLE instances only."""
+def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, links=None, required_constraints=()) -> dict:
+    """{constraint_instance_id: (True|False|None, fact_ids)} for APPLICABLE instances only, plus
+    (None, ()) for each required id that is not applicable (SR1)."""
+    required = _required(required_constraints, enabled)
     out, idx = {}, {}
     ctx = lineage.context(frame) if lineage is not None else None
     for i in frame.values():
@@ -174,8 +234,8 @@ def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, lin
         for fy in flows:
             if fy.basis != "FY":
                 continue
-            same = [i for i in flows if (i.entity, i.regime, i.statement, i.row_code, i.scope, i.currency)
-                    == (fy.entity, fy.regime, fy.statement, fy.row_code, fy.scope, fy.currency)]
+            same = [i for i in flows if (i.entity, i.regime, i.statement, i.row_code, i.scope, i.currency) + _method(i)
+                    == (fy.entity, fy.regime, fy.statement, fy.row_code, fy.scope, fy.currency) + _method(fy)]
             ytd = [i for i in same if i.basis == "YTD" and i.p_start == fy.p_start and i.p_end < fy.p_end]
             q4 = [i for i in same if i.basis == "Q" and i.p_end == fy.p_end]
             if len(ytd) == 1 and len(q4) == 1:
@@ -189,8 +249,9 @@ def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, lin
                 if b.relation == "REPEAT" and b.relates_to is not None else None
             if a is not None:
                 same_reading = ((a.entity, a.regime, a.statement, a.row_code, a.p_start, a.p_end, a.basis, a.scope,
-                                 a.dim, a.currency) == (b.entity, b.regime, b.statement, b.row_code, b.p_start,
-                                                       b.p_end, b.basis, b.scope, b.dim, b.currency))
+                                 a.dim, a.currency, a.presentation) == (b.entity, b.regime, b.statement, b.row_code,
+                                                                       b.p_start, b.p_end, b.basis, b.scope, b.dim,
+                                                                       b.currency, b.presentation))
                 # a declared REPEAT between two different readings is itself inconsistent
                 out[f"COMPARATIVE@{a.fid}|{b.fid}"] = ((_close(a, [(1, b)], b.base()) if same_reading else False),
                                                        (a.fid, b.fid))
@@ -255,6 +316,8 @@ def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, lin
             else:   # REPEAT = comparative column of a later report
                 out[f"FILING_PERIOD@{i.fid}"] = (i.p_end < m.period_end, (i.fid,))
             out[f"FILING_SCOPE@{i.fid}"] = (i.scope == m.scope, (i.fid,))
+    for cid in required:
+        out.setdefault(cid, (None, ()))
     return out
 
 
@@ -365,8 +428,8 @@ def apply(frame, changes):
 
 
 def analyze(frame: dict, enabled: frozenset, *, include_equal_swaps=True, focus=None, docmeta=None,
-            max_confusers=20000, lineage=None, links=None) -> dict:
-    base = evaluate(frame, enabled, docmeta, lineage=lineage, links=links)
+            max_confusers=20000, lineage=None, links=None, required_constraints=()) -> dict:
+    base = evaluate(frame, enabled, docmeta, lineage=lineage, links=links, required_constraints=required_constraints)
     contradicted = {cid: ids for cid, (ok, ids) in base.items() if ok is False}
     unknown = sorted(cid for cid, (ok, _) in base.items() if ok is None)
     status = {fid: {} for fid in frame}
@@ -380,7 +443,8 @@ def analyze(frame: dict, enabled: frozenset, *, include_equal_swaps=True, focus=
     considered, skipped = lib[:max_confusers], lib[max_confusers:]
     survivors, eliminated = [], {}
     for cid, dim, ids, changes, tainted in considered:
-        alt = evaluate(apply(frame, changes), enabled, docmeta, lineage=lineage, links=links)
+        alt = evaluate(apply(frame, changes), enabled, docmeta, lineage=lineage, links=links,
+                       required_constraints=required_constraints)
         breaking = [c for c, (ok, _) in alt.items() if ok is False and (c not in base or base[c][0] is True)]
         if breaking:
             for fid in ids:

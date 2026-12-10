@@ -22,6 +22,19 @@ Changes from v0 (each tied to the arbitration):
   the artifact bytes are registered, and the event was recorded by the as-of time.
   PASS and FAIL from trusted sources -> CONFLICTED, never overwritten (D-Q06-4, A04-A06).
 * Strict namespaces: REAL may carry no synthetic marker anywhere (A03). Dates validated (A01).
+
+Q06 SR1 (ADR-0042, quarantine slot; legacy V3 behaviour unchanged when presentation is None):
+* `LineItem.presentation` declares the B03 method (CF_DIRECT / CF_INDIRECT). The economic key is
+  the legacy nine elements plus the declared method as tenth; `version_id` omits the field only
+  when it is None. REAL facts may not declare a method.
+* append (C-GHI): one B03 profile per store (legacy or method-bearing, historical versions
+  included), one method per B03 filing (entity, regime, document bytes, scope), no duplicate
+  economic row inside a filing except an extraction correction of the current head, and no
+  REPEAT/RESTATEMENT across methods. All checked before alias/mapping/relation/log.
+* A method-bearing canonical metric needs the exact same-method mapping, of its dimension,
+  reviewed (reviewed_by) and of synthetic fixture provenance.
+* A trusted LINE_ITEM PASS on a method-bearing fact is not counted (no decision-grade method
+  evidence adopted); trusted FAIL stays CONTRADICTED and PASS+FAIL stays CONFLICTED.
 """
 from dataclasses import dataclass, asdict
 from datetime import date, datetime, timezone
@@ -31,7 +44,7 @@ import json
 
 from .kernel import resolve_observations
 from .registry import (AcceptanceRegistry, ArtifactBinding, ArtifactRegistry, DocMeta, DocMetaRegistry, HEX64,
-                       METHOD_CAPABILITY, MappingRegistry, TrustRegistry)
+                       METHOD_CAPABILITY, MappingRegistry, TrustRegistry, check_presentation, entry_payload)
 from .units import Quantity, Rounding, Unit
 
 PERIOD_BASES = frozenset({"FY", "Q", "YTD", "INSTANT", "TTM"})
@@ -80,6 +93,10 @@ class LineItem:
     statement: str
     form_version: str     # regime, e.g. TT200 / TT99; never mapped implicitly
     row_code: str
+    presentation: str | None = None    # SR1: declared B03 method; None = omitted legacy profile
+
+    def __post_init__(self):
+        check_presentation(self.statement, self.presentation)
 
 
 @dataclass(frozen=True)
@@ -155,6 +172,8 @@ class FactVersion:
             raise ValueError("SYNTHETIC needs SYNTH_ entity and SYNTHETIC_ source")
         if self.namespace == "REAL" and any(markers):
             raise ValueError("REAL provenance may carry no synthetic marker (mixed provenance rejected)")
+        if self.namespace == "REAL" and self.line.presentation is not None:
+            raise ValueError("B03_METHOD_REAL_NOT_AUTHORIZED: a REAL fact may not declare a B03 presentation")
         if self.scope not in SCOPES:
             raise ValueError("unknown scope")
         if self.extractor_provider not in PROVIDERS:
@@ -180,7 +199,8 @@ class FactVersion:
     def key(self):
         u = self.quantity.unit
         return (self.namespace, self.entity, self.metric_id, self.period.start, self.period.end,
-                self.period.basis, self.scope, u.dim, u.currency)
+                self.period.basis, self.scope, u.dim, u.currency) + (
+                    () if self.line.presentation is None else (self.line.presentation,))
 
     @property
     def lineage(self):
@@ -188,7 +208,9 @@ class FactVersion:
 
     @property
     def version_id(self) -> str:
-        return sha(asdict(self))
+        payload = asdict(self)
+        payload["line"] = entry_payload(self.line)
+        return sha(payload)
 
 
 @dataclass(frozen=True)
@@ -269,7 +291,7 @@ class FactStore:
         return len(self.log) - 1
 
     def _log_registry(self, kind, entry, known_at):
-        ident = entry["sha256"] if isinstance(entry, dict) and "sha256" in entry else sha(asdict(entry))
+        ident = entry["sha256"] if isinstance(entry, dict) and "sha256" in entry else sha(entry_payload(entry))
         return self._append(kind, ident, known_at)
 
     def _known_bound(self, seq):
@@ -299,16 +321,36 @@ class FactStore:
     def append(self, v: FactVersion) -> str:
         if v.namespace != self.namespace:
             raise ValueError("synthetic and real facts cannot share a store")
+        p = v.line.presentation
+        if v.line.statement == "B03":           # SR1 C-GHI: before alias/mapping/relation/log, no state change
+            b03 = {vid: o for vid, o in self.versions.items() if o.line.statement == "B03"}   # history included
+            if any((o.line.presentation is None) != (p is None) for o in b03.values()):
+                raise ValueError("B03_PROFILE_MIXTURE: a store holds legacy (no presentation) or method-bearing B03 facts, never both")
+            if p is not None:
+                filing = {vid: o for vid, o in b03.items() if (o.entity, o.line.form_version, o.locator.doc_sha256, o.scope)
+                          == (v.entity, v.line.form_version, v.locator.doc_sha256, v.scope)}
+                if any(o.line.presentation != p for o in filing.values()):
+                    raise ValueError(f"B03_COHORT_METHOD_MISMATCH: filing {v.locator.doc_sha256[:12]} already declares another method")
+                heads = set(self.heads.values())
+                for vid, o in filing.items():           # same economic row whatever its canonical alias
+                    if vid in heads and vid != v.supersedes and (o.line.row_code, o.period, o.quantity.unit.dim,
+                            o.quantity.unit.currency) == (v.line.row_code, v.period, v.quantity.unit.dim, v.quantity.unit.currency):
+                        raise ValueError(f"B03_DUPLICATE_ECONOMIC_ROW: B03.{v.line.row_code} is already in filing {v.locator.doc_sha256[:12]}")
+                if v.relates_to in self.versions and self.versions[v.relates_to].line.presentation != p:
+                    raise ValueError(f"B03_CROSS_METHOD_RELATION: a {v.relation} may not link {p} to another presentation")
         known_id = self.doc_ids.get(v.locator.doc_sha256)
         if known_id is not None and known_id != v.source_doc_id:
             raise ValueError("these document bytes are already registered under another source id (alias)")
         if v.canonical_metric is not None:
             entry = self.mapping.lookup(v.line.form_version, v.line.statement, v.line.row_code, v.period.end,
-                                        as_of=v.times.recorded_at, pending=v.times.recorded_at)
+                                        as_of=v.times.recorded_at, pending=v.times.recorded_at, presentation=p)
             if entry is None or entry.canonical_metric != v.canonical_metric:
                 raise ValueError("canonical metric is not backed by the mapping registry known at recording time")
             if entry.dim is not None and entry.dim != v.quantity.unit.dim:
                 raise ValueError("dimension contradicts the mapping template for this line")
+            if p is not None and (entry.dim != v.quantity.unit.dim or not entry.reviewed_by
+                                  or entry.status != "SYNTHETIC_FIXTURE"):
+                raise ValueError("a method-bearing canonical metric needs its exact-dimension, reviewed SYNTHETIC_FIXTURE mapping")
         if v.relates_to is not None:
             if v.relates_to not in self.versions:
                 raise ValueError("relation target unknown")
@@ -471,6 +513,8 @@ class FactStore:
                 out[d] = "CONTRADICTED"
             elif kinds == {"UNSUPPORTED"}:
                 out[d] = "AMBIGUOUS:NL09_UNSUPPORTED"
+            elif d == "LINE_ITEM" and v.line.presentation is not None:
+                claims[d] = "CLAIM_NOT_COUNTED:METHOD_PRESENTATION_REVIEW_NOT_ADOPTED"
             else:
                 out[d] = "VERIFIED:" + "+".join(sorted(m for r, m in rs if r == "PASS"))
         return out, claims

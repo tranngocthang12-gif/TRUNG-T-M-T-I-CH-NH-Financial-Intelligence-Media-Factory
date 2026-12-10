@@ -1773,3 +1773,688 @@ class R4_CurrentSupportByIdTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ============================================================ Part SR1: Q06 SR1 (ADR-0042) B03 method quarantine slot
+# APPENDED to the frozen V3 suite: nothing above this line changed. CI runs this file with pytest, which collects the
+# SR1 classes below; a direct `python tests/test_q0607_v3.py` run stops at the unittest.main() above (append-only).
+# Writer-side tests: native constructors and repository fixtures only; not the locked public suite, not a grade.
+import ast
+import dataclasses
+import inspect
+
+from decision_support import q08q10_slice as sr1_q8
+from decision_support.q0607 import ablation as sr1_ablation
+from decision_support.q0607 import constraints as sr1_constraints
+from decision_support.q0607.constraints import Interp, ReaderNotAdopted
+from decision_support.q0607.paper import derive_inputs
+from decision_support.q0607.registry import entry_payload
+from decision_support.q0607.synth import MAPPING_KNOWN_AT, fixture_mapping
+
+SR1_METHODS = ("CF_INDIRECT", "CF_DIRECT")
+SR1_PREFIX = "METHOD_BEARING_B03_READER_NOT_ADOPTED:"
+SR1_REVIEWER = "SYNTH_MEANING_REVIEWER"
+SR1_LATER = "2027-05-01T00:00:00+00:00"
+# Legacy (presentation omitted) wire of the V3 fixture, measured on base 6efd3c05 before SR1. It must not move.
+SR1_LEGACY = {
+    "fixture_version_ids_sha256": "b52511b5a24e1299c9b487a5fa1f8c25b9012202834b78c6c93733919dfe2990",
+    "fixture_chain_head": "fb90b9fd4ef76ef6d8c43d17cba7e45631e7f47eaaaa0a58ce86de569b047bc6",
+    "fixture_registry_snapshot_sha256": "2217b9c2f81761324d806dc12f1e1ffd888ef0b77851110a6c7801d8b606e930",
+    "fixture_log_sha256": "696f85ae997e4feae322e27234e7d40294f718a267066a1ea5c6b8d015a19df5",
+    "legacy_constraints_sha256": "f9690eb16efe7c3625efd9bc76bd44100c4fb6d4fc423f0aaa23bdec9f5a974a",
+    "q07_record_norm_sha256": "a23b5731716364b69263025bf9573209e87e61b575a9ac143e76c35adf64ceaf",
+    "q08_card_norm_sha256": "ea042d2e5846aa5df3293b6c2e1dea926c18f3657f80eca70975a160dbda8bc5",
+}
+# The four approved SR1 modules as pinned before SR1: a record or card locked on them is historical.
+SR1_HISTORICAL_PINS = {
+    "constraints.py": "63b78940c1b3b7fdc81936359997288ed03baa693e59c8e014ceea4ef3e4ebeb",
+    "facts_v2.py": "b232f084ba24b6c745c444b339efab224e2b32bc5d952da66c125d12206febfb",
+    "paper.py": "e78d3c290c6fa194307fd70343dbc07f3aaa481bb3a498b9435cd013937c7690",
+    "registry.py": "d949b0a5b741f092b89db76084c189a1d22493650a540254b8503e5feece1601",
+}
+
+
+def _sr1_h(o):
+    return hashlib.sha256(json.dumps(o, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def _sr1_text(p, row):
+    """Hash of the synthetic reviewed meaning text of one method line (fixture; not an official form text)."""
+    return hashlib.sha256(f"SYNTHETIC B03 {p} row {row}: reviewed fixture meaning, not an official form text".encode()).hexdigest()
+
+
+def _sr1_entry(p="CF_INDIRECT", row="20", *, canonical=None, window=("2015-01-01", None), regime="TT200", dim="money",
+               text=None, status="SYNTHETIC_FIXTURE", reviewed_by=SR1_REVIEWER):
+    return MappingEntry(regime, "B03", row, canonical or f"SYN.B03.{p}.{row}", window[0], window[1],
+                        text or _sr1_text(p, row), status, reviewed_by=reviewed_by, dim=dim, presentation=p)
+
+
+def _sr1_mapping(*methods):
+    reg = fixture_mapping()                                   # the legacy fixture rows, unchanged
+    for p in methods:
+        for row in ("20", "30", "40", "50", "60", "70"):
+            reg.add(_sr1_entry(p, row), known_at=MAPPING_KNOWN_AT)
+    return reg
+
+
+def _sr1_method(v, p, *, mapped=True):
+    """The same synthetic B03 line declaring method p (native LineItem), mapped to its own reviewed metric."""
+    return replace(v, line=LineItem(v.line.statement, v.line.form_version, v.line.row_code, p),
+                   canonical_metric=f"SYN.B03.{p}.{v.line.row_code}" if mapped else None)
+
+
+def _sr1_store(p="CF_INDIRECT", *, mapped=True, seed=SEED):
+    """The V3 issuer fixture whose B03 filing declares method p (every other statement stays legacy)."""
+    versions, meta = issuer(seed)
+    versions = {n: _sr1_method(v, p, mapped=mapped) if v.line.statement == "B03" else v for n, v in versions.items()}
+    store = FactStore("SYNTHETIC", mapping=_sr1_mapping(p) if mapped else meta["mapping"], trust=trust())
+    populate(store, versions, meta["docmeta"], meta["docmeta_known_at"])
+    return store, versions, meta
+
+
+def _sr1_state(store):
+    """Everything a refused write must leave untouched."""
+    return (copy.deepcopy(store.log), dict(store.versions), dict(store.heads), dict(store.doc_ids), store.chain_head(),
+            list(store.mapping.entries))
+
+
+def _sr1_frame(store, at=DECISION_AT, keep=lambda v: True):
+    """Test-side diagnostic frame. The only opt-in (presentation_aware=True) is here, never in product code."""
+    return {v.version_id: interp_from(v.version_id, v, presentation_aware=True)
+            for v in store.known_observations(at) if keep(v)}
+
+
+def _sr1_event(store, v, result, at="2026-04-01T00:00:00+00:00"):
+    art = store.add_artifact(f"synthetic {result} re-extraction of {v.version_id}".encode(), recorded_at=at,
+                             binding=bind(v, outcome=result))
+    store.add_event(VerificationEvent(v.version_id, ("LINE_ITEM",), "INDEPENDENT_REEXTRACT", "openai", art, result, at,
+                                      verifier_id=VERIFIER))
+
+
+def _sr1_later(v, doc_tag, **kw):
+    """v observed again in a later synthetic document (an FY2026 report, e.g. its comparative column)."""
+    return replace(v, locator=replace(v.locator, doc_sha256=hashlib.sha256(doc_tag.encode()).hexdigest(), table_id="B03_PRIOR"),
+                   source_doc_id=f"SYNTHETIC_{doc_tag}",
+                   times=Times("2027-03-28T09:00:00+07:00", "2027-03-30T08:00:00+07:00", "2027-03-30T10:00:00+07:00",
+                               "2027-03-30T10:05:00+07:00"), **kw)
+
+
+def _sr1_corrected(v, recorded, **kw):
+    """An extraction correction of v (supersedes it; same economic key and document)."""
+    return replace(v, rounding=Rounding("EXACT", 0), times=Times(v.times.published_at, v.times.available_at, recorded, recorded),
+                   supersedes=v.version_id, revision_reason="SR1 synthetic extraction correction", **kw)
+
+
+def _sr1_named(out, names, p=None):
+    """Constraint results with fact ids replaced by fixture names (and a declared method removed from group anchors)."""
+    def n(s):
+        for fid, name in names.items():
+            s = s.replace(fid, name)
+        return s if p is None else s.replace(f", 'money', '{p}')", ")")
+    return {n(c): (ok, tuple(names.get(f, f) for f in ids)) for c, (ok, ids) in out.items()}
+
+
+class SR1_AbiAndWireTests(unittest.TestCase):
+    def test_SR1_01_abi_last_optional_field_exact_enum(self):
+        for cls in (LineItem, Interp, MappingEntry):
+            last = dataclasses.fields(cls)[-1]
+            self.assertEqual((last.name, last.default), ("presentation", None), cls.__name__)
+        self.assertIsNone(LineItem("B03", "TT200", "20").presentation)        # positional legacy construction
+        for p in SR1_METHODS:
+            self.assertEqual(LineItem("B03", "TT200", "20", p).presentation, p)
+            self.assertEqual(_sr1_entry(p).presentation, p)
+
+        class Str(str):
+            pass
+        for p in ("", "cf_direct", "CF_DIRECT ", "INDIRECT", "DIRECT", True, False, 0, 1, b"CF_DIRECT", Str("CF_DIRECT")):
+            with self.subTest(presentation=p):
+                with self.assertRaisesRegex(ValueError, "^B03_PRESENTATION_INVALID"):
+                    LineItem("B03", "TT200", "20", p)
+                with self.assertRaisesRegex(ValueError, "^B03_PRESENTATION_INVALID"):
+                    _sr1_entry(p)
+        for st in ("B01", "B02", "NOTE_SHARES"):
+            with self.subTest(statement=st):
+                with self.assertRaisesRegex(ValueError, "^B03_PRESENTATION_INVALID"):
+                    LineItem(st, "TT200", "110", "CF_DIRECT")
+                with self.assertRaisesRegex(ValueError, "^B03_PRESENTATION_INVALID"):
+                    MappingEntry("TT200", st, "110", "SYN.X", "2015-01-01", None, FIXTURE_TEXT_SHA, "SYNTHETIC_FIXTURE",
+                                 presentation="CF_DIRECT")
+        _, versions, _ = fresh_store()
+        cash, cfo = interp_from("b01", versions["B01_25_110"]), interp_from("b03", versions["B03_FY25_20"])
+        with self.assertRaisesRegex(ValueError, "^B03_PRESENTATION_INVALID"):
+            replace(cash, presentation="CF_DIRECT")                           # B01 never carries a method
+        with self.assertRaisesRegex(ValueError, "^B03_PRESENTATION_INVALID"):
+            replace(cfo, presentation="CF_OTHER")
+        self.assertEqual(replace(cfo, presentation="CF_DIRECT").presentation, "CF_DIRECT")
+
+    def test_SR1_02_real_fact_may_not_declare_a_method(self):
+        base = mk(line=LineItem("B03", "TT200", "20"), namespace="REAL", entity="REAL_A", source_doc_id="REAL_D1")
+        self.assertIsNone(base.line.presentation)                             # legacy REAL fact still constructs
+        for p in SR1_METHODS:
+            with self.subTest(p=p), self.assertRaisesRegex(ValueError, "^B03_METHOD_REAL_NOT_AUTHORIZED"):
+                replace(base, line=LineItem("B03", "TT200", "20", p))
+
+    def test_SR1_03_legacy_ids_chain_snapshot_log_and_constraints_unchanged(self):
+        store, versions, meta = fresh_store()
+        frame = {v.version_id: interp_from(v.version_id, v) for v in store.known_observations(DECISION_AT)}
+        out = evaluate(frame, FULL, lineage=LineageIndex(store, DECISION_AT))
+        got = {"fixture_version_ids_sha256": hashlib.sha256(json.dumps(sorted(v.version_id for v in versions.values())).encode()).hexdigest(),
+               "fixture_chain_head": store.chain_head(),
+               "fixture_registry_snapshot_sha256": _sr1_h(store.registry_snapshot(DECISION_AT)),
+               "fixture_log_sha256": _sr1_h(store.log),
+               "legacy_constraints_sha256": _sr1_h(sorted(out.items()))}
+        self.assertEqual(got, {k: SR1_LEGACY[k] for k in got})
+        self.assertEqual(out, evaluate(frame, FULL, lineage=LineageIndex(store, DECISION_AT), required_constraints=()))
+        self.assertEqual({len(v.key) for v in versions.values()}, {9})
+        v = versions["B03_FY25_20"]
+        self.assertIn("presentation", asdict(v.line))                         # raw asdict is not the canonical wire
+        self.assertNotEqual(v.version_id, sha(asdict(v)))
+        payload = asdict(v)
+        del payload["line"]["presentation"]
+        self.assertEqual(v.version_id, sha(payload))
+
+    def test_SR1_04_method_key_lineage_and_version_payload(self):
+        legacy = replace(fresh_store()[1]["B03_FY25_20"], canonical_metric=None)
+        ids = {legacy.version_id}
+        for p in SR1_METHODS:
+            v = _sr1_method(legacy, p, mapped=False)
+            with self.subTest(p=p):
+                self.assertEqual(v.key, legacy.key + (p,))                    # legacy nine in place, method tenth
+                self.assertEqual(v.lineage, v.key + (v.locator.doc_sha256,))
+                self.assertEqual(asdict(v)["line"]["presentation"], p)
+                self.assertEqual(v.version_id, sha(asdict(v)))                # declared: exact string kept in payload
+                ids.add(v.version_id)
+        self.assertEqual(len(ids), 3)
+
+    def test_SR1_05_registry_payload_log_id_and_snapshot(self):
+        e = _sr1_entry("CF_DIRECT")
+        legacy = replace(e, presentation=None)
+        self.assertEqual(entry_payload(e), asdict(e))
+        self.assertEqual(entry_payload(legacy), {k: x for k, x in asdict(legacy).items() if k != "presentation"})
+        reg = MappingRegistry()
+        s = FactStore("SYNTHETIC", mapping=reg)
+        reg.add(legacy, known_at=MAPPING_KNOWN_AT)
+        self.assertEqual(s.log[-1]["id"], sha(entry_payload(legacy)))
+        self.assertEqual(reg.snapshot(None), sha([sha(entry_payload(legacy))]))
+        reg.add(e, known_at=MAPPING_KNOWN_AT)                                  # legacy and method entries never compared
+        self.assertEqual(s.log[-1]["id"], sha(asdict(e)))
+        self.assertNotEqual(sha(asdict(e)), sha(entry_payload(legacy)))
+        self.assertEqual(reg.snapshot(None), sha(sorted([sha(entry_payload(legacy)), sha(asdict(e))])))
+
+
+class SR1_AppendTests(unittest.TestCase):
+    def test_SR1_06_one_b03_profile_per_store_either_order(self):
+        store, versions, _ = fresh_store()                                    # legacy B03 profile
+        cfo = versions["B03_FY25_20"]
+        refused = {"same_filing": replace(_sr1_method(cfo, "CF_INDIRECT", mapped=False), locator=replace(cfo.locator, page=2)),
+                   "other_filing": _sr1_later(_sr1_method(cfo, "CF_INDIRECT", mapped=False), "SR1_FY2026"),
+                   "unbacked_metric": _sr1_later(_sr1_method(cfo, "CF_DIRECT"), "SR1_FY2026")}
+        for name, x in refused.items():
+            with self.subTest(order="legacy_then_method", case=name):
+                before = _sr1_state(store)
+                with self.assertRaisesRegex(ValueError, "^B03_PROFILE_MIXTURE"):
+                    store.append(x)                                           # profile first: before cohort/mapping
+                self.assertEqual(_sr1_state(store), before)
+        mstore, mversions, _ = _sr1_store("CF_DIRECT")                        # method-bearing B03 profile
+        for name, x in {"same_filing": replace(cfo, locator=replace(cfo.locator, page=2), canonical_metric=None),
+                        "other_filing": _sr1_later(replace(cfo, canonical_metric=None), "SR1_FY2026")}.items():
+            with self.subTest(order="method_then_legacy", case=name):
+                before = _sr1_state(mstore)
+                with self.assertRaisesRegex(ValueError, "^B03_PROFILE_MIXTURE"):
+                    mstore.append(x)
+                self.assertEqual(_sr1_state(mstore), before)
+        other = _sr1_later(_sr1_method(cfo, "CF_INDIRECT", mapped=False), "SR1_FY2026")
+        mstore.append(other)                                                  # another filing may declare another method
+        self.assertEqual((mversions["B03_FY25_20"].key[-1], other.key[-1]), ("CF_DIRECT", "CF_INDIRECT"))
+        self.assertTrue(all(len(v.key) == 9 for v in mversions.values() if v.line.statement != "B03"))
+
+    def test_SR1_07_one_method_per_filing(self):
+        store, versions, _ = _sr1_store("CF_INDIRECT")
+        cfo = versions["B03_FY25_20"]
+        prior = Period("2024-01-01", "2024-12-31", "FY")                      # comparative column of the same filing
+        later = Times(cfo.times.published_at, cfo.times.available_at, "2026-05-01T00:00:00+00:00", "2026-05-01T00:00:00+00:00")
+        col = lambda p, **kw: replace(_sr1_method(cfo, p, mapped=False), period=prior, relation="UNCLASSIFIED", times=later,
+                                      locator=replace(cfo.locator, table_id="B03_PRIOR"), **kw)
+        for name, x in {"comparative_column": col("CF_DIRECT"),
+                        "unbacked_metric_after_cohort": replace(col("CF_DIRECT"), canonical_metric="SYN.B03.CF_DIRECT.20"),
+                        "same_row_after_cohort": replace(cfo, line=LineItem("B03", "TT200", "20", "CF_DIRECT"),
+                                                         canonical_metric=None)}.items():
+            with self.subTest(case=name):
+                before = _sr1_state(store)
+                with self.assertRaisesRegex(ValueError, "^B03_COHORT_METHOD_MISMATCH"):
+                    store.append(x)
+                self.assertEqual(_sr1_state(store), before)
+        store.append(col("CF_INDIRECT"))                                     # same method, other period: accepted
+        separate = replace(_sr1_method(cfo, "CF_DIRECT", mapped=False), scope="SEPARATE", times=later)
+        store.append(separate)                                                # another scope is another filing
+        self.assertEqual(separate.key[-1], "CF_DIRECT")
+
+    def test_SR1_08_duplicate_economic_row_and_legal_correction(self):
+        store, versions, _ = _sr1_store("CF_INDIRECT")
+        cfo = versions["B03_FY25_20"]
+        t1, t2, t3 = "2026-05-01T00:00:00+00:00", "2026-05-02T00:00:00+00:00", "2026-05-03T00:00:00+00:00"
+        later = Times(cfo.times.published_at, cfo.times.available_at, t1, t1)
+        for name, x in {"unmapped_alias": replace(cfo, canonical_metric=None, times=later),    # another lineage, same row
+                        "other_value": replace(cfo, quantity=Quantity(cfo.quantity.value + 1, MONEY_M), times=later),
+                        "other_scale": replace(cfo, quantity=Quantity(cfo.quantity.value * 1_000_000, Unit("money", "VND", 0)),
+                                               times=later)}.items():
+            with self.subTest(case=name):
+                before = _sr1_state(store)
+                with self.assertRaisesRegex(ValueError, "^B03_DUPLICATE_ECONOMIC_ROW"):
+                    store.append(x)
+                self.assertEqual(_sr1_state(store), before)
+        fix = _sr1_corrected(cfo, t1)
+        store.append(fix)                                                     # correction of the current head
+        stale = _sr1_corrected(cfo, t2, quantity=Quantity(cfo.quantity.value + 2, MONEY_M))
+        with self.assertRaisesRegex(ValueError, "^B03_DUPLICATE_ECONOMIC_ROW"):
+            store.append(stale)                                               # a correction of a superseded version
+        store.append(_sr1_corrected(fix, t3, quantity=Quantity(cfo.quantity.value + 2, MONEY_M)))
+        self.assertEqual(len(store.lineage_history(cfo.lineage)), 3)
+
+    def test_SR1_09_relations_stay_within_one_method_comparative_via_corrected_head(self):
+        store, versions, _ = _sr1_store("CF_INDIRECT")
+        cfo = versions["B03_FY25_20"]
+        for rel in ("REPEAT", "RESTATEMENT"):
+            with self.subTest(relation=rel):
+                x = _sr1_later(_sr1_method(cfo, "CF_DIRECT", mapped=False), f"SR1_X_{rel}", relation=rel,
+                               relates_to=cfo.version_id)                   # equal value, other method
+                before = _sr1_state(store)
+                with self.assertRaisesRegex(ValueError, "^B03_CROSS_METHOD_RELATION"):
+                    store.append(x)
+                self.assertEqual(_sr1_state(store), before)
+        rep = _sr1_later(cfo, "SR1_FY2026", relation="REPEAT", relates_to=cfo.version_id)
+        store.append(rep)                                                     # same-method REPEAT: native rules
+        fix = _sr1_corrected(cfo, "2027-04-01T00:00:00+07:00")
+        store.append(fix)
+        frame, index = _sr1_frame(store, SR1_LATER), LineageIndex(store, SR1_LATER)
+        cid = f"COMPARATIVE@{fix.version_id}|{rep.version_id}"
+        self.assertEqual(evaluate(frame, frozenset({"COMPARATIVE"}), lineage=index)[cid], (True, (fix.version_id, rep.version_id)))
+        cross = {**frame, rep.version_id: replace(frame[rep.version_id], presentation="CF_DIRECT")}
+        self.assertEqual(evaluate(cross, frozenset({"COMPARATIVE"}), lineage=index)[cid], (False, (fix.version_id, rep.version_id)))
+
+
+class SR1_MappingTests(unittest.TestCase):
+    def test_SR1_10_exact_method_lookup_no_fallback(self):
+        sig = inspect.signature(MappingRegistry.lookup).parameters["presentation"]
+        self.assertEqual((sig.kind, sig.default), (inspect.Parameter.KEYWORD_ONLY, None))
+        reg = _sr1_mapping("CF_INDIRECT")
+        look = lambda **kw: reg.lookup("TT200", "B03", "20", "2025-12-31", **kw)
+        self.assertEqual(look().canonical_metric, "SYN.B03.20")                # legacy lookup unchanged
+        self.assertEqual(look(presentation=None).canonical_metric, "SYN.B03.20")
+        self.assertEqual(look(presentation="CF_INDIRECT").canonical_metric, "SYN.B03.CF_INDIRECT.20")
+        self.assertIsNone(look(presentation="CF_DIRECT"))                     # no generic or cross-method fallback
+
+    def test_SR1_11_method_metric_needs_exact_reviewed_fixture_mapping(self):
+        good = _sr1_entry()
+        x = mk(line=LineItem("B03", "TT200", "20", "CF_INDIRECT"), canonical_metric="SYN.B03.CF_INDIRECT.20")
+        cases = {"missing": ((), MAPPING_KNOWN_AT),
+                 "other_method_only": ((_sr1_entry("CF_DIRECT"),), MAPPING_KNOWN_AT),
+                 "legacy_only": ((replace(good, presentation=None),), MAPPING_KNOWN_AT),
+                 "unreviewed": ((_sr1_entry(reviewed_by=None),), MAPPING_KNOWN_AT),
+                 "official_unreviewed": ((_sr1_entry(status="OFFICIAL_UNREVIEWED"),), MAPPING_KNOWN_AT),
+                 "official_not_fixture": ((_sr1_entry(status="OFFICIAL_REVIEWED"),), MAPPING_KNOWN_AT),
+                 "dimension_undeclared": ((_sr1_entry(dim=None),), MAPPING_KNOWN_AT),
+                 "wrong_dimension": ((_sr1_entry(dim="shares"),), MAPPING_KNOWN_AT),
+                 "ambiguous": ((good, good), MAPPING_KNOWN_AT),
+                 "other_canonical": ((_sr1_entry(canonical="SYN.B03.CF_INDIRECT.20_OTHER"),), MAPPING_KNOWN_AT),
+                 "not_effective": ((_sr1_entry(window=("2026-01-01", None)),), MAPPING_KNOWN_AT)}
+        for name, (entries, known_at) in cases.items():
+            with self.subTest(case=name):
+                reg = MappingRegistry()
+                for e in entries:
+                    reg.add(e, known_at=known_at)
+                s = FactStore("SYNTHETIC", mapping=reg)
+                before = _sr1_state(s)
+                with self.assertRaises(ValueError):
+                    s.append(x)
+                self.assertEqual(_sr1_state(s), before)
+                s.append(replace(x, canonical_metric=None))                   # unmapped diagnostic only
+                self.assertEqual(s.versions[s.heads[replace(x, canonical_metric=None).lineage]].metric_id, "UNMAPPED:TT200:B03:20")
+        reg = MappingRegistry()
+        reg.add(good, known_at=MAPPING_KNOWN_AT)
+        s = FactStore("SYNTHETIC", mapping=reg)
+        self.assertEqual(s.versions[s.append(x)].metric_id, "SYN.B03.CF_INDIRECT.20")
+
+    def test_SR1_12_row20_distinct_identities_equal_totals_shared_alias_refused(self):
+        reg = _sr1_mapping(*SR1_METHODS)
+        s = FactStore("SYNTHETIC", mapping=reg)
+        a = mk(line=LineItem("B03", "TT200", "20", "CF_INDIRECT"), canonical_metric="SYN.B03.CF_INDIRECT.20")
+        b = mk(line=LineItem("B03", "TT200", "20", "CF_DIRECT"), canonical_metric="SYN.B03.CF_DIRECT.20",
+               doc="SYNTHETIC_D2", docbytes="b", t=T2)
+        s.append(a)
+        s.append(b)
+        self.assertEqual(a.quantity, b.quantity)                              # equal totals: test-side witness only
+        self.assertNotEqual(a.metric_id, b.metric_id)
+        self.assertNotEqual(a.key, b.key)
+        texts = {reg.lookup("TT200", "B03", "20", "2025-12-31", presentation=p).source_text_sha256 for p in SR1_METHODS}
+        self.assertEqual(len(texts), 2)
+        for p in SR1_METHODS:                          # a new coordinate may not reuse either reviewed row-20 identity
+            for target in SR1_METHODS:
+                with self.subTest(p=p, alias_of=target):
+                    before = (list(reg.entries), reg.snapshot(None), _sr1_state(s))
+                    with self.assertRaisesRegex(ValueError, "^B03_CANONICAL_IDENTITY_COLLISION"):
+                        reg.add(_sr1_entry(p, "02", canonical=f"SYN.B03.{target}.20"), known_at=T3)
+                    self.assertEqual((list(reg.entries), reg.snapshot(None), _sr1_state(s)), before)
+
+    def test_SR1_13_canonical_identity_collision_every_axis_window_and_order(self):
+        base = dict(p="CF_INDIRECT", row="20", regime="TT200", dim="money", text=_sr1_text("CF_INDIRECT", "20"))
+        axes = {"regime": dict(regime="TT99"), "row_code": dict(row="02"), "presentation": dict(p="CF_DIRECT"),
+                "dimension": dict(dim="shares"), "dimension_undeclared": dict(dim=None),
+                "source_text": dict(text=_sr1_text("CF_INDIRECT", "02")),
+                "every_axis": dict(regime="TT99", row="02", p="CF_DIRECT", dim=None, text=_sr1_text("CF_DIRECT", "02"))}
+        windows = {"overlapping": (("2015-01-01", None), ("2015-01-01", None)),
+                   "disjoint": (("2015-01-01", "2019-12-31"), ("2020-01-01", None))}
+
+        def entry(kw, window):
+            kw = dict(kw)
+            return _sr1_entry(kw.pop("p"), kw.pop("row"), canonical="SYN.B03.SR1.SHARED", window=window, **kw)
+        for axis, change in axes.items():
+            for wname, (w0, w1) in windows.items():
+                for order in ("existing_first", "variant_first"):
+                    with self.subTest(axis=axis, window=wname, order=order):
+                        first, second = entry(base, w0), entry({**base, **change}, w1)
+                        if order == "variant_first":
+                            first, second = second, first
+                        reg = MappingRegistry()
+                        s = FactStore("SYNTHETIC", mapping=reg)
+                        reg.add(first, known_at=MAPPING_KNOWN_AT)
+                        before = (list(reg.entries), reg.snapshot(None), copy.deepcopy(s.log), s.chain_head(),
+                                  s.registry_snapshot(DECISION_AT))
+                        with self.assertRaisesRegex(ValueError, "^B03_CANONICAL_IDENTITY_COLLISION"):
+                            reg.add(second, known_at=MAPPING_KNOWN_AT)
+                        self.assertEqual((list(reg.entries), reg.snapshot(None), copy.deepcopy(s.log), s.chain_head(),
+                                          s.registry_snapshot(DECISION_AT)), before)
+
+    def test_SR1_14_identical_binding_versions_legacy_rules_unchanged(self):
+        reg = MappingRegistry()
+        reg.add(_sr1_entry(window=("2015-01-01", "2019-12-31")), known_at=MAPPING_KNOWN_AT)
+        reg.add(_sr1_entry(window=("2020-01-01", None)), known_at=MAPPING_KNOWN_AT)    # identical binding, versioned
+        on = lambda d: reg.lookup("TT200", "B03", "20", d, presentation="CF_INDIRECT").effective_from
+        self.assertEqual((on("2018-12-31"), on("2025-12-31")), ("2015-01-01", "2020-01-01"))
+        with self.assertRaisesRegex(ValueError, "^conflicting mapping"):          # native same-coordinate rule kept
+            reg.add(_sr1_entry(canonical="SYN.B03.CF_INDIRECT.20_B", window=("2019-01-01", None)), known_at=MAPPING_KNOWN_AT)
+        legacy = MappingEntry("TT200", "B03", "20", "SYN.B03.CF_INDIRECT.20", "2015-01-01", None, FIXTURE_TEXT_SHA,
+                              "SYNTHETIC_FIXTURE", dim="money")
+        reg.add(legacy, known_at=MAPPING_KNOWN_AT)                             # legacy entries are never compared
+        reg.add(replace(legacy, row_code="30"), known_at=MAPPING_KNOWN_AT)    # legacy-to-legacy aliasing as before
+        self.assertEqual(len(reg.entries), 4)
+
+
+class SR1_EvidenceAndConstraintTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.store, cls.versions, cls.meta = _sr1_store("CF_INDIRECT")
+        cls.frame, cls.index = _sr1_frame(cls.store), LineageIndex(cls.store, DECISION_AT)
+        cls.fid = {n: v.version_id for n, v in cls.versions.items()}
+        v = cls.versions["B03_FY25_20"]
+        cls.group = (cls.meta["entity"], "TT200", v.locator.doc_sha256, "B03", "2025-01-01", "2025-12-31", "FY",
+                     "CONSOLIDATED", "VND", "money", "CF_INDIRECT")
+
+    def b03(self, rows=("20", "30", "40", "50", "60", "70")):
+        return {self.fid[f"B03_FY25_{r}"]: self.frame[self.fid[f"B03_FY25_{r}"]] for r in rows}
+
+    def test_SR1_15_line_item_pass_not_counted_fail_and_conflict_kept(self):
+        store, versions, _ = _sr1_store("CF_DIRECT")
+        v20, v30, v40 = (versions[n] for n in ("B03_FY25_20", "B03_FY25_30", "B03_FY25_40"))
+        _sr1_event(store, v20, "PASS")
+        _sr1_event(store, v30, "FAIL")
+        _sr1_event(store, v40, "PASS")
+        _sr1_event(store, v40, "FAIL")
+        self.assertEqual(store.status(v20.version_id)["LINE_ITEM"], "UNCHECKED")
+        self.assertEqual(store.claims_not_counted(v20.version_id)["LINE_ITEM"],
+                         "CLAIM_NOT_COUNTED:METHOD_PRESENTATION_REVIEW_NOT_ADOPTED")
+        self.assertEqual(store.status(v30.version_id)["LINE_ITEM"], "CONTRADICTED")
+        self.assertEqual(store.status(v40.version_id)["LINE_ITEM"], "CONFLICTED")
+        verify(store, versions, ["B03_FY25_50"], dims=("PERIOD",))
+        self.assertEqual(store.status(versions["B03_FY25_50"].version_id)["PERIOD"], "VERIFIED:INDEPENDENT_REEXTRACT")
+        legacy, lversions, _ = fresh_store()
+        verify(legacy, lversions, ["B03_FY25_20"])
+        lid = lversions["B03_FY25_20"].version_id
+        self.assertEqual(legacy.status(lid)["LINE_ITEM"], "VERIFIED:INDEPENDENT_REEXTRACT")
+        self.assertNotIn("LINE_ITEM", legacy.claims_not_counted(lid))
+
+    def test_SR1_16_full_method_frame_matches_legacy_apart_from_declared_method(self):
+        fid, g = self.fid, self.group
+        roster = (f"B03_50@{g}", f"B03_70@{g}", f"CASH_LINK@{fid['B03_FY25_70']}|{fid['B01_25_110']}")
+        out = evaluate(self.frame, FULL, lineage=self.index, required_constraints=roster)
+        self.assertEqual(out[roster[0]], (True, (fid["B03_FY25_50"], fid["B03_FY25_20"], fid["B03_FY25_30"], fid["B03_FY25_40"])))
+        self.assertEqual(out[roster[1]], (True, (fid["B03_FY25_70"], fid["B03_FY25_50"], fid["B03_FY25_60"])))
+        self.assertEqual(out[roster[2]], (True, (fid["B03_FY25_70"], fid["B01_25_110"])))
+        self.assertIsNone(self.frame[fid["B01_25_110"]].presentation)        # same document B01.110: no method
+        self.assertEqual(out, evaluate(self.frame, FULL, lineage=self.index))  # present ids keep their native value
+        self.assertEqual([c for c, (ok, _) in out.items() if ok is False], [])
+        lstore, lversions, _ = fresh_store()
+        lframe = {v.version_id: interp_from(v.version_id, v) for v in lstore.known_observations(DECISION_AT)}
+        lout = evaluate(lframe, FULL, lineage=LineageIndex(lstore, DECISION_AT))
+        self.assertEqual(_sr1_named(out, {v: n for n, v in fid.items()}, "CF_INDIRECT"),
+                         _sr1_named(lout, {v.version_id: n for n, v in lversions.items()}))
+
+    def test_SR1_17_period_agg_legs_never_cross_methods_required_is_unknown(self):
+        fy = self.frame[self.fid["B03_FY25_20"]]
+        ytd_v = (fy.value_written * Decimal("0.7")).quantize(Decimal(1))
+
+        def frame(p):
+            return {fy.fid: fy,
+                    "SR1_YTD": replace(fy, fid="SR1_YTD", p_end="2025-09-30", basis="YTD", value_written=ytd_v, presentation=p),
+                    "SR1_Q4": replace(fy, fid="SR1_Q4", p_start="2025-10-01", basis="Q", value_written=fy.value_written - ytd_v,
+                                      presentation=p)}
+        cid, en = f"PERIOD_AGG@{fy.fid}", frozenset({"PERIOD_AGG"})
+        self.assertEqual(evaluate(frame("CF_INDIRECT"), en), {cid: (True, (fy.fid, "SR1_YTD", "SR1_Q4"))})
+        cross = frame("CF_DIRECT")
+        self.assertEqual(evaluate(cross, en), {})                             # sparse diagnostic: nothing asserted
+        self.assertEqual(evaluate(cross, en, required_constraints=(cid,)), {cid: (None, ())})
+        a = analyze(cross, en, required_constraints=(cid,))
+        self.assertEqual((a["unknown_constraints"], a["contradicted"]), ([cid], {}))
+        legacy = {k: replace(i, presentation=None) for k, i in cross.items()}
+        self.assertEqual(evaluate(legacy, en), {cid: (True, (fy.fid, "SR1_YTD", "SR1_Q4"))})
+
+    def test_SR1_18_identity_legs_never_cross_methods_duplicates_stay_false(self):
+        g, g_direct = self.group, self.group[:-1] + ("CF_DIRECT",)
+        rows, en = self.b03(("20", "30", "40", "50")), frozenset({"IDENTITY"})
+        f50 = self.fid["B03_FY25_50"]
+        self.assertEqual(evaluate(rows, en), {f"B03_50@{g}": (True, (f50, self.fid["B03_FY25_20"], self.fid["B03_FY25_30"],
+                                                                      self.fid["B03_FY25_40"]))})
+        mixed = {**rows, f50: replace(rows[f50], presentation="CF_DIRECT")}
+        roster = (f"B03_50@{g}", f"B03_50@{g_direct}")
+        self.assertEqual(evaluate(mixed, en), {})
+        self.assertEqual(evaluate(mixed, en, required_constraints=roster), {c: (None, ()) for c in roster})
+        dup = {**rows, "SR1_DUP": replace(rows[self.fid["B03_FY25_20"]], fid="SR1_DUP")}
+        ok, ids = evaluate(dup, en)[f"B03_50@{g}"]
+        self.assertEqual((ok, ids), (False, tuple(sorted(set(rows) | {"SR1_DUP"}))))
+
+    def test_SR1_19_cross_report_cash_link_without_b01_method(self):
+        f70 = self.fid["B03_FY25_70"]
+        other = replace(self.frame[self.fid["B01_25_110"]], fid="SR1_B01_OTHER", doc="e" * 64)
+        fr, en = {f70: self.frame[f70], other.fid: other}, frozenset({"CROSS_STATEMENT"})
+        cid = f"CASH_LINK_XREPORT@{f70}|{other.fid}"
+        self.assertEqual(evaluate(fr, en, links=[(f70, other.fid)], required_constraints=(cid,)), {cid: (True, (f70, other.fid))})
+        stale = replace(other, p_start="2024-12-31", p_end="2024-12-31")
+        self.assertEqual(evaluate({**fr, other.fid: stale}, en, links=[(f70, other.fid)]), {cid: (None, (f70, other.fid))})
+        self.assertEqual(evaluate(fr, en, required_constraints=(cid,)), {cid: (None, ())})   # no evidence link: UNKNOWN
+
+    def test_SR1_20_analyze_forwards_the_roster_and_confusers_stay_in_method(self):
+        fr = {**self.b03(), self.fid["B01_25_110"]: self.frame[self.fid["B01_25_110"]]}
+        f20, g = self.fid["B03_FY25_20"], self.group
+        roster = (f"B03_50@{g}", f"B03_70@{g}", f"CASH_LINK@{self.fid['B03_FY25_70']}|{self.fid['B01_25_110']}", f"PERIOD_AGG@{f20}")
+        with unittest.mock.patch.object(sr1_constraints, "evaluate", wraps=sr1_constraints.evaluate) as spy:
+            a = analyze(fr, frozenset({"IDENTITY", "CROSS_STATEMENT", "PERIOD_AGG"}), required_constraints=roster)
+        self.assertGreater(spy.call_count, 1)
+        self.assertEqual({c.kwargs.get("required_constraints") for c in spy.call_args_list}, {roster})
+        self.assertEqual((a["unknown_constraints"], a["contradicted"]), ([f"PERIOD_AGG@{f20}"], {}))
+        two = {**self.b03(), **{f"SR1_D{r}": replace(i, fid=f"SR1_D{r}", presentation="CF_DIRECT")
+                                for r, i in zip("234567", self.b03().values())}}
+        lib = confusers(two)
+        swaps = [c for c in lib if c[0].startswith("SWAP")]
+        self.assertTrue(swaps)
+        self.assertEqual([c[0] for c in swaps if two[c[2][0]].presentation != two[c[2][1]].presentation], [])
+        flat = {k: replace(i, presentation=None) for k, i in two.items()}
+        self.assertTrue([c for c in confusers(flat) if c[0].startswith("SWAP") and two[c[2][0]].presentation != two[c[2][1]].presentation])
+        self.assertEqual(set(next(c for c in lib if c[0] == "SCALE_GLOBAL:+3")[2]), set(two))   # global: whole frame
+
+    def test_SR1_21_malformed_roster_refused_before_evaluation(self):
+        fr, en = self.b03(("20",)), frozenset({"IDENTITY", "CROSS_STATEMENT", "PERIOD_AGG", "COMPARATIVE"})
+        cases = {TypeError: ["PERIOD_AGG@x", ["PERIOD_AGG@x"], (1,), (None,), (b"PERIOD_AGG@x",)],
+                 ValueError: [("",), ("PERIOD_AGG",), ("PERIOD_AGG@",), ("@x",), ("FOO@x",), ("ROW_CODE@x",),
+                              ("CASH_LINK@x",), ("CASH_LINK@x|",), ("CASH_LINK@|y",), ("COMPARATIVE@a|b|c",),
+                              ("CASH_LINK_XREPORT@ab",), ("PERIOD_AGG@x", "PERIOD_AGG@x")]}
+        for exc, rosters in cases.items():
+            for roster in rosters:
+                with self.subTest(roster=roster):
+                    with self.assertRaises(exc):
+                        evaluate(fr, en, required_constraints=roster)
+                    with self.assertRaises(exc):
+                        analyze(fr, en, required_constraints=roster)
+        with self.assertRaisesRegex(ValueError, "^REQUIRED_CONSTRAINT_DUPLICATE"):
+            evaluate(fr, en, required_constraints=("PERIOD_AGG@x", "PERIOD_AGG@x"))
+        ok = ("PERIOD_AGG@x", "CASH_LINK@a|b", "COMPARATIVE@a|b", f"B03_50@{self.group}")
+        self.assertEqual(evaluate(fr, en, required_constraints=ok), {c: (None, ()) for c in ok})
+        for name in ("evaluate", "analyze"):
+            prm = inspect.signature(getattr(sr1_constraints, name)).parameters["required_constraints"]
+            self.assertEqual((prm.kind, prm.default), (inspect.Parameter.KEYWORD_ONLY, ()))
+
+    def test_SR1_22_no_product_reader_opts_in_single_interp_constructor(self):
+        opt_in, ctors = [], []
+        for path in sorted((ROOT / "decision_support").rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and any(k.arg == "presentation_aware" for k in node.keywords):
+                    opt_in.append(path.name)
+                if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "Interp":
+                    ctors.append(path.name)
+        self.assertEqual((opt_in, ctors), ([], ["constraints.py"]))
+
+
+class SR1_ReaderGuardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.legacy = World(publish=False)                                     # one legacy decision record
+        cls.method = {p: _sr1_store(p) for p in SR1_METHODS}
+
+    def desk(self, store):
+        return PaperDesk(evaluate_case, POLICY, TEMPLATE, store, FULL, policy_pin=POLICY_PIN, code_pins=CODE_PINS,
+                         record_log=DecisionLog())
+
+    def test_SR1_23_interp_from_default_refuses_exact_bool_opt_in(self):
+        prm = inspect.signature(interp_from).parameters["presentation_aware"]
+        self.assertEqual((prm.kind, prm.default), (inspect.Parameter.KEYWORD_ONLY, False))
+        self.assertEqual(ReaderNotAdopted.__bases__, (RuntimeError,))
+        legacy = self.legacy.versions["B03_FY25_20"]
+        self.assertEqual(interp_from("f", legacy, presentation_aware=False), interp_from("f", legacy))
+        self.assertEqual(interp_from("f", legacy, presentation_aware=True), interp_from("f", legacy))
+        for p, (_, versions, _) in self.method.items():
+            v = versions["B03_FY25_20"]
+            with self.subTest(p=p):
+                for kw in ({}, {"presentation_aware": False}):
+                    with unittest.mock.patch.object(sr1_constraints, "Interp", wraps=Interp) as ctor:
+                        with self.assertRaises(ReaderNotAdopted) as cm:
+                            interp_from("f", v, **kw)
+                    ctor.assert_not_called()                                  # refused before any Interp is built
+                    self.assertTrue(str(cm.exception).startswith(SR1_PREFIX + "interp_from"))
+                i = interp_from("f", v, presentation_aware=True)
+                self.assertEqual((i.presentation, i.econ_key()[-1]), (p, p))
+                self.assertEqual(i.econ_key()[:-1], replace(i, presentation=None).econ_key())
+                for flag in (1, 0, None, "True", "", Decimal(1)):
+                    with self.assertRaises(TypeError):
+                        interp_from("f", v, presentation_aware=flag)
+                    with self.assertRaises(TypeError):
+                        interp_from("f", legacy, presentation_aware=flag)
+
+    def test_SR1_24_decide_q08_and_ablation_refuse_before_any_output(self):
+        for p, (store, versions, meta) in self.method.items():
+            with self.subTest(p=p):
+                desk, head = self.desk(store), store.chain_head()
+                with self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX):
+                    desk.decide(entity=meta["entity"], market=market(1000.0), decision_at=DECISION_AT, valid_until=VALID_UNTIL,
+                                fy=FY, scope="CONSOLIDATED", hypothesis=hypothesis(meta, versions), code_identity="proto-q0607-v3")
+                self.assertEqual((desk.record_log.entries, store.chain_head()), ([], head))
+                with self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX):
+                    sr1_ablation.frame_of(versions)
+                vv, dm, known = sr1_q8.steel_fixture()
+                steel = sr1_q8.build_store({n: _sr1_method(v, p, mapped=False) if v.line.statement == "B03" else v
+                                            for n, v in vv.items()}, dm, known)
+                with self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX):
+                    sr1_q8.read_q06(steel, sr1_q8.DEMO_CUTOFF)
+
+    def test_SR1_25_resolve_key_guard_frame_and_store_arms(self):
+        lstore, _, lmeta = fresh_store()
+        ent = lmeta["entity"]
+        call = lambda frame, store, at=DECISION_AT, key=("B02", "20", "FY"), period=FY: resolve_key(
+            frame, key, period, at, store, ent, "CONSOLIDATED", "VND", dim="money")
+        lframe = {v.version_id: interp_from(v.version_id, v) for v in lstore.known_observations(DECISION_AT)}
+        self.assertEqual(call(lframe, lstore)["status"], "RESOLVED")                       # legacy control
+        cfo = next(i for i in lframe.values() if (i.statement, i.row_code) == ("B03", "20"))
+        for name, frame in {"mixed_frame": {**lframe, cfo.fid: replace(cfo, presentation="CF_DIRECT")},
+                            "frame_only": {cfo.fid: replace(cfo, presentation="CF_INDIRECT")}}.items():
+            with self.subTest(arm="frame", case=name):
+                with unittest.mock.patch.object(paper_module, "resolve_observations") as kernel:
+                    with self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX + "resolve_key"):
+                        call(frame, lstore)
+                kernel.assert_not_called()
+        for p, (store, versions, meta) in self.method.items():
+            filtered = {v.version_id: interp_from(v.version_id, v) for v in store.known_observations(DECISION_AT)
+                        if v.line.statement != "B03"}
+            arms = {"full_opt_in": (_sr1_frame(store), []),                  # frame arm refuses first
+                    "filtered": (filtered, [unittest.mock.call(DECISION_AT)]),  # store arm: complete as-of view, once
+                    "empty": ({}, [unittest.mock.call(DECISION_AT)])}
+            for name, (frame, calls) in arms.items():
+                with self.subTest(arm="store", p=p, case=name):
+                    with unittest.mock.patch.object(store, "known_observations", wraps=store.known_observations) as spy, \
+                            unittest.mock.patch.object(paper_module, "resolve_observations") as kernel, \
+                            unittest.mock.patch.object(paper_module, "lineage_index") as index:
+                        with self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX + "resolve_key"):
+                            call(frame, store)
+                    self.assertEqual(spy.call_args_list, calls)
+                    kernel.assert_not_called()
+                    index.assert_not_called()
+            with self.subTest(p=p, case="derive_inputs"), self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX):
+                derive_inputs(filtered, store, DECISION_AT, FY, meta["entity"], "CONSOLIDATED")
+            early = "2025-06-01T00:00:00+00:00"                                # B03 filing not yet recorded
+            past = {v.version_id: interp_from(v.version_id, v) for v in store.known_observations(early)}
+            with self.subTest(p=p, case="past_cutoff"):
+                r = call(past, store, at=early, period=("2024-01-01", "2024-12-31"))
+                ref = call({v.version_id: interp_from(v.version_id, v) for v in lstore.known_observations(early)}, lstore,
+                           at=early, period=("2024-01-01", "2024-12-31"))
+                self.assertEqual((r["status"], r["head"].base()), ("RESOLVED", ref["head"].base()))
+
+    def test_SR1_26_replay_keeps_native_refusal_order(self):
+        w = self.legacy
+        norm = copy.deepcopy(w.record)
+        for k in ("lock_sha256", "running_code_pins", "code_pins"):
+            norm.pop(k, None)
+        self.assertEqual(_sr1_h(norm), SR1_LEGACY["q07_record_norm_sha256"])
+        self.assertEqual(w.desk.replay_from_record(w.record, w.h), ("VERIFIED", "REPRODUCED_EXACTLY_FROM_LOCKED_CONTEXT"))
+        old = copy.deepcopy(w.record)
+        old["running_code_pins"] = {**old["running_code_pins"], **SR1_HISTORICAL_PINS}
+        self.assertEqual(w.desk.replay_from_record(old, w.h), ("INCONCLUSIVE", "RUNNING_CODE_DIFFERS_FROM_LOCKED_PINS"))
+        for p, (store, _, _) in self.method.items():
+            with self.subTest(p=p):
+                desk = self.desk(store)
+                self.assertEqual(desk.replay_from_record(old, w.h), ("INCONCLUSIVE", "RUNNING_CODE_DIFFERS_FROM_LOCKED_PINS"))
+                status, detail = desk.replay_from_record(w.record, w.h)        # same pins: reaches the guard
+                self.assertEqual(status, "ERROR")
+                self.assertTrue(detail.startswith("ReaderNotAdopted:" + SR1_PREFIX), detail)
+                self.assertEqual(desk.record_log.entries, [])
+
+    def test_SR1_27_q08_card_legacy_and_replay_order(self):
+        kw = dict(assumptions=sr1_q8.demo_assumptions(), price=sr1_q8.demo_price(), ledger=sr1_q8.load_ledger())
+        card = sr1_q8.analyze(sr1_q8.demo_store(), cutoff=sr1_q8.DEMO_CUTOFF, **kw)
+        norm = copy.deepcopy(card)
+        norm.pop("card_sha256")
+        norm["trace"]["code_pins"].pop("q0607")
+        self.assertEqual(_sr1_h(norm), SR1_LEGACY["q08_card_norm_sha256"])
+        old = copy.deepcopy(card)
+        old["trace"]["code_pins"]["q0607"].update(SR1_HISTORICAL_PINS)
+        old["card_sha256"] = sr1_q8.jsha({k: v for k, v in old.items() if k != "card_sha256"})
+        vv, dm, known = sr1_q8.steel_fixture()
+        steel = sr1_q8.build_store({n: _sr1_method(v, "CF_DIRECT", mapped=False) if v.line.statement == "B03" else v
+                                    for n, v in vv.items()}, dm, known)
+        self.assertEqual(sr1_q8.replay(old, steel, **kw)["status"], "RUNNING_CODE_DIFFERS")
+        self.assertEqual(sr1_q8.replay(card, steel, **kw)["status"], "INPUT_PIN_MISMATCH")
+        with self.assertRaisesRegex(ReaderNotAdopted, "^" + SR1_PREFIX):
+            sr1_q8.analyze(steel, cutoff=sr1_q8.DEMO_CUTOFF, **kw)
+
+    def test_SR1_28_hypothesis_ten_element_key_is_malformed(self):
+        store, versions, meta = self.method["CF_INDIRECT"]
+        h = hypothesis(meta, versions)
+        bad = replace(h, falsifiers=(replace(h.falsifiers[0], key=versions["B03_FY25_20"].key),) + h.falsifiers[1:])
+        issues = validate_for_decision(bad, store, DECISION_AT, meta["entity"])
+        self.assertTrue(any(i.startswith("FALSIFIER_KEY_MALFORMED") for i in issues), issues)
