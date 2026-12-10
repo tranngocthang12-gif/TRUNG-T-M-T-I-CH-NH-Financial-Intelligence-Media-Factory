@@ -396,15 +396,13 @@
     ]
   },
   "data_ingest": {
-    "at": "2026-12-10T04:08:56.461141",
+    "at": "2026-12-10T06:28:30.827238",
     "end": "2026-12-10",
     "sources": [
       "yahoo"
     ],
-    "new_rows": 35,
-    "rows_by_source": {
-      "yahoo": 35
-    },
+    "new_rows": 0,
+    "rows_by_source": {},
     "tickers_no_new_data": [],
     "errors": [],
     "last_date_by_ticker": {
