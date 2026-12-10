@@ -148,3 +148,30 @@ và danh tính/phiên bản adapter. Không đổi wire schema, `PROJECTION_RULE
   chỉ chạy 29 test cũ.
 - Chỉ synthetic; không đo hiệu quả kinh tế (`economic_edge = NOT_VALIDATED`); không phải dữ liệu thật/PIT. Chưa nghiệm thu:
   cần chấm độc lập (public 16/16 và đề kín), CI và review L-09 khác hãng trên đúng HEAD; chỉ Owner merge.
+
+## 6. Q06 SR1 — cách ly phương pháp B03 (ADR-0042, prospective)
+Căn cứ: `architecture/adr/ADR-0042-q06-sr1-cach-ly-ngu-nghia-b03.md` và lệnh BUILD #148/7583504830 §2, trên base `6efd3c05…`.
+Mục 1 ("Nguyên byte", 12/12 pin) là mốc lịch sử của V3. Từ SR1, đúng bốn module khác V3; tám module còn lại giữ nguyên pin.
+
+| Tệp | Thay đổi |
+|---|---|
+| `q0607/registry.py` | `MappingEntry.presentation`; `lookup(..., *, presentation=None)` khớp đúng method, không fallback; `B03_CANONICAL_IDENTITY_COLLISION` |
+| `q0607/facts_v2.py` | `LineItem.presentation`; khóa 9 + method thứ 10; kiểm C-GHI lúc ghi; LINE_ITEM PASS của dữ kiện có method không được tính |
+| `q0607/constraints.py` | `Interp.presentation`; `ReaderNotAdopted`; `interp_from(..., *, presentation_aware=False)`; `required_constraints` |
+| `q0607/paper.py` | Chỉ guard đầu `resolve_key` và import |
+
+- **Wire legacy** (`presentation` None) không đổi: version_id, chuỗi log, snapshot registry, ràng buộc, bản ghi Q07 và thẻ Q08
+  đã chuẩn hóa khớp số đo trên base (các literal nằm trong test SR1).
+- **Reader cũ chưa được adopt.** `interp_from` mặc định và `resolve_key` ném `ReaderNotAdopted`
+  (`METHOD_BEARING_B03_READER_NOT_ADOPTED:`) trước mọi xử lý downstream. `resolve_key` chặn khi frame có Interp mang method,
+  hoặc khi view as-of đầy đủ của store có B03 mang method. Không caller sản phẩm nào opt-in. `PaperDesk.decide`, Q08 và
+  ablation đều từ chối. Replay giữ nguyên thứ tự từ chối native: pin cũ cho `INCONCLUSIVE`/`RUNNING_CODE_DIFFERS`; không repin.
+- **Pin:** `tests/test_q08q10_slice.py` giữ nguyên 12 literal `Q0607_PINS`. `Q0607_SR1_PINS` khác chúng đúng ở bốn module trên.
+- **Kiểm thử:** các lớp `SR1_*` được nối thêm vào cuối `tests/test_q0607_v3.py`; 87 test V3 giữ nguyên byte tiền tố. Chạy bằng
+  pytest như CI. Chế độ script `python tests/test_q0607_v3.py` dừng ở `unittest.main()` lịch sử nên chỉ chạy 87 test cũ.
+- **Rollback:** hoàn tác đúng delta SR1 về base sẽ khôi phục tree `23c3dc78…`, 12/12 pin lịch sử và replay legacy.
+  Không cần migration.
+- **Giới hạn:**
+  - Chỉ synthetic, trong tiến trình. B03 mang method bị chặn ở mọi consumer: đây là cách ly, chưa phải kiến trúc hoàn tất.
+  - Không nâng hạng LINE_ITEM. Không đo hiệu quả kinh tế (`economic_edge = NOT_VALIDATED`).
+  - Chưa nghiệm thu: cần chấm độc lập, CI và review L-09 khác hãng trên đúng HEAD. Chỉ Owner merge.

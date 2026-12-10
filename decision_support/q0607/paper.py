@@ -33,7 +33,7 @@ import hashlib
 import inspect
 import pathlib
 
-from .constraints import CONFUSER_LIBRARY_VERSION, analyze, apply, confusers, interp_from
+from .constraints import CONFUSER_LIBRARY_VERSION, ReaderNotAdopted, analyze, apply, confusers, interp_from
 from .facts_v2 import AmbiguousFact, FactStore, sha, ts
 from .hypothesis import validate_for_decision
 from .kernel import resolve_observations
@@ -111,6 +111,11 @@ def _key_filter(key, period, entity, scope, currency, dim):
 def resolve_key(frame, key, period, decision_at, store, entity=None, scope=None, currency=None, *, dim=None):
     """R1: the full kernel result for one economic key, read in `frame` under the shared as-of
     context (same observations/targets as FactStore.resolve when the frame is the store's view)."""
+    # SR1 (ADR-0042 C-KHUNG): refuse a method-bearing input frame OR any method-bearing fact in the
+    # complete as-of store view, before any resolution; no Interp is built and nothing is re-read.
+    if any(i.presentation is not None for i in frame.values()) or any(
+            v.line.presentation is not None for v in store.known_observations(decision_at)):
+        raise ReaderNotAdopted("METHOD_BEARING_B03_READER_NOT_ADOPTED:resolve_key")
     select, _, _ = _key_filter(key, period, entity, scope, currency, dim)
     ctx = lineage_index(store, decision_at).context(frame)
     return resolve_observations(ctx.observations(select), backed=lambda o: store.backed(o.doc, o.authority, decision_at),

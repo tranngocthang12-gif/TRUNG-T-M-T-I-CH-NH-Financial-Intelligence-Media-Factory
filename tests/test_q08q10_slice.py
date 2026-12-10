@@ -44,6 +44,14 @@ Q0607_PINS = {
     "units.py": "10563978677fe0e98dedbef8478c766e65aa329618959a26c65f721c37b702f5",
     "view.py": "ff49b21e54d5ca65242780c6399d4c7db2263ec6efd4101b82909acb4f09ad01",
 }
+# Q06 SR1 (ADR-0042): the twelve historical literals above stay unchanged; the running tree differs from them in
+# exactly the four approved modules (the other eight keep their historical pin). No historical record is repinned.
+Q0607_SR1_CHANGED = frozenset({"constraints.py", "facts_v2.py", "paper.py", "registry.py"})
+Q0607_SR1_PINS = {**Q0607_PINS,
+                  "constraints.py": "bc066ed6bdc2538070b5b6da867501bfcf2200533d65dd9c02172b214b7c9f26",
+                  "facts_v2.py": "4a5ffed7dfc2895daa922f39664d1cfd553f6fe51615f50c2a8fa17149826c68",
+                  "paper.py": "e980238829643b070b11ad38d0008db6101bbb8a8be8ece15d766e01f8cc8d80",
+                  "registry.py": "294c2707367872e7d99a03fbdf18aa53fc8015bc6ba9e523b40f86dc967d4797"}
 X = O.exact_str
 P = O.parse_exact
 
@@ -267,11 +275,15 @@ class DemoCardTests(unittest.TestCase):
         self.assertEqual(q10["completeness"], "PARTIAL_3_LESSONS_NOT_Q10_COMPLETE")
 
     def test_q0607_tree_untouched_and_pinned_in_trace(self):
+        """SR1 (ADR-0042): same twelve files; old pin set kept as literals; current = SR1 pin set, which differs from
+        the old one in exactly the four approved modules (the other eight are untouched)."""
         here = ROOT / "decision_support/q0607"
         self.assertEqual({p.name for p in here.glob("*.py")}, set(Q0607_PINS))
-        for name, digest in Q0607_PINS.items():
+        self.assertEqual(set(Q0607_SR1_PINS), set(Q0607_PINS))
+        self.assertEqual({n for n in Q0607_PINS if Q0607_SR1_PINS[n] != Q0607_PINS[n]}, Q0607_SR1_CHANGED)
+        for name, digest in Q0607_SR1_PINS.items():
             self.assertEqual(hashlib.sha256((here / name).read_bytes()).hexdigest(), digest, name)
-        self.assertEqual(demo_card()["trace"]["code_pins"]["q0607"], Q0607_PINS)
+        self.assertEqual(demo_card()["trace"]["code_pins"]["q0607"], Q0607_SR1_PINS)
 
 
 def V_ts(value):

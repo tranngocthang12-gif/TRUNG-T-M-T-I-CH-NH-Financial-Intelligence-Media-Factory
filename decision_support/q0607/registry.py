@@ -13,12 +13,19 @@ This is the checkpoint principle of K3b-1 applied to registries; it is not a tru
 
 REAL namespace: no trust root and no accepted NL-09 checker exist, so a REAL store refuses
 trust/acceptance entries, and a SYNTHETIC verifier can never be registered on a REAL store.
+
+Q06 SR1 (ADR-0042, quarantine slot): `MappingEntry.presentation` declares the B03 cash-flow method
+(CF_DIRECT / CF_INDIRECT); None is the omitted legacy profile. Lookup matches the method exactly
+(no generic fallback). A method-bearing canonical metric is bound to exactly one
+(regime, statement, row, presentation, dim, source text) over the whole registry history. The
+canonical entry payload (log ids, snapshots) omits `presentation` only when it is None.
 """
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 import re
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
+B03_PRESENTATIONS = frozenset({"CF_DIRECT", "CF_INDIRECT"})
 
 METHOD_CAPABILITY = {
     "INDEPENDENT_REEXTRACT": frozenset({"ENTITY", "LINE_ITEM", "PERIOD", "SCALE_UNIT", "SCOPE", "SIGN", "VALUE_TOKEN"}),
@@ -35,6 +42,24 @@ def _iso(d):
     return d
 
 
+def check_presentation(statement, presentation):
+    """ADR-0042: only B03 may declare a method, exactly the str CF_DIRECT or CF_INDIRECT; None is the
+    omitted legacy profile (never read as INDIRECT; no bool, alias or empty string)."""
+    if presentation is not None and (type(presentation) is not str or presentation not in B03_PRESENTATIONS
+                                     or statement != "B03"):
+        raise ValueError(f"B03_PRESENTATION_INVALID: {statement!r} cannot declare presentation {presentation!r}")
+
+
+def entry_payload(entry) -> dict:
+    """Canonical payload of a mapping entry or fact line (registry log id, snapshot and version_id use
+    this one representation): a declared presentation is kept as its exact string, an omitted one
+    (None) is dropped so that legacy ids, chains and snapshots stay byte-identical. Nothing else is dropped."""
+    payload = asdict(entry)
+    if "presentation" in payload and payload["presentation"] is None:
+        del payload["presentation"]
+    return payload
+
+
 @dataclass(frozen=True)
 class MappingEntry:
     regime: str
@@ -47,6 +72,7 @@ class MappingEntry:
     status: str
     reviewed_by: str | None = None
     dim: str | None = None              # G2: the template's dimension for this line, when known
+    presentation: str | None = None     # SR1: declared B03 method of this line; None = legacy profile
 
     def __post_init__(self):
         _iso(self.effective_from)
@@ -58,6 +84,12 @@ class MappingEntry:
             raise ValueError("unknown mapping status")
         if self.status == "OFFICIAL_REVIEWED" and not self.reviewed_by:
             raise ValueError("a reviewed mapping names its independent reviewer")
+        check_presentation(self.statement, self.presentation)
+
+
+def _binding(e: MappingEntry):
+    """SR1: what a method-bearing canonical metric is bound to (independent of windows/known_at)."""
+    return (e.regime, e.statement, e.row_code, e.presentation, e.dim, e.source_text_sha256)
 
 
 @dataclass(frozen=True)
@@ -157,8 +189,7 @@ class _AsOfRegistry:
 
     def snapshot(self, at):
         from .facts_v2 import sha
-        from dataclasses import asdict
-        return sha(sorted(sha(asdict(r["entry"])) for r in self._known(at)))
+        return sha(sorted(sha(entry_payload(r["entry"])) for r in self._known(at)))
 
 
 class MappingRegistry(_AsOfRegistry):
@@ -167,20 +198,26 @@ class MappingRegistry(_AsOfRegistry):
     def add(self, e: MappingEntry, known_at=None):
         for row in self._rows:
             o = row["entry"]
-            same = (o.regime, o.statement, o.row_code) == (e.regime, e.statement, e.row_code)
+            same = (o.regime, o.statement, o.row_code, o.presentation) == (e.regime, e.statement, e.row_code, e.presentation)
             overlap = (o.effective_to is None or e.effective_from <= o.effective_to) and \
                       (e.effective_to is None or o.effective_from <= e.effective_to)
             if same and overlap and o.canonical_metric != e.canonical_metric:
                 raise ValueError("conflicting mapping for the same code in an overlapping window")
+            # SR1: no cross-coordinate canonical alias among method-bearing entries, whatever the windows
+            # or registration order (legacy entries are never compared with method-bearing ones).
+            if (e.presentation is not None and o.presentation is not None and o.canonical_metric == e.canonical_metric
+                    and _binding(o) != _binding(e)):
+                raise ValueError(f"B03_CANONICAL_IDENTITY_COLLISION: {e.canonical_metric} is already bound to {_binding(o)}")
         self._add(e, known_at)
 
     @property
     def entries(self):
         return [r["entry"] for r in self._rows]
 
-    def lookup(self, regime, statement, row_code, on_date, as_of=None, pending=None):
+    def lookup(self, regime, statement, row_code, on_date, as_of=None, pending=None, *, presentation=None):
         hits = [r["entry"] for r in self._known(as_of, pending)
-                if (r["entry"].regime, r["entry"].statement, r["entry"].row_code) == (regime, statement, row_code)
+                if (r["entry"].regime, r["entry"].statement, r["entry"].row_code, r["entry"].presentation)
+                == (regime, statement, row_code, presentation)
                 and r["entry"].effective_from <= on_date
                 and (r["entry"].effective_to is None or on_date <= r["entry"].effective_to)]
         return hits[0] if len(hits) == 1 else None
