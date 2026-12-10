@@ -59,3 +59,7 @@ items:
 # Full Q05-Q10/B1–B4 NOT_ACCEPTED; native #162/#163 separate scoped usage (#148/7504851335).
 # Q15 PARAMETER_LOCK_BLOCKED/NOT_RUN; Q16 helper scoped NO_RELEASE; Q17–18 WAIT_PREREQUISITES.
 # Economic edge, safety, external_review and all item status values unchanged.
+
+# Q02 status synchronization 10/12/2026 (not capability assessment; as_of and item values unchanged):
+# ADR-0039/0040/0041 merged design; #183 DATE-Q05 synthetic scoped; Q07 V4 CLOSED/PARKED_NOT_ACCEPTED, original public 20/21 FAIL, holdout NOT_RUN; V3 main unchanged.
+# Q06 SR1 public precode only; reader adoption not authorized. Q12 typed STOP_EVIDENCE_INSUFFICIENT; Q13 BLOCKED_NO_ACCEPTED_DVP_SOURCE. #148/7571136336.
