@@ -44,6 +44,10 @@ Q0607_PINS = {
     "units.py": "10563978677fe0e98dedbef8478c766e65aa329618959a26c65f721c37b702f5",
     "view.py": "ff49b21e54d5ca65242780c6399d4c7db2263ec6efd4101b82909acb4f09ad01",
 }
+# ADR-0043 (same-doc CASH_LINK maintenance): the historical V3 literal above is kept as recorded; the running tree is pinned
+# by this separate map, same 12 modules, exactly one changed digest (constraints.py), the 11 others byte-identical.
+Q0607_PINS_ADR0043_MAINTENANCE = {**Q0607_PINS,
+                                  "constraints.py": "52dbd62b7eb59e20953e1fa8cf0ca4eee0531eb53d06f97f7d08e2f78ec843e7"}
 X = O.exact_str
 P = O.parse_exact
 
@@ -268,10 +272,13 @@ class DemoCardTests(unittest.TestCase):
 
     def test_q0607_tree_untouched_and_pinned_in_trace(self):
         here = ROOT / "decision_support/q0607"
+        pins = Q0607_PINS_ADR0043_MAINTENANCE              # ADR-0043: only constraints.py differs from the V3 literal
+        self.assertEqual(set(pins), set(Q0607_PINS))
+        self.assertEqual({n for n in pins if pins[n] != Q0607_PINS[n]}, {"constraints.py"})
         self.assertEqual({p.name for p in here.glob("*.py")}, set(Q0607_PINS))
-        for name, digest in Q0607_PINS.items():
+        for name, digest in pins.items():
             self.assertEqual(hashlib.sha256((here / name).read_bytes()).hexdigest(), digest, name)
-        self.assertEqual(demo_card()["trace"]["code_pins"]["q0607"], Q0607_PINS)
+        self.assertEqual(demo_card()["trace"]["code_pins"]["q0607"], pins)
 
 
 def V_ts(value):

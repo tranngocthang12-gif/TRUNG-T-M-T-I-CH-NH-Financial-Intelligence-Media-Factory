@@ -133,6 +133,14 @@ def _xreport_compatible(i, j):
         (j.entity, j.regime, j.p_end, j.scope, j.currency, j.dim)
 
 
+def _cash_link_compatible(i, j):
+    """ADR-0043: a same-doc CASH_LINK pair (B03.70 i, B01.110 j, already matched on the existing key) is
+    COMPARABLE only as money on both sides, i on a native flow basis (FY/Q/YTD/TTM) and j an INSTANT at
+    that closing date; any other reading of the pair is UNKNOWN, never TRUE/FALSE from equal/unequal numbers."""
+    return i.dim == "money" and j.dim == "money" and i.basis in {"FY", "Q", "YTD", "TTM"} \
+        and j.basis == "INSTANT" and j.p_start == j.p_end == i.p_end
+
+
 def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, links=None) -> dict:
     """{constraint_instance_id: (True|False|None, fact_ids)} for APPLICABLE instances only."""
     out, idx = {}, {}
@@ -163,7 +171,8 @@ def evaluate(frame: dict, enabled: frozenset, docmeta=None, *, lineage=None, lin
                 for j in frame.values():
                     if (j.statement == "B01" and j.row_code == "110" and (j.entity, j.regime, j.doc, j.p_end, j.scope, j.currency)
                             == (i.entity, i.regime, i.doc, i.p_end, i.scope, i.currency)):
-                        out[f"CASH_LINK@{i.fid}|{j.fid}"] = (_close(i, [(1, j)], j.base()), (i.fid, j.fid))
+                        out[f"CASH_LINK@{i.fid}|{j.fid}"] = ((_close(i, [(1, j)], j.base()) if _cash_link_compatible(i, j)
+                                                             else None), (i.fid, j.fid))
         for li, lj in links or ():           # V3 (R2): evidence-established cross-report pairs only
             if li in frame and lj in frame:
                 i, j = frame[li], frame[lj]
