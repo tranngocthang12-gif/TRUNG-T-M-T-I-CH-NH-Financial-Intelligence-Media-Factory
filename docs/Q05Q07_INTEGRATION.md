@@ -8,10 +8,10 @@ Gói tích hợp theo #148/7345269730 (lệnh 06). Phạm vi **synthetic only**.
 
 | Đường dẫn | Nguồn | Quy tắc |
 |---|---|---|
-| `decision_support/q0607/` (12 tệp) | V3 đóng băng, ZIP `890c61c9…691e1`, tree `7805959f…ce72` | **Nguyên byte**. Thư mục chỉ chứa đúng 12 tệp `.py`, vì `running_code_pins()` băm mọi `*.py` trong thư mục gói. V3 dùng import tương đối nên chạy được dưới tên `decision_support.q0607` |
+| `decision_support/q0607/` (12 tệp) | V3 đóng băng, ZIP `890c61c9…691e1`, tree `7805959f…ce72` | **Nguyên byte**. Thư mục chỉ chứa đúng 12 tệp `.py`, vì `running_code_pins()` băm mọi `*.py` trong thư mục gói. V3 dùng import tương đối nên chạy được dưới tên `decision_support.q0607`. Ngoại lệ bảo trì duy nhất: `constraints.py` theo ADR-0043 (§6) |
 | `decision_support/market_window.py` | delta K5 G10/G11/G12 (`6488dd73…` → `2e2d9c75…`, diff `12cfaa8f…`) | Áp nguyên văn: G10 `TIMESTAMP_CONFLICT` theo ngày; G11 đếm khối lượng bằng `Decimal`→`int`; G12 `conditional_blocked_by` khi receipt được chọn là late claim |
 | `decision_support/q05q07_slice.py` | lát cắt Claude `18b545c4…` (v1) → adapter v2 | Cổng thị trường, bản ghi lát cắt, hậu kiểm. Không engine mới |
-| `tests/test_q0607_v3.py` | bộ 87 test V3 | Chỉ đổi khối đường dẫn và tiền tố import `q0607` → `decision_support.q0607` |
+| `tests/test_q0607_v3.py` | bộ 87 test V3 | Chỉ đổi khối đường dẫn và tiền tố import `q0607` → `decision_support.q0607`. ADR-0043 chỉ nối thêm lớp test mới (§6) |
 | `tests/test_q05q07_slice.py`, `tests/_q05q07_fixtures.py` | test/fixture lát cắt | Di trú sang khai báo v2. Bản gốc nguyên byte chạy hồi quy ngoài kho trên lát cắt v1 |
 | `tests/test_q05q07_d1d2.py` | mới | Ca D1/D2/tamper, khóa trước khi viết mã v2 |
 | `tests/test_market_window_k5_delta.py` | delta K5 | Nguyên byte |
@@ -148,3 +148,45 @@ và danh tính/phiên bản adapter. Không đổi wire schema, `PROJECTION_RULE
   chỉ chạy 29 test cũ.
 - Chỉ synthetic; không đo hiệu quả kinh tế (`economic_edge = NOT_VALIDATED`); không phải dữ liệu thật/PIT. Chưa nghiệm thu:
   cần chấm độc lập (public 16/16 và đề kín), CI và review L-09 khác hãng trên đúng HEAD; chỉ Owner merge.
+
+## 6. Bảo trì ADR-0043 — CASH_LINK cùng tài liệu (maintenance có giới hạn, synthetic only)
+Căn cứ: ADR-0043 (`architecture/adr/ADR-0043-bao-tri-cash-link-native.md`, blob `f68cf679…`, gộp qua PR #188, main `c7bcb3de…`,
+tree `bf4832a0…`), lệnh BUILD #148/7614736781 §§2–3, nhân chứng native #148/7595972473, khóa công khai 28 nghĩa vụ
+(`1c31b9ef…` + addendum `ad55bf66…`). Là bảo trì mới, không mở lại Q06 SR1/#187 hay slot STOP/PARKED.
+
+### 6.1 Thay đổi (chỉ `decision_support/q0607/constraints.py`)
+- Thêm vị từ `_cash_link_compatible` cho nhánh `CASH_LINK` cùng tài liệu. Khóa ghép hiện có (entity, regime, doc, ngày đóng,
+  scope, currency), thứ tự (B03.70, B01.110) và định danh instance giữ nguyên.
+- Cặp trong khóa chỉ được so bằng `_close` khi cả hai `dim = money`, B03 basis ∈ {FY, Q, YTD, TTM} và B01 là `INSTANT` với
+  `p_start = p_end` = ngày đóng. Mọi cặp khác trong khóa ⇒ `(None, (b03_fid, b01_fid))` (UNKNOWN): không TRUE/FALSE từ số
+  trùng/khác, không xóa fact, instance hay participants. Cặp ngoài khóa vẫn không sinh instance cùng tài liệu.
+- Cặp tương thích giữ nguyên `_close` (scale/sign về base, rounding khai báo; thiếu rounding ⇒ UNKNOWN).
+- Không đổi: `_close`, `_xreport_compatible`/`CASH_LINK_XREPORT`, `paper.cross_report_links`, `analyze`, thư viện confuser
+  `q06-confusers-v1`, `PaperDesk.decide`, reader, schema/wire, 11 module `q0607` còn lại.
+
+### 6.2 Hậu quả và giới hạn phạm vi
+- E1/E2 (#7595972473): decoy UNMAPPED B01.110 `money_per_share` cùng tài liệu không còn tạo `DATA_CONTRADICTED:CASH_LINK`
+  giả; liên kết tiền thật vẫn TRUE; mâu thuẫn tiền tệ thật vẫn FALSE ⇒ `DATA_CONTRADICTED`; thiếu B01.110 tiền tệ vẫn bị từ
+  chối; veto rủi ro/mơ hồ độc lập giữ nguyên (không ép BUY, không coi UNKNOWN là bằng chứng).
+- UNKNOWN có thể đổi confuser survival theo luật hiện hành (decoy trùng số không còn loại `SCALE_TABLE` của B03 ⇒
+  `AMBIGUOUS` thay vì `IDENTIFIED` giả).
+- Ngoài phạm vi, vẫn mở: XREPORT (decoy cùng tài liệu có thể suppress XREPORT; cặp non-money bằng số ở XREPORT), NCI, ID-1,
+  durability/replay JSON đĩa (`tuple`/`list` vẫn BLOCKED), full B1–B4.
+
+### 6.3 Pin và replay
+- `tests/test_q08q10_slice.py`: literal `Q0607_PINS` (12 pin V3 lịch sử) giữ nguyên; pin bảo trì riêng
+  `Q0607_PINS_ADR0043_MAINTENANCE` cùng 12 module, chỉ `constraints.py` đổi `63b78940…` → `52dbd62b…`, 11 module còn lại nguyên
+  byte; `running_code_pins()` và trace Q08 khớp pin bảo trì. Ngữ nghĩa thẻ Q08 ngoài digest pin không đổi.
+- Bản ghi cũ (V3 và lát cắt #162) replay trên mã mới ⇒ `INCONCLUSIVE` / `RUNNING_CODE_DIFFERS_FROM_LOCKED_PINS`, không đủ
+  điều kiện chấm, **không repin**. Bản ghi mới replay `VERIFIED` trên cùng runtime/mã.
+
+### 6.4 Rollback
+- Trước merge: bỏ nhánh ứng viên, giữ chứng cứ. Inverse delta 4 tệp về `c7bcb3de…` khôi phục tree `bf4832a0…`, 12/12
+  `Q0607_PINS`, replay lịch sử `VERIFIED`; lỗi CASH_LINK lịch sử (E2 ⇒ `DATA_CONTRADICTED:CASH_LINK`) **quay lại**.
+- Sau merge: PR hoàn tác riêng (revert đúng commit ADR-0043, giữ commit rời rạc về sau), CI, L-09, Owner merge; không reset
+  main, không sửa bản ghi cũ.
+
+### 6.5 Kiểm thử và giới hạn
+- Nối lớp `A43_SameDocCashLinkTests` vào cuối `tests/test_q0607_v3.py`; 87 test và helper lịch sử giữ nguyên AST.
+- Chỉ synthetic; không nâng capability, không REAL/PIT, `economic_edge = NOT_VALIDATED`. Chưa nghiệm thu: cần public 28/28,
+  CI, review nguồn khác hãng trước chấm kín, chấm kín một lần trên đúng HEAD, L-09 GỘP ĐƯỢC; chỉ Owner merge.

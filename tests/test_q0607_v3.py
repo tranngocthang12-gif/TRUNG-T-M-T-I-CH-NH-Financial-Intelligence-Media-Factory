@@ -1771,5 +1771,217 @@ class R4_CurrentSupportByIdTests(unittest.TestCase):
         self.assertIn(h2.id, w.ledger.children[w.h.id])
 
 
+# ============================================================ ADR-0043: same-doc CASH_LINK maintenance (new tests only)
+class A43_SameDocCashLinkTests(unittest.TestCase):
+    """ADR-0043 §§2-4 (maintenance, SYNTHETIC ONLY): a same-doc CASH_LINK pair matched on the EXISTING key
+    (entity, regime, doc, closing date, scope, currency) is compared by _close only when both readings are money,
+    B03.70 is on a native flow basis (FY/Q/YTD/TTM) and B01.110 is an INSTANT at that closing date. Any other keyed
+    pair is UNKNOWN with ordered participants (b03_fid, b01_fid): never TRUE/FALSE from equal/unequal numbers, never
+    deleted. Out-of-key pairs still create no instance; XREPORT, analyze and PaperDesk.decide are unchanged."""
+
+    FY_P = Period("2025-01-01", "2025-12-31", "FY")
+    CLOSE = Period("2025-12-31", "2025-12-31", "INSTANT")
+    CS = frozenset({"CROSS_STATEMENT"})
+
+    @staticmethod
+    def fact(statement, code, period, value, dim="money", currency="VND", scale_exp=6, rounding=PRINTED, **kw):
+        table = f"{statement}_T"
+        d = dict(line=LineItem(statement, kw.pop("regime", "TT200"), code), period=period,
+                 quantity=q(value, dim, currency, scale_exp), rounding=rounding,
+                 locator=Locator(kw.pop("docbytes", "c") * 64, 1, table, f"row {code}", code, table))
+        d.update(kw)
+        return mk(**d)
+
+    def pair(self, b03, b01, *, changes=None):
+        fr = {v.version_id: interp_from(v.version_id, v) for v in (b03, b01)}
+        if changes:
+            fr = apply(fr, {b01.version_id: changes})
+        cid = f"CASH_LINK@{b03.version_id}|{b01.version_id}"
+        return fr, evaluate(fr, self.CS), cid
+
+    @staticmethod
+    def decoy(delta_printed, *, keep_money_b01=True):
+        def mutate(vs):                       # #7595972473 E1/E2: UNMAPPED B01.110 money_per_share in the FY2025 doc
+            out = dict(vs)
+            b110 = out["B01_25_110"] if keep_money_b01 else out.pop("B01_25_110")
+            loc = replace(b110.locator, table_id="B01_NOTE_MPS", row_label="row 110 per share note", col_label="B01_NOTE_MPS")
+            out["B01_25_110_DECOY_MPS"] = replace(
+                b110, canonical_metric=None, locator=loc,
+                quantity=Quantity(b110.quantity.value + Decimal(delta_printed), Unit("money_per_share", "VND", 6)))
+            return out
+        return mutate
+
+    def test_A43_01_comparable_money_pairs_keep_declared_rounding_scale_and_basis(self):
+        f, exact = self.fact, Rounding("EXACT", 0)
+        cases = {   # name: (b03, b01, expected bool)
+            "C1_fy_equal": (f("B03", "70", self.FY_P, "95190"), f("B01", "110", self.CLOSE, "95190"), True),
+            "fy_unequal": (f("B03", "70", self.FY_P, "95190"), f("B01", "110", self.CLOSE, "95290"), False),
+            "scale_differs_base_equal": (f("B03", "70", self.FY_P, "95", scale_exp=9, rounding=exact),
+                                         f("B01", "110", self.CLOSE, "95000000", scale_exp=3, rounding=exact), True),
+            "rounding_boundary_inside": (f("B03", "70", self.FY_P, "95", scale_exp=9), f("B01", "110", self.CLOSE, "95500.5"), True),
+            "rounding_boundary_outside": (f("B03", "70", self.FY_P, "95", scale_exp=9), f("B01", "110", self.CLOSE, "95500.6"), False),
+        }
+        q3 = Period("2025-09-30", "2025-09-30", "INSTANT")
+        for basis, period in (("Q", Period("2025-07-01", "2025-09-30", "Q")), ("YTD", Period("2025-01-01", "2025-09-30", "YTD")),
+                              ("TTM", Period("2024-10-01", "2025-09-30", "TTM"))):
+            cases[f"{basis}_equal"] = (f("B03", "70", period, "64000"), f("B01", "110", q3, "64000"), True)
+            cases[f"{basis}_unequal"] = (f("B03", "70", period, "64000"), f("B01", "110", q3, "64050"), False)
+        for name, (b03, b01, want) in cases.items():
+            with self.subTest(case=name):
+                _, ev, cid = self.pair(b03, b01)
+                self.assertEqual(ev[cid], (want, (b03.version_id, b01.version_id)))
+        for side in ("b03", "b01"):            # compatible money pair, undeclared rounding: UNKNOWN as before
+            with self.subTest(missing_rounding=side):
+                b03 = f("B03", "70", self.FY_P, "95190", rounding=None if side == "b03" else PRINTED)
+                b01 = f("B01", "110", self.CLOSE, "95190", rounding=None if side == "b01" else PRINTED)
+                _, ev, cid = self.pair(b03, b01)
+                self.assertEqual(ev[cid], (None, (b03.version_id, b01.version_id)))
+
+    def test_A43_02_incomparable_keyed_pairs_are_unknown_with_ordered_ids_not_contradictions(self):
+        f = self.fact
+        b03_fy = f("B03", "70", self.FY_P, "95190")
+        cases = {   # name: (b03, b01, Interp-level changes on b01 or None)
+            "C2_cross_dim_equal": (b03_fy, f("B01", "110", self.CLOSE, "95190", dim="money_per_share"), None),
+            "cross_dim_unequal": (b03_fy, f("B01", "110", self.CLOSE, "95290", dim="money_per_share"), None),
+            "cross_dim_unequal_reversed": (f("B03", "70", self.FY_P, "95190", dim="money_per_share"),
+                                           f("B01", "110", self.CLOSE, "95290"), None),
+            "both_mps_equal": (f("B03", "70", self.FY_P, "12500", dim="money_per_share", scale_exp=0),
+                               f("B01", "110", self.CLOSE, "12500", dim="money_per_share", scale_exp=0), None),
+            "both_mps_unequal": (f("B03", "70", self.FY_P, "12500", dim="money_per_share", scale_exp=0),
+                                 f("B01", "110", self.CLOSE, "12600", dim="money_per_share", scale_exp=0), None),
+            "both_shares_equal": (f("B03", "70", self.FY_P, "1000", dim="shares", currency=None, scale_exp=0),
+                                  f("B01", "110", self.CLOSE, "1000", dim="shares", currency=None, scale_exp=0), None),
+            "both_shares_unequal": (f("B03", "70", self.FY_P, "1000", dim="shares", currency=None, scale_exp=0),
+                                    f("B01", "110", self.CLOSE, "2000", dim="shares", currency=None, scale_exp=0), None),
+            "b01_fy_basis_equal": (b03_fy, f("B01", "110", self.FY_P, "95190"), None),
+            "b01_q_basis_unequal": (b03_fy, f("B01", "110", Period("2025-10-01", "2025-12-31", "Q"), "95290"), None),
+            "b03_instant_equal": (f("B03", "70", self.CLOSE, "95190"), f("B01", "110", self.CLOSE, "95190"), None),
+            "b03_instant_unequal": (f("B03", "70", self.CLOSE, "95290"), f("B01", "110", self.CLOSE, "95190"), None),
+            # native Period rejects such an INSTANT; the window rule is also held on the evaluated (Interp) frame
+            "b01_wrong_instant_window_equal": (b03_fy, f("B01", "110", self.CLOSE, "95190"), {"p_start": "2025-01-01"}),
+            "b01_wrong_instant_window_unequal": (b03_fy, f("B01", "110", self.CLOSE, "95190"),
+                                                 {"p_start": "2025-01-01", "value_written": Decimal("95290")}),
+        }
+        with self.assertRaises(ValueError):
+            Period("2025-01-01", "2025-12-31", "INSTANT")
+        for name, (b03, b01, changes) in cases.items():
+            with self.subTest(case=name):
+                fr, ev, cid = self.pair(b03, b01, changes=changes)
+                self.assertEqual(ev[cid], (None, (b03.version_id, b01.version_id)))      # instance kept, ordered ids
+                self.assertEqual(set(fr), {b03.version_id, b01.version_id})               # no fact removed
+                rep = analyze(fr, self.CS)
+                self.assertIn(cid, rep["unknown_constraints"])
+                self.assertNotIn(cid, rep["contradicted"])
+
+    def test_A43_03_out_of_key_pairs_still_create_no_same_doc_instance(self):
+        f = self.fact
+        b03 = f("B03", "70", self.FY_P, "95190")
+        others = {
+            "entity": f("B01", "110", self.CLOSE, "95190", entity="SYNTH_B"),
+            "regime": f("B01", "110", self.CLOSE, "95190", regime="TT99"),
+            "doc": f("B01", "110", self.CLOSE, "95190", docbytes="d"),
+            "closing_date": f("B01", "110", Period("2024-12-31", "2024-12-31", "INSTANT"), "95190"),
+            "scope": f("B01", "110", self.CLOSE, "95190", scope="SEPARATE"),
+            "currency": f("B01", "110", self.CLOSE, "95190", currency="USD"),
+        }
+        for name, b01 in others.items():
+            with self.subTest(differs=name):
+                _, ev, _ = self.pair(b03, b01)
+                self.assertEqual([c for c in ev if c.startswith("CASH_LINK")], [])
+
+    def test_A43_04_wrong_dim_equal_number_decoy_gives_no_fake_identification(self):
+        store, vs, meta = fresh_store(mutate=self.decoy(0, keep_money_b01=False))
+        fr = {v.version_id: interp_from(v.version_id, v) for v in vs.values()}
+        rep = analyze(fr, FULL, docmeta=meta["docmeta"])
+        b70, dec = vs["B03_FY25_70"].version_id, vs["B01_25_110_DECOY_MPS"].version_id
+        cid = f"CASH_LINK@{b70}|{dec}"
+        self.assertEqual(evaluate(fr, self.CS)[cid], (None, (b70, dec)))
+        self.assertIn(cid, rep["unknown_constraints"])
+        self.assertNotIn(cid, rep["contradicted"])
+        scale = sorted(c for c, d, _ in rep["survivors"]
+                       if c.startswith(f"SCALE_TABLE:{meta['docs']['FY2025']}:B03_CUR:") and d == "SCALE_UNIT")
+        self.assertEqual(len(scale), 3, scale)          # k in {-6,-3,+3}: no longer eliminated by a number match
+        self.assertIn("SCALE_UNIT", rep["status"][b70].get("AMBIGUOUS", {}))
+        self.assertNotIn("SCALE_UNIT", rep["status"][b70].get("IDENTIFIED", {}))
+
+    def test_A43_05_decide_E1_E2_only_the_fake_cash_contradiction_is_removed(self):
+        clean = World(publish=False)
+        derived = lambda w: sorted(x for d in paper_module.derive_inputs(w.desk.frame(DECISION_AT), w.store, DECISION_AT, FY,
+                                                                          w.meta["entity"], "CONSOLIDATED").values()
+                                   for x in d["inputs"])
+        self.assertEqual((clean.record["q06_gate"]["status"], clean.record["intent"], clean.record["qualified"]),
+                         ("PASS", "BUY", True))
+        outcomes = {}
+        for name, delta in (("E1_equal", 0), ("E2_plus_100", 100)):
+            with self.subTest(case=name):
+                w = World(publish=False, mutate=self.decoy(delta))
+                b70, b110 = w.versions["B03_FY25_70"].version_id, w.versions["B01_25_110"].version_id
+                dec = w.versions["B01_25_110_DECOY_MPS"].version_id
+                ev = evaluate(w.desk.frame(DECISION_AT), self.CS)
+                self.assertEqual(ev[f"CASH_LINK@{b70}|{b110}"], (True, (b70, b110)))     # real monetary link still checked
+                self.assertEqual(ev[f"CASH_LINK@{b70}|{dec}"], (None, (b70, dec)))       # decoy pair: UNKNOWN, kept
+                rec, g = w.record, w.record["q06_gate"]
+                self.assertIn(dec, rec["fact_version_ids"])                             # still in the closure
+                self.assertEqual(derived(w), derived(clean))                            # same selected inputs
+                self.assertNotIn(dec, derived(w))
+                self.assertEqual((rec["case_sha256"], rec["hypothesis_id"], rec["card"]["risk_gate"], w.price),
+                                 (clean.record["case_sha256"], clean.record["hypothesis_id"], "PASS", clean.price))
+                self.assertFalse(any(r.startswith("DATA_CONTRADICTED:CASH_LINK@") for r in g["reasons"]), g["reasons"])
+                self.assertEqual((g["status"], g["reasons"], rec["intent"], rec["qualified"], rec["eligible_quantity"]),
+                                 ("PASS", [], "BUY", True, clean.record["eligible_quantity"]))
+                outcomes[name] = (g["status"], g["reasons"], g["alternatives_considered"], rec["intent"], rec["qualified"],
+                                  rec["eligible_quantity"])
+        self.assertEqual(outcomes["E1_equal"], outcomes["E2_plus_100"])             # the decoy number no longer matters
+
+    def test_A43_06_real_comparable_unequal_cash_still_contradicts_and_vetoes(self):
+        def unequal(vs):                       # B03.70 = 50 + 60 still holds; B01.110 money differs by 100M
+            out = dict(vs)
+            for k in ("B03_FY25_60", "B03_FY25_70"):
+                out[k] = replace(vs[k], quantity=Quantity(vs[k].quantity.value + Decimal(100), vs[k].quantity.unit))
+            return out
+        w = World(publish=False, mutate=unequal)
+        b70, b110 = w.versions["B03_FY25_70"].version_id, w.versions["B01_25_110"].version_id
+        cid = f"CASH_LINK@{b70}|{b110}"
+        self.assertEqual(evaluate(w.desk.frame(DECISION_AT), self.CS)[cid], (False, (b70, b110)))
+        g = w.record["q06_gate"]
+        self.assertEqual(g["status"], "BLOCKED")
+        self.assertIn(f"DATA_CONTRADICTED:{cid}", g["reasons"])
+        self.assertIn("DATA_QUALITY", w.record["vetoes"])
+        self.assertEqual((w.record["intent"], w.record["qualified"], w.record["eligible_quantity"]), ("NEEDS_REVIEW", False, 0))
+
+    def test_A43_07_missing_selected_monetary_cash_is_still_refused(self):
+        cases = {"absent": (lambda vs: {k: v for k, v in vs.items() if k != "B01_25_110"}, "NOT_AVAILABLE_AT_DECISION:B01:110:"),
+                 "money_per_share_only": (self.decoy(0, keep_money_b01=False), "DIMENSION_OR_CURRENCY_MISMATCH:B01:110:")}
+        for name, (mutate, token) in cases.items():
+            with self.subTest(case=name):
+                store, versions, meta = fresh_store(mutate=mutate)
+                verify(store, versions, ["B03_FY25_20", "B03_FY25_30", "B03_FY25_40"])
+                desk = PaperDesk(evaluate_case, POLICY, TEMPLATE, store, FULL, policy_pin=POLICY_PIN, code_pins=CODE_PINS,
+                                 record_log=DecisionLog())
+                h = hypothesis(meta, versions)
+                HypothesisLedger().append(h, store=store)
+                rec = desk.decide(entity=meta["entity"], market=market(3827.0), decision_at=DECISION_AT,
+                                  valid_until=VALID_UNTIL, fy=FY, scope="CONSOLIDATED", hypothesis=h,
+                                  code_identity="proto-q0607-v3")
+                self.assertEqual(rec["q06_gate"]["status"], "BLOCKED")
+                self.assertTrue(any(r.startswith(token) for r in rec["q06_gate"]["reasons"]), rec["q06_gate"]["reasons"])
+                self.assertIsNone(rec["card"])
+                self.assertFalse(rec["qualified"])
+
+    def test_A43_08_independent_vetoes_with_the_E2_decoy_are_kept_never_forced_to_buy(self):
+        risk = World(publish=False, tradable=0, mutate=self.decoy(100))
+        g = risk.record["q06_gate"]
+        self.assertEqual((g["status"], g["reasons"]), ("PASS", []))
+        self.assertEqual(risk.record["card"]["risk_gate"], "BLOCKED")
+        self.assertIn("RISK", risk.record["vetoes"])
+        self.assertEqual((risk.record["intent"], risk.record["qualified"], risk.record["eligible_quantity"]), ("WAIT", False, 0))
+        amb = World(publish=False, verified=False, mutate=self.decoy(100))
+        g = amb.record["q06_gate"]
+        self.assertEqual(g["status"], "BLOCKED")
+        self.assertTrue(g["reasons"] and all(r.startswith("SEMANTIC_AMBIGUITY_DECISION_RELEVANT:") for r in g["reasons"]), g["reasons"])
+        self.assertGreater(g["alternatives_considered"], 0)                     # robustness actually ran
+        self.assertEqual((amb.record["intent"], amb.record["qualified"], amb.record["eligible_quantity"]), ("NEEDS_REVIEW", False, 0))
+
+
 if __name__ == "__main__":
     unittest.main()
