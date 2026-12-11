@@ -15,9 +15,10 @@ def load_news():
 def _clean(t): return re.sub(r"<[^>]+>", " ", t or "").strip()
 
 def ingest_news(as_of):
+    from tools import laws_checks       # biên tiếp nhận dùng đúng mẫu L-03 và NFC của hậu kiểm, không chép regex
     seen = {n["id"] for n in load_news()}
     now = pd.Timestamp.now(tz="UTC").isoformat()
-    new, errors = [], []
+    new, errors, cut, l03 = [], [], 0, 0
     for url in CFG["news"]["feeds"]:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 ttc-engine"})
@@ -32,13 +33,18 @@ def ingest_news(as_of):
             pub = it.findtext("pubDate")
             try: pub = parsedate_to_datetime(pub).isoformat()
             except Exception: pub = None
-            new.append({"id": nid, "source": url, "link": link, "title": _clean(it.findtext("title")),
-                        "summary": _clean(it.findtext("description"))[:600], "published_at": pub,
-                        "retrieved_at": now, "status": "RAW"})
-            seen.add(nid)
+            line = json.dumps({"id": nid, "source": url, "link": link, "title": _clean(it.findtext("title")),
+                               "summary": _clean(it.findtext("description"))[:600], "published_at": pub,
+                               "retrieved_at": now, "status": "RAW"}, ensure_ascii=False)
+            seen.add(nid)                             # ID bị loại vẫn chặn bản trùng trong lượt; không ghi, không in ra
+            if line.splitlines() != [line]: cut += 1  # load_news tách bằng splitlines: bản ghi phải là đúng một dòng
+            elif laws_checks.PII_RE.search(laws_checks.nfc(line)): l03 += 1   # trọn dòng sẽ ghi, như máy kiểm L-03 đọc
+            else: new.append(line)                    # byte được giữ không đổi; NFC chỉ dùng để so
     if new:
         with open(path(NEWS), "a", encoding="utf-8") as f:
-            for n in new: f.write(json.dumps(n, ensure_ascii=False) + "\n")
+            for line in new: f.write(line + "\n")
+    if cut: errors.append(f"NEWS_ROW_REJECTED_JSONL_BOUNDARY count={cut}")    # chỉ số đếm: không nội dung, không ID
+    if l03: errors.append(f"NEWS_ROW_REJECTED_L03 count={l03}")
     return {"new_items": len(new), "errors": errors}
 
 def candidates(as_of, universe, days=2):
