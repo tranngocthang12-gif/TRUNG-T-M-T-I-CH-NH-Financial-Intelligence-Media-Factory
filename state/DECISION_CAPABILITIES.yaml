@@ -66,3 +66,8 @@ items:
 
 # Đồng bộ Q02 11/12/2026 (không phải đánh giá năng lực): ADR-0042 #186 merged design; SR1 #187 STOP/FROZEN_UNACCEPTED/L09 BLOCKED, no adoption. CASH_LINK impact confirmed native synthetic; NCI omission effect confirmed diagnostic only. ADR-0043 #189 merged scoped 9ea560f6; P1-C REOPEN_FEASIBILITY_CONFIRMED_SCOPED, chưa production accepted; ADR-0044 PROPOSED DESIGN, no BUILD. #148/7595883523,7595972473,7596765800,7596967699,7618077072.
 # Giữ nguyên as_of, item values, economic_edge, external_review, mọi khóa và các trạng thái chưa đạt.
+
+# Đồng bộ Q02 12/12/2026 (vận hành, không phải đánh giá năng lực; as_of, item values, economic_edge, external_review giữ nguyên):
+# ADR-0044 #190 merged design (aad93fd0); P2-A STOP_BEFORE_BUILD, P2-B/P3 WAIT, standalone U NO_NEW_CODE; dòng "ADR-0044 PROPOSED DESIGN" ở khối 11/12 là lịch sử. #148/7621902965,7629609532.
+# #191 L-03 RSS ingest boundary merged scoped (engine/facts.py, ngoài items làn quyết định); daily_cycle tự nhiên hồi phục chưa chứng minh. #148/7628247658.
+# ADR-0045 #192 merged design (a2a40a64): chưa registration/activation; không phải Q15 matched benchmark hay prospective_investment_edge; thu nguồn theo báo cáo chưa phải admitted. #148/7632422245,7642221512.
