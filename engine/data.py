@@ -115,9 +115,12 @@ def ingest_tickers():
 
 def ingest(end=None):
     """Tai gia theo thu tu nguon trong config (data.sources); nguon sau chi dung khi nguon truoc loi.
-    Ghi ro nguon cua tung dong. Tra ve nhat ky DAY DU: loi tung ma, tung nguon (khong chi in ra log)."""
+    Ghi ro nguon cua tung dong. Tra ve nhat ky DAY DU: loi tung ma, tung nguon (khong chi in ra log).
+    Chi nhan dong cua ngay lich VN (UTC+7) DA QUA tinh theo dong ho cua lo (`now`): dong cua hom nay (phien chua xong) va
+    cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon."""
     store = load_store()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    vn_today = (now + pd.Timedelta(hours=7)).normalize()
     end = (end or dt.date.today()).isoformat()
     sources = list(CFG["data"]["sources"])
     frames, errors, no_new = [], [], []
@@ -135,6 +138,8 @@ def ingest(end=None):
                     break
             except Exception as e:
                 errors.append({"ticker": t, "source": name, "error": str(e)[:300]})
+        if q is not None:                        # sau khi da chon nguon: loc o day khong keo theo nguon du phong
+            q = q[q["date"] < vn_today]
         if q is None or not len(q):
             no_new.append(t)
             continue

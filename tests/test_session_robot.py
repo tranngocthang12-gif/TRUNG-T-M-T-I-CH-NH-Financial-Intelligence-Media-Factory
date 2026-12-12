@@ -274,7 +274,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_three_schedules_and_name_kept(self):
         on = self.wf.get("on", self.wf.get(True))
-        self.assertEqual([c["cron"] for c in on["schedule"]], ["30 9 * * 1-5", "17 13 * * 1-5", "47 16 * * 1-5"])
+        self.assertEqual([c["cron"] for c in on["schedule"]], ["30 18 * * 1-5", "17 20 * * 1-5", "47 22 * * 1-5"])
         self.assertEqual(self.wf["name"], "Vong hoc hang tuan")        # ledger_audit.yml bám theo tên này
 
     def test_guard_before_checkout(self):

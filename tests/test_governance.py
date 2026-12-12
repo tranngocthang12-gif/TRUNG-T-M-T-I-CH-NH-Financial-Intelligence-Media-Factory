@@ -660,7 +660,7 @@ class WorkflowLintTests(unittest.TestCase):
         self.assertIn('--trials "$TRIALS"', engine["run"])
         on = d.get("on", d.get(True))
         self.assertEqual([c["cron"] for c in on["schedule"]],               # QĐ-10: mỗi phiên, hai lượt dự phòng
-                         ["30 9 * * 1-5", "17 13 * * 1-5", "47 16 * * 1-5"])
+                         ["30 18 * * 1-5", "17 20 * * 1-5", "47 22 * * 1-5"])
 
     def test_manual_cycle_requires_main_before_checkout(self):
         """ADR-0030/L-06: chỉ manual main trials=0 qua cổng trước checkout/ghi sổ."""
