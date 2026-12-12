@@ -5,16 +5,18 @@ name: Vong hoc hang tuan
 # The earlier six-trial schedule is historical. Che do do DU LIEU quyet dinh, khong theo dong
 # ho may chay: luot theo lich goi vong hoc voi --mode auto, xet phien moi nhat co gia (thu Sau chua xu ly -> research,
 # ngay khac -> ops, da xu ly -> chi lam moi scorecard). Ngay nghi khong co gia moi nen roi vao nhanh "da xu ly".
-# Ba dong lich (16:30, 20:17, 23:47 gio VN): hai dong sau la du phong khi GitHub tre hoac bo luot; luot sau gap phien da xu
-# ly thi khong lam gi. Ingest tai bu moi phien tu ngay cuoi trong kho nen khong mat du lieu.
+# Ba dong lich (18:30, 20:17, 22:47 UTC thu Hai-Sau = 01:30, 03:17, 05:47 gio VN ngay lich ke tiep, thu Ba-Bay): ingest chi
+# nhan ngay lich VN DA QUA (engine/data.py), nen luot chay sau nua dem gio VN moi nhan duoc phien vua xong, truoc 09:00 gio VN
+# cua phien ke khi GitHub chay dung gio (GitHub tre thi khong bao dam). Hai dong sau la du phong khi GitHub tre hoac bo luot;
+# luot sau gap phien da xu ly thi khong lam gi. Ingest tai bu moi phien tu ngay cuoi trong kho nen khong mat du lieu.
 # L-06: TTC_REGISTRY_PUSH=1 -> moi lan thu duoc DAY len main (tools/registry_push.py) TRUOC khi chay backtest. Vong hoc hong
 # giua chung thi dang ky cua lan thu do van nam tren main, lan sau khong dung lai ma thu va van dem no vao so lan thu.
 # Giu nguyen name: cua workflow vi ledger_audit.yml bam theo ten nay.
 on:
   schedule:
-    - cron: "30 9 * * 1-5"
-    - cron: "17 13 * * 1-5"
-    - cron: "47 16 * * 1-5"
+    - cron: "30 18 * * 1-5"
+    - cron: "17 20 * * 1-5"
+    - cron: "47 22 * * 1-5"
   workflow_dispatch:
     inputs:
       trials:
