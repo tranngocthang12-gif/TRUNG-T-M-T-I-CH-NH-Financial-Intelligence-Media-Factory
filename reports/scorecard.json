@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-10",
+  "as_of": "2026-12-11",
   "total_predictions": 26,
   "resolved": 0,
   "void_data_error": 0,
@@ -107,10 +107,10 @@
   },
   "procedures": {},
   "freshness": {
-    "report_as_of": "2026-12-10",
-    "generated_at": "2026-12-10T04:09:19Z",
-    "source_commit": "c9de28a17db1e1902c4f6cee2195ed88bec0dd69",
-    "data_as_of": "2026-12-10",
+    "report_as_of": "2026-12-11",
+    "generated_at": "2026-12-12T02:39:53Z",
+    "source_commit": "a2a40a64e8cb70f287ad60671dd186a69abbca5f",
+    "data_as_of": "2026-12-11",
     "sources": {
       "ledger/predictions.jsonl": {
         "rows": 26,
