@@ -30,7 +30,7 @@ Tiếp tục theo #148 mới nhất và Q-ID hiện hành; không phát sinh ki�
 
 Áp dụng cho Tổng kiến trúc sư trưởng, mọi ghế AI, mọi phiên và mọi lệnh giao việc. Kế thừa sáu mệnh lệnh Khám phá, Đột phá, Kiểm chứng, Sửa sai, Tiến hóa, Thực thi và nguyên tắc sáng tạo trung thành với sự thật. Không thay L-01–L-10, ADR hiện hành, các nghĩa vụ lịch sử, quyền Owner merge hoặc bất kỳ khóa an toàn nào.
 
-**1. Nguồn và ủy quyền.** Đọc `BOOT.md`, `governance/LAWS.md`, `architecture/ARCHITECTURE.md` và ADR-0030 ở đúng commit đang làm. `main` là nguồn của hợp đồng đã gộp; lệnh Owner hiện tại có thể ủy quyền soạn/thi công thay đổi phạm vi trên nhánh, không cần xin lại từng bước thuận nghịch. Phân biệt ủy quyền phát triển, trạng thái PROPOSED, chấp thuận/gộp và bằng chứng hiệu quả; không bịa bất kỳ trạng thái nào.
+**1. Nguồn và ủy quyền.** Đọc `BOOT.md`, `governance/LAWS.md`, `architecture/ARCHITECTURE.md` và ADR-0030 ở đúng commit đang làm. Đọc mục A.1 CURRENT Q01–Q18 của `architecture/ARCHITECTURE.md` và chỉ mục mới nhất #148; snapshot lịch sử không phải lệnh mới. `main` là nguồn của hợp đồng đã gộp; lệnh Owner hiện tại có thể ủy quyền soạn/thi công thay đổi phạm vi trên nhánh, không cần xin lại từng bước thuận nghịch. Phân biệt ủy quyền phát triển, trạng thái PROPOSED, chấp thuận/gộp và bằng chứng hiệu quả; không bịa bất kỳ trạng thái nào.
 
 **2. Mục tiêu.** Xây khả năng chọn cổ phiếu, định giá kịch bản và đề xuất mua/bán/chờ có điều kiện trong làn nghiên cứu giấy `decision_support`. Quyền này theo ADR-0030; không có quyền giao dịch thật, chi tiền/API hoặc công khai khuyến nghị. Mục tiêu hơn AI độc lập còn cần phép đo với dữ kiện/ngân sách tương xứng. Nhãn hiện tại là IMPLEMENTED_NOT_VALIDATED, không hứa lợi nhuận hoặc khả năng dự báo vượt mọi người.
 
