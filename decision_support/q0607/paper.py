@@ -33,7 +33,7 @@ import hashlib
 import inspect
 import pathlib
 
-from .constraints import CONFUSER_LIBRARY_VERSION, analyze, apply, confusers, interp_from
+from .constraints import CONFUSER_LIBRARY_VERSION, _xreport_compatible, analyze, apply, confusers, interp_from
 from .facts_v2 import AmbiguousFact, FactStore, sha, ts
 from .hypothesis import validate_for_decision
 from .kernel import resolve_observations
@@ -174,6 +174,89 @@ def cross_report_links(frame, store, at):
         links.append((i.fid, r["head"].fid))
         trace.append(f"XREPORT_LINKED:{i.fid[:12]}->{r['head'].fid[:12]}:{why}")
     return links, trace
+
+
+def _xreport_identity(i):
+    """ADR-0046 §2.2: the economic identity a B03 anchor and its closing row must share (not the
+    metric id, value, scale, table or prefix)."""
+    return (i.entity, i.regime, i.scope, i.basis, i.p_start, i.p_end, i.dim, i.currency)
+
+
+def _xreport_obligations(frame, store, at, inputs, hyp_ids, closure):
+    """ADR-0046 §§2.2-2.4: one entry per existing R2(a) cross-document obligation, i.e. per selected
+    B01.110 input `f110` and per B03 document of the closure other than the document of `f110`
+    (the same roster as before; nothing is added for documents outside it).
+
+    The closing row of a document is found from the DIRECT B03 anchors in that document (selected
+    inputs, then hypothesis.supporting_fact_ids), never from a row that is merely in the closure:
+    exactly one B03.70 lineage head of the anchors' identity (FY, money, same window/entity/regime/
+    scope/currency). The pair (that row, f110) is established only from as-of evidence: the report
+    cohort of the document (DocMeta.cohort) and the kernel resolution of f110's own economic key over
+    every observation of that key at the cut (same backing/target_of as FactStore.resolve), whose
+    RESOLVED head must be f110 itself, in the cohort. A local B01.110 never exempts the document.
+    Returns [{"f110", "doc", "anchors", "pair" | None, "why", "trace"}] in deterministic order."""
+    ctx = lineage_index(store, at).context(frame)
+    heads = ctx.observations()
+    out = []
+    for f110 in [f for f in inputs if (frame[f].statement, frame[f].row_code) == ("B01", "110")]:
+        j = frame[f110]
+        for d in sorted({frame[f].doc for f in closure if frame[f].statement == "B03"} - {j.doc}):
+            anchors = sorted({f for f in list(inputs) + list(hyp_ids) if frame[f].statement == "B03" and frame[f].doc == d})
+            pair, why, rows = None, None, []
+            idents = {_xreport_identity(frame[f]) for f in anchors}
+            ident = next(iter(idents)) if len(idents) == 1 else None
+            if not anchors:
+                why = "B03_ANCHOR_MISSING"
+            elif ident is None:
+                why = "B03_ANCHOR_IDENTITY_CONFLICT"
+            else:
+                ent, reg, scope, basis, p_start, p_end, dim, ccy = ident
+                if basis != "FY" or dim != "money" or ccy is None:
+                    why = "B03_ANCHOR_NOT_FY_MONEY"
+                elif not ((j.basis, j.dim, j.p_start, j.p_end) == ("INSTANT", "money", p_end, p_end)
+                          and (j.entity, j.regime, j.scope, j.currency) == (ent, reg, scope, ccy)):
+                    why = "B03_ANCHOR_INCOMPATIBLE_WITH_SELECTED_CASH"
+            if why is None:
+                rows = sorted((h for h in heads if (h.statement, h.row_code) == ("B03", "70") and h.doc == d
+                               and _xreport_identity(h) == ident), key=lambda h: h.fid)
+                if not rows:
+                    why = "NO_B03_70_IN_DOCUMENT"
+                elif len(rows) > 1:
+                    why = "MULTIPLE_B03_70_HEADS_FOR_ANCHOR_IDENTITY"
+            if why is None:
+                b70 = rows[0]
+                cohort, cwhy = store.docmeta.cohort(d, at)
+                if cohort is None:
+                    why = cwhy
+                else:
+                    k = j.econ_key()
+                    r = resolve_observations(ctx.observations(lambda o: o.econ_key() == k),
+                                             backed=lambda o: store.backed(o.doc, o.authority, at), target_of=ctx.target_of)
+                    if r["status"] != "RESOLVED":
+                        why = f"EFFECTIVE_B01_110_{r['status']}"
+                    elif r["head"].fid != f110:
+                        why = "EFFECTIVE_B01_110_IS_NOT_SELECTED_CASH"
+                    elif r["head"].doc not in cohort:
+                        why = "EFFECTIVE_B01_110_OUTSIDE_COHORT"
+                    elif not _xreport_compatible(b70, j):
+                        why = "PAIR_NOT_XREPORT_COMPATIBLE"
+                    else:
+                        pair, why = (b70.fid, f110), cwhy
+            if pair is not None:
+                trace = f"XREPORT_OBLIGATION_LINKED:{d[:12]}:{pair[0][:12]}->{f110[:12]}:{why}"
+            else:
+                trace = f"XREPORT_OBLIGATION_UNKNOWN:{d[:12]}:{f110[:12]}:{why}"
+            out.append({"f110": f110, "doc": d, "anchors": anchors, "pair": pair, "why": why, "trace": trace})
+    return out
+
+
+def _xreport_merge_links(links, trace, obligations):
+    """ADR-0046 §2.1: the historical (no-roster) pairs and trace are kept as they are, in their order;
+    the pairs established for obligations are appended once each (full ordered ids, sorted), then
+    their trace entries in obligation order."""
+    seen = set(links)
+    added = sorted({o["pair"] for o in obligations if o["pair"] is not None} - seen)
+    return list(links) + added, list(trace) + [o["trace"] for o in obligations]
 
 
 def derive_inputs(frame, store, decision_at, fy, entity, scope):
@@ -344,6 +427,9 @@ class PaperDesk:
             hyp_ids = [f for f in hypothesis.supporting_fact_ids if f in frame]
             closure = self._closure(frame, inputs + hyp_ids)
             links, xtrace = cross_report_links(frame, self.store, decision_at)
+            # ADR-0046 §2.1: the no-roster pairs stay; only pairs proven for an existing obligation are added
+            obligations = _xreport_obligations(frame, self.store, decision_at, inputs, hyp_ids, closure)
+            links, xtrace = _xreport_merge_links(links, xtrace, obligations)
             gate["cross_report"] = {"links": [[a, b] for a, b in links], "trace": xtrace}
             report = analyze(frame, self.enabled, focus=closure, docmeta=self.store.docmeta.as_of(decision_at),
                              lineage=lineage_index(self.store, decision_at), links=links)
@@ -364,17 +450,17 @@ class PaperDesk:
                 reasons.extend("DATA_CONTRADICTED:" + b for b in bad[:5])
             # R2(a): cash-flow rows of the closure that come from another document than the B01.110
             # input must stay checkable against it (cross-report link established AND evaluable).
-            cash_inputs = [f for f in inputs if (frame[f].statement, frame[f].row_code) == ("B01", "110")]
+            # ADR-0046 §2.6: an obligation is met only by ITS pair (exact identity-matched B03.70 head,
+            # exact f110), and only when that pair was evaluated (CROSS_STATEMENT enabled, ids in the
+            # frame) to TRUE or FALSE; a FALSE is already a DATA_CONTRADICTED veto above.
             unknown_c = set(report.get("unknown_constraints") or [])
-            for f110 in cash_inputs:
-                for d in sorted({frame[f].doc for f in closure if frame[f].statement == "B03"} - {frame[f110].doc}):
-                    pairs = [(a, b) for a, b in links if frame[a].doc == d and b == f110]
-                    if not pairs:
-                        why = [t for t in xtrace if any(frame[x].doc == d and t.startswith(f"XREPORT_UNKNOWN:{x[:12]}")
-                                                        for x in frame if frame[x].statement == "B03")]
-                        reasons.append(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{d[:12]}:" + (why[0].split(":", 2)[2] if why else "NO_B03_70_IN_DOCUMENT"))
-                    elif any(f"CASH_LINK_XREPORT@{a}|{b}" in unknown_c for a, b in pairs):
-                        reasons.append(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{d[:12]}:LINK_NOT_EVALUABLE")
+            for ob in obligations:
+                if ob["pair"] is None:
+                    reasons.append(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{ob['doc'][:12]}:{ob['why']}")
+                elif "CROSS_STATEMENT" not in self.enabled or not all(f in frame for f in ob["pair"]):
+                    reasons.append(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{ob['doc'][:12]}:LINK_NOT_EVALUATED")
+                elif "CASH_LINK_XREPORT@{}|{}".format(*ob["pair"]) in unknown_c:
+                    reasons.append(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{ob['doc'][:12]}:LINK_NOT_EVALUABLE")
             # R2(b): evidence adjudication of surviving alternatives, tainted AND untainted
             status_at = {f: self.store.status(f, at=decision_at) for f in closure if f in self.store.versions}
 

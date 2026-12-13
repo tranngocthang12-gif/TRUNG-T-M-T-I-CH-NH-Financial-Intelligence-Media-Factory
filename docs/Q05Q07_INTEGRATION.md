@@ -190,3 +190,56 @@ tree `bf4832a0…`), lệnh BUILD #148/7614736781 §§2–3, nhân chứng nativ
 - Nối lớp `A43_SameDocCashLinkTests` vào cuối `tests/test_q0607_v3.py`; 87 test và helper lịch sử giữ nguyên AST.
 - Chỉ synthetic; không nâng capability, không REAL/PIT, `economic_edge = NOT_VALIDATED`. Chưa nghiệm thu: cần public 28/28,
   CI, review nguồn khác hãng trước chấm kín, chấm kín một lần trên đúng HEAD, L-09 GỘP ĐƯỢC; chỉ Owner merge.
+
+## 7. Bảo trì ADR-0046 — XREPORT đúng danh tính và nghĩa vụ quyết định (maintenance có giới hạn, synthetic only)
+
+Căn cứ: ADR-0046 (`architecture/adr/ADR-0046-bao-tri-xreport-dung-danh-tinh.md`, blob `24c99e8b…`, gộp qua PR #198, main
+`b5cb89ec…`, tree `14faf7b9…`), lệnh BUILD #148/7673346448 §§2–3 và #148/7673555270, nhân chứng native #148/7666749374, gói
+công khai V2 `701f6c9c…`. Là bảo trì XREPORT riêng; không mở lại ADR-0043 same-doc, Q06 SR1 hay slot STOP/PARKED.
+
+### 7.1 Thay đổi (chỉ `decision_support/q0607/paper.py` và `constraints.py`)
+- `constraints._xreport_compatible`: cặp `CASH_LINK_XREPORT` chỉ so bằng `_close` khi cả hai `dim = money`, currency xác định và
+  bằng nhau, hai fact ở **hai tài liệu khác nhau**; các điều kiện cũ (B03.70 FY, B01.110 `INSTANT` `p_start = p_end` = ngày đóng,
+  entity/regime/scope khớp) giữ nguyên. Mọi cặp khác ⇒ `(None, (b03_fid, b01_fid))`. `_close`, nhánh `CASH_LINK` cùng tài
+  liệu, `analyze`, thư viện confuser và `evaluate` (ngoài vị từ) không đổi.
+- `paper.cross_report_links` (gọi không roster) **không đổi**: cùng tập cặp, cùng trace, kể cả nhánh broad same-doc.
+- `paper._xreport_obligations`: với mỗi B01.110 được chọn (`f110`) và mỗi tài liệu B03 của closure khác tài liệu của `f110`
+  (đúng roster R2(a) cũ), lấy anchor B03 trực tiếp trong tài liệu đó từ input được chọn và `hypothesis.supporting_fact_ids`;
+  anchor phải cùng một danh tính (entity, regime, scope, basis, `p_start`, `p_end`, dim, currency), là FY money và tương thích
+  `f110`. Chọn đúng một lineage head B03.70 cùng danh tính trong tài liệu; cohort as-of qua `DocMeta.cohort`; resolve khóa kinh
+  tế của `f110` trên mọi observation cùng khóa tại cut bằng `resolve_observations` (cùng backing/`target_of`). Chỉ khi
+  `RESOLVED`, head đúng `f110`, nằm trong cohort và cặp qua `_xreport_compatible` mới lập cặp; ngược lại UNKNOWN với lý do
+  `B03_ANCHOR_MISSING`, `B03_ANCHOR_IDENTITY_CONFLICT`, `B03_ANCHOR_NOT_FY_MONEY`, `B03_ANCHOR_INCOMPATIBLE_WITH_SELECTED_CASH`,
+  `NO_B03_70_IN_DOCUMENT`, `MULTIPLE_B03_70_HEADS_FOR_ANCHOR_IDENTITY`, lý do cohort gốc, `EFFECTIVE_B01_110_<status>`,
+  `EFFECTIVE_B01_110_IS_NOT_SELECTED_CASH`, `EFFECTIVE_B01_110_OUTSIDE_COHORT` hoặc `PAIR_NOT_XREPORT_COMPATIBLE`.
+- `PaperDesk.decide`: link = cặp lịch sử theo thứ tự cũ + cặp của nghĩa vụ chưa có (sắp theo ID đầy đủ); trace = trace lịch sử +
+  một dòng `XREPORT_OBLIGATION_LINKED|UNKNOWN` cho mỗi nghĩa vụ. Consumer R2(a) chỉ chấp nhận đúng cặp của nghĩa vụ và chỉ khi
+  cặp được evaluate: `CROSS_STATEMENT` tắt hoặc thiếu instance ⇒ `LINK_NOT_EVALUATED`; UNKNOWN ⇒ `LINK_NOT_EVALUABLE`; FALSE vẫn
+  là `DATA_CONTRADICTED`. Không thêm field wire; `derive_inputs`, `_lookup`, `resolve_key`, `_closure`, kernel, view, FactStore,
+  registry, schema, policy, valuation, risk không đổi.
+
+### 7.2 Hậu quả và giới hạn phạm vi
+- Decoy B01.110 cùng tài liệu B03 (sai chiều, sai basis) không còn xóa nghĩa vụ chéo: cặp tiền đúng ID được khôi phục, 6
+  confuser `SCALE_DOC`/`SCALE_TABLE` của tài liệu sửa đổi trở về bị loại bằng ràng buộc; quyết định bằng quyết định của thế giới
+  không decoy. Mâu thuẫn tiền thật (kể cả cặp lịch sử ngoài roster và CASH_LINK cùng tài liệu) vẫn veto.
+- Full amendment tự nhất quán không sinh link mới ngoài roster; partial amendment có nghĩa vụ thật được đối chiếu đúng ID; số
+  trùng nhưng sai version hiệu lực bị gọi tên. Cặp phi tiền tệ lịch sử chỉ còn UNKNOWN (chẩn đoán), không TRUE/FALSE.
+- Ngoài phạm vi, vẫn mở: NCI, ID-1, B03 reader, durability/replay JSON đĩa, full B1–B4, mọi REAL/PIT.
+
+### 7.3 Pin và replay
+- `tests/test_q08q10_slice.py`: `Q0607_PINS` (V3) và `Q0607_PINS_ADR0043_MAINTENANCE` giữ nguyên literal; map mới
+  `Q0607_PINS_ADR0046_MAINTENANCE` cùng 12 module, đổi đúng `constraints.py` `52dbd62b…` → `313f8e17…` và `paper.py` `e78d3c29…`
+  → `4430b3e9…`, 10 module còn lại nguyên byte; `running_code_pins()` và trace Q08 khớp map mới, ngữ nghĩa thẻ Q08 ngoài digest
+  pin không đổi.
+- Bản ghi cũ (V3, base ADR-0046, lát cắt #162) replay trên mã mới ⇒ `INCONCLUSIVE` / `RUNNING_CODE_DIFFERS_FROM_LOCKED_PINS`,
+  không đủ điều kiện chấm, **không repin**. Bản ghi mới replay `VERIFIED` trên cùng mã/runtime.
+
+### 7.4 Rollback
+- Trước merge: bỏ nhánh ứng viên, giữ chứng cứ. Inverse delta 5 tệp về `b5cb89ec…` khôi phục tree `14faf7b9…` và map ADR-0043;
+  hành vi XREPORT lịch sử (decoy làm mất link) **quay lại**.
+- Sau merge: PR hoàn tác riêng, CI, L-09, Owner merge; không reset main, không sửa bản ghi cũ.
+
+### 7.5 Kiểm thử và giới hạn
+- Nối lớp `A46_XReportIdentityTests` vào cuối `tests/test_q0607_v3.py`; 95 test và helper lịch sử giữ nguyên AST.
+- Chỉ synthetic; không nâng capability, không REAL/PIT, `economic_edge = NOT_VALIDATED`. Chưa nghiệm thu: cần kết quả public V2
+  trên đúng HEAD, CI, review nguồn khác hãng trước chấm kín, chấm kín một lần trên đúng HEAD, L-09 GỘP ĐƯỢC; chỉ Owner merge.

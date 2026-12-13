@@ -48,6 +48,11 @@ Q0607_PINS = {
 # by this separate map, same 12 modules, exactly one changed digest (constraints.py), the 11 others byte-identical.
 Q0607_PINS_ADR0043_MAINTENANCE = {**Q0607_PINS,
                                   "constraints.py": "52dbd62b7eb59e20953e1fa8cf0ca4eee0531eb53d06f97f7d08e2f78ec843e7"}
+# ADR-0046 (XREPORT identity maintenance): both maps above stay as recorded; the running tree is pinned by this third map,
+# same 12 modules, exactly two digests changed against ADR-0043 (constraints.py, paper.py), the 10 others byte-identical.
+Q0607_PINS_ADR0046_MAINTENANCE = {**Q0607_PINS_ADR0043_MAINTENANCE,
+                                  "constraints.py": "313f8e17cd61a17bc8fc23659371cecfe02dc2f64ca5d73606e4cdf55783305d",
+                                  "paper.py": "4430b3e926586fe3abd578fc27cf3a3c9d72a487f1a74d392e666200a797586a"}
 X = O.exact_str
 P = O.parse_exact
 
@@ -272,9 +277,12 @@ class DemoCardTests(unittest.TestCase):
 
     def test_q0607_tree_untouched_and_pinned_in_trace(self):
         here = ROOT / "decision_support/q0607"
-        pins = Q0607_PINS_ADR0043_MAINTENANCE              # ADR-0043: only constraints.py differs from the V3 literal
+        pins = Q0607_PINS_ADR0046_MAINTENANCE              # ADR-0046: running tree; ADR-0043 map and V3 literal kept as recorded
         self.assertEqual(set(pins), set(Q0607_PINS))
-        self.assertEqual({n for n in pins if pins[n] != Q0607_PINS[n]}, {"constraints.py"})
+        self.assertEqual(set(Q0607_PINS_ADR0043_MAINTENANCE), set(Q0607_PINS))
+        self.assertEqual({n for n in Q0607_PINS_ADR0043_MAINTENANCE if Q0607_PINS_ADR0043_MAINTENANCE[n] != Q0607_PINS[n]},
+                         {"constraints.py"})
+        self.assertEqual({n for n in pins if pins[n] != Q0607_PINS_ADR0043_MAINTENANCE[n]}, {"constraints.py", "paper.py"})
         self.assertEqual({p.name for p in here.glob("*.py")}, set(Q0607_PINS))
         for name, digest in pins.items():
             self.assertEqual(hashlib.sha256((here / name).read_bytes()).hexdigest(), digest, name)
