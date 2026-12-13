@@ -127,10 +127,15 @@ def _group(i):
 
 def _xreport_compatible(i, j):
     """B03.70 (FY closing cash) and B01.110 (INSTANT at the same end): same entity, regime, period
-    end, scope, currency and dimension, as READ in the evaluated frame."""
+    end, scope, currency and dimension, as READ in the evaluated frame.
+    ADR-0046 §2.5: comparable as cash only when BOTH sides are money with the same, declared currency
+    and the two facts come from DIFFERENT documents (a same-document pair is the CASH_LINK of ADR-0043,
+    never an XREPORT pair). money_per_share/shares/ratio/flag are not cash, there is no FX: any other
+    reading of a linked pair is UNKNOWN, never TRUE/FALSE from equal/unequal numbers."""
     return (i.statement, i.row_code, i.basis, j.statement, j.row_code, j.basis) == ("B03", "70", "FY", "B01", "110", "INSTANT") \
         and j.p_start == j.p_end and (i.entity, i.regime, i.p_end, i.scope, i.currency, i.dim) == \
-        (j.entity, j.regime, j.p_end, j.scope, j.currency, j.dim)
+        (j.entity, j.regime, j.p_end, j.scope, j.currency, j.dim) \
+        and i.dim == "money" and i.currency is not None and i.doc != j.doc
 
 
 def _cash_link_compatible(i, j):

@@ -1983,5 +1983,129 @@ class A43_SameDocCashLinkTests(unittest.TestCase):
         self.assertEqual((amb.record["intent"], amb.record["qualified"], amb.record["eligible_quantity"]), ("NEEDS_REVIEW", False, 0))
 
 
+class A46_XReportIdentityTests(unittest.TestCase):
+    """ADR-0046 (maintenance, SYNTHETIC ONLY): the R2(a) cross-document obligation of each selected B01.110 is met only by
+    the pair (exact B03.70 lineage head of the direct anchors' identity, exact selected cash) established from as-of
+    cohort evidence and the kernel resolution, and only when that pair is evaluated. The no-roster helper keeps its
+    historical pairs; XREPORT compares money with money, in the same currency, across two documents only."""
+
+    AMEND = hashlib.sha256(b"SYNTHETIC_R2_AMENDMENT").hexdigest()
+    LATE = "2026-04-11T09:00:00+07:00"
+
+    def decide(self, store, versions, meta, b03_20, enabled=FULL):
+        desk = PaperDesk(evaluate_case, POLICY, TEMPLATE, store, enabled)
+        h = replace(hypothesis(meta, versions), supporting_fact_ids=(versions["B02_FY25_20"].version_id, b03_20.version_id))
+        return desk.decide(entity=meta["entity"], market=market(1000.0), decision_at=DECISION_AT, valid_until=VALID_UNTIL, fy=FY,
+                           scope="CONSOLIDATED", hypothesis=h, code_identity="a46", log=False)
+
+    def amended(self, **kw):
+        rec, new, store = amended_world(**kw)
+        versions, meta = issuer(SEED)
+        return rec, new, store, versions, meta
+
+    def append_in_amendment(self, store, base, **kw):
+        loc = replace(base.locator, doc_sha256=self.AMEND, **kw.pop("loc", {}))
+        v = replace(base, locator=loc, times=Times(self.LATE, self.LATE, self.LATE, self.LATE), source_doc_id="SYNTHETIC_R2_AMENDMENT",
+                    relation="ORIGINAL", relates_to=None, **kw)
+        return store.append(v)
+
+    @staticmethod
+    def gate(rec):
+        g = rec["q06_gate"]
+        return g["status"], g["reasons"], g["cross_report"]["links"]
+
+    def test_A46_01_same_doc_wrong_dimension_decoy_no_longer_hides_the_cross_document_obligation(self):
+        clean, new, store, versions, meta = self.amended()
+        b70, b110 = new["70"].version_id, versions["B01_25_110"].version_id
+        self.assertEqual(self.gate(clean), ("PASS", [], [[b70, b110]]))
+        dec = self.append_in_amendment(store, versions["B01_25_110"], canonical_metric=None,
+                                       quantity=Quantity(versions["B01_25_110"].quantity.value, Unit("money_per_share", "VND", 6)))
+        rec = self.decide(store, versions, meta, new["20"])
+        frame = {v.version_id: interp_from(v.version_id, v) for v in store.known_observations(DECISION_AT)}
+        self.assertEqual(cross_report_links(frame, store, DECISION_AT)[0], [])           # historical helper: unchanged
+        self.assertEqual(self.gate(rec), ("PASS", [], [[b70, b110]]))                      # the obligation's own pair
+        self.assertNotIn(dec, rec["fact_version_ids"])
+        for k in ("fact_version_ids", "case_sha256", "card", "intent", "qualified", "eligible_quantity"):
+            self.assertEqual(rec[k], clean[k], k)
+        for k in ("coverage", "alternatives_considered", "evidence_refuted_alternatives"):
+            self.assertEqual(rec["q06_gate"][k], clean["q06_gate"][k], k)
+        self.assertTrue(any(t.startswith(f"XREPORT_OBLIGATION_LINKED:{self.AMEND[:12]}:{b70[:12]}->{b110[:12]}")
+                            for t in rec["q06_gate"]["cross_report"]["trace"]))
+
+    def test_A46_02_a_genuine_closing_cash_difference_still_vetoes_with_the_decoy(self):
+        _, new, store, versions, meta = self.amended(change_70=500)
+        self.append_in_amendment(store, versions["B01_25_110"], canonical_metric=None,
+                                 quantity=Quantity(versions["B01_25_110"].quantity.value, Unit("money_per_share", "VND", 6)))
+        status, reasons, links = self.gate(self.decide(store, versions, meta, new["20"]))
+        b70, b110 = new["70"].version_id, versions["B01_25_110"].version_id
+        self.assertEqual((status, links), ("BLOCKED", [[b70, b110]]))
+        self.assertIn(f"DATA_CONTRADICTED:CASH_LINK_XREPORT@{b70}|{b110}", reasons)
+        self.assertFalse(any(r.startswith("CROSS_REPORT_CONSISTENCY_UNKNOWN:") for r in reasons), reasons)
+
+    def test_A46_03_closing_row_is_chosen_by_anchor_identity_never_by_presence_or_number(self):
+        cases = {   # name: (extra B03.70 in the amendment doc, expected reason suffix for the amendment doc or None)
+            "second_head_same_identity": (dict(canonical_metric=None, loc=dict(table_id="B03_NOTE_70", col_label="B03_NOTE_70")),
+                                          "MULTIPLE_B03_70_HEADS_FOR_ANCHOR_IDENTITY"),
+            "other_regime_head_is_ignored": (dict(canonical_metric=None, line=LineItem("B03", "TT99", "70"),
+                                                  loc=dict(table_id="B03_TT99", col_label="B03_TT99")), None),
+        }
+        for name, (extra, why) in cases.items():
+            with self.subTest(case=name):
+                _, new, store, versions, meta = self.amended()
+                self.append_in_amendment(store, new["70"], **extra)
+                status, reasons, links = self.gate(self.decide(store, versions, meta, new["20"]))
+                if why is None:
+                    self.assertEqual((status, reasons), ("PASS", []))
+                    self.assertIn([new["70"].version_id, versions["B01_25_110"].version_id], links)
+                else:
+                    self.assertEqual(status, "BLOCKED")
+                    self.assertIn(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{self.AMEND[:12]}:{why}", reasons)
+
+    def test_A46_04_direct_anchors_of_two_identities_in_one_document_fail_closed(self):
+        _, new, store, versions, meta = self.amended()
+        tt99 = replace(new["20"], canonical_metric=None, line=LineItem("B03", "TT99", "20"),
+                       locator=replace(new["20"].locator, table_id="B03_TT99_20", col_label="B03_TT99_20"), relation="ORIGINAL",
+                       relates_to=None)
+        store.append(tt99)
+        desk = PaperDesk(evaluate_case, POLICY, TEMPLATE, store, FULL)
+        h = replace(hypothesis(meta, versions), supporting_fact_ids=(versions["B02_FY25_20"].version_id, new["20"].version_id,
+                                                                     tt99.version_id))
+        rec = desk.decide(entity=meta["entity"], market=market(1000.0), decision_at=DECISION_AT, valid_until=VALID_UNTIL, fy=FY,
+                          scope="CONSOLIDATED", hypothesis=h, code_identity="a46", log=False)
+        self.assertEqual(rec["q06_gate"]["status"], "BLOCKED")
+        self.assertIn(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{self.AMEND[:12]}:B03_ANCHOR_IDENTITY_CONFLICT", rec["q06_gate"]["reasons"])
+        self.assertFalse(rec["qualified"])
+
+    def test_A46_05_disabled_group_or_effective_cash_outside_the_cohort_is_never_a_pass(self):
+        _, new, store, versions, meta = self.amended()
+        status, reasons, links = self.gate(self.decide(store, versions, meta, new["20"], enabled=FULL - {"CROSS_STATEMENT"}))
+        self.assertEqual((status, reasons), ("BLOCKED", [f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{self.AMEND[:12]}:LINK_NOT_EVALUATED"]))
+        self.assertEqual(links, [[new["70"].version_id, versions["B01_25_110"].version_id]])
+        rec, _, _, _, _ = self.amended(restate_b01_outside=True)
+        self.assertIn(f"CROSS_REPORT_CONSISTENCY_UNKNOWN:{self.AMEND[:12]}:EFFECTIVE_B01_110_OUTSIDE_COHORT", rec["q06_gate"]["reasons"])
+        self.assertEqual(rec["q06_gate"]["cross_report"]["links"], [])
+
+    def test_A46_06_xreport_predicate_is_money_only_and_across_two_documents(self):
+        f, cs = A43_SameDocCashLinkTests.fact, frozenset({"CROSS_STATEMENT"})
+        fy, close = A43_SameDocCashLinkTests.FY_P, A43_SameDocCashLinkTests.CLOSE
+
+        def ev(b03, b01):
+            fr = {v.version_id: interp_from(v.version_id, v) for v in (b03, b01)}
+            return evaluate(fr, cs, links=[(b03.version_id, b01.version_id)])[f"CASH_LINK_XREPORT@{b03.version_id}|{b01.version_id}"][0]
+        self.assertIs(ev(f("B03", "70", fy, "95190"), f("B01", "110", close, "95190", docbytes="d")), True)
+        self.assertIs(ev(f("B03", "70", fy, "95190"), f("B01", "110", close, "95290", docbytes="d")), False)
+        for name, (b03, b01) in {
+            "same_document": (f("B03", "70", fy, "95190"), f("B01", "110", close, "95190")),
+            "both_money_per_share": (f("B03", "70", fy, "12500", dim="money_per_share", scale_exp=0),
+                                     f("B01", "110", close, "12500", dim="money_per_share", scale_exp=0, docbytes="d")),
+            "both_shares": (f("B03", "70", fy, "1000", dim="shares", currency=None, scale_exp=0),
+                            f("B01", "110", close, "2000", dim="shares", currency=None, scale_exp=0, docbytes="d")),
+            "money_vs_money_per_share": (f("B03", "70", fy, "95190"), f("B01", "110", close, "95190", dim="money_per_share",
+                                                                      docbytes="d")),
+        }.items():
+            with self.subTest(case=name):
+                self.assertIsNone(ev(b03, b01))
+
+
 if __name__ == "__main__":
     unittest.main()
