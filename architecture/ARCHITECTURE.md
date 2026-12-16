@@ -168,6 +168,8 @@ Không đổi quyền Owner, mọi khóa an toàn, giao thức Ledger/legacy, Q�
 
 **Đề xuất bổ sung [ADR-0047](adr/ADR-0047-bo-sung-hop-dong-do-xreport-m2.md) — PROPOSED:** M2 cho duy nhất #199 HEAD fa332246; public V2 FAIL21/22 immutable, XR19 PUBLIC_MEASUREMENT_DEFECT. Không correction. Tách R23 known regression và H2 independent post-commit, không mạo nhận pre-BUILD; old holdout không đủ căn cứ tái sử dụng, giữ unopened. Cần L-09/CI/Owner merge thiết kế, lệnh riêng, actual reachability/custody, exact integration tree/CI, source review và single-use grade. Không tự mở gate, không nâng năng lực.
 
+**Đề xuất 16/12/2026 — [ADR-0048](adr/ADR-0048-bao-tri-thu-tu-ghi-q06.md) · PROPOSED / DESIGN_ONLY.** Q06 xét đăng ký chứng cứ theo thứ tự ghi từng lời khai và thời điểm biết, xét thu hồi tại mốc quyết định. Giữ Q07, Q08, khóa lịch sử và các PR đóng băng. Chưa triển khai, chưa mở BUILD.
+
 ### B.6. Giải toán và chơi cờ trên tập thông tin chưa đầy đủ — thiết kế tư vấn
 
 **DESIGN_ONLY / ADVISORY / NOT_IMPLEMENTED / NOT_VALIDATED / NO_NEW_BUILD.** Căn cứ đề án Owner [#7665515796](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7665515796), phân xử Grok/Gemini [#7665702133](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7665702133), tổng hợp đủ ba ghế và hiệu chỉnh Claude H1–H6 [#7665878462](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7665878462). Một phương pháp, kế thừa O1/O2 của ADR-0044, E1–E10 và ADR-0031; không thêm engine, Q-ID, cổng, phạm vi quyền hoặc ADR thay thế. Không phải kết quả đo năng lực.
