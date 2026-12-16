@@ -25,6 +25,15 @@ Thi hành: chủ động sáng tạo cả giải pháp lẫn phương pháp ki�
 
 Đây là mệnh lệnh về phương pháp tư duy và thi hành, không sửa nội dung L-01–L-10, không thay phạm vi ADR, không mở cổng hồ sơ/Ledger đã khóa, không hạ L-09/L-10, không mở tiền thật, chi tiền/API, dữ liệu riêng hay công bố khuyến nghị. Không có máy tự đo được sáng tạo hoặc sự thật; kiểm bằng hồ sơ công việc, phản biện độc lập và kết quả có thể kiểm chứng.
 
+### Kiểm soát tác động toàn hệ thống
+
+Chỉ thị thường trực của Chủ sở hữu ngày 17/12/2026 cho mọi AI và mọi phiên. Tổng kiến trúc sư chịu trách nhiệm đồng bộ theo L-07. Ghi căn cứ ngay trong công việc hoặc PR hiện có, tương xứng với rủi ro. Khi bàn giao, dẫn về mục này.
+
+1. **Chọn đúng phần cần đổi.** Đối chiếu [kiến trúc hợp nhất](../architecture/ARCHITECTURE.md) với thực tế triển khai. Xác định vấn đề, phần tái sử dụng và giá trị cần chứng minh so với cách hiện tại. Loại phần trùng, thu hẹp hoặc bỏ phần không đem lại giá trị.
+2. **Truy tác động trước khi sửa.** Lần từ nguồn qua các phép biến đổi đến nơi dùng trực tiếp và gián tiếp, kể cả báo cáo, tác vụ tự động và hậu kiểm. Chốt điều được đổi, điều phải giữ và cách hoàn tác. Kiểm tra ý nghĩa kinh tế, đơn vị, thời điểm, phiên bản và quyền quyết định.
+3. **Kiểm cả phần phải giữ.** Khi sửa lỗi, tái hiện lỗi trên bản cũ và chứng minh lỗi đã hết trên bản sửa cùng điều kiện. Đối chiếu cả lý do và kết quả tại nơi sử dụng cho ca hợp lệ, ca phải chặn và ca không liên quan. Ghi rõ phần chưa kiểm.
+4. **Ngăn sửa dây chuyền.** Nếu phát sinh sai lệch ngoài phạm vi, dừng phần bị ảnh hưởng và truy nguyên. Kiểm khả năng phát lại và khôi phục đúng phiên bản. Nếu kết quả sai đã chuyển đi, truy đến nơi nhận, đính chính đúng phần phụ thuộc theo thẩm quyền và giữ nguyên hồ sơ gốc.
+
 ### Mệnh lệnh thực thi — tiến tới hoàn thành, không vòng lặp
 
 **Chốt kiến trúc. Đóng hàng đợi. Giới hạn vòng sửa. Tích hợp sớm. Kiểm chứng thực tế. Nghiệm thu dứt điểm.**
