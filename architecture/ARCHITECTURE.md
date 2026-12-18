@@ -213,6 +213,26 @@ Không đổi quyền Owner, mọi khóa an toàn, giao thức Ledger/legacy, Q�
 
 *Chỉ dùng tư vấn theo [ADR-0030 §5](adr/ADR-0030-nang-luc-quyet-dinh-dau-tu.md) và [ADR-0031](adr/ADR-0031-hoach-dinh-chien-luoc-thich-nghi.md). Giữ [phân xử Q10](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7686296782), 56 NHỚ, 0 CÓ TRANG và phạm vi mã hiện có. Không thêm bước bắt buộc, tín hiệu, quyền dữ liệu, phép thử hay quyền giao dịch. Chưa đo giá trị bổ sung.*
 
+#### B.6.2. Q10 · Khi nào đổi kết luận, khi nào chỉ đổi căn cứ?
+
+Trong hai bảng B.6, thử chuyển một bài học sang ca mới. Tách điều kiện kinh tế, bằng chứng về điều kiện đó và ràng buộc của người dùng. Trước khi xem kết quả, nêu phần phải đổi và phần phải giữ khi thay từng yếu tố. Kết quả thuận lợi về sau chưa chứng minh lập luận ban đầu đúng.
+
+**Ví dụ giả lập.** Danh mục giấy có quyền nhận 10 đơn vị cổ tức ròng. Tiền đầu kỳ bằng 0. Ngoài khoản thu này và một khoản phải trả 8 đơn vị, không có dòng tiền nào khác. Nguồn A cho biết toàn bộ tiền sẽ về đầu ngày 30 hoặc đầu ngày 60 và dùng được ngay. Nguồn B độc lập xác nhận ngày cụ thể. Xét trước ngày 30. Hai cột là hai hạn trả thay thế nhau, đều vào cuối ngày.
+
+| Tình huống so với hồ sơ gốc | Hạn ngày 45 | Hạn ngày 75 |
+|---|---|---|
+| B xác nhận ngày 30 (gốc) | Đủ, dư 2 | Đủ, dư 2 |
+| B xác nhận ngày 60 thay cho ngày 30 (đối chứng) | Thiếu 8 khi đến hạn | Đủ, dư 2 |
+| Rút riêng xác nhận ngày 30 của B, giữ A | Chưa xác định. Nhận ngày 30 thì đủ, ngày 60 thì thiếu | Đủ, dư 2 trong cả hai trường hợp |
+
+**Sửa đúng chỗ.** Khoản chi ngày 45 khi tiền về ngày 60 bác suy luận “có quyền nhận là có tiền đúng hạn”. Khi chỉ còn A, không thể cam kết đủ tiền ngày 45, cũng không thể kết luận chắc chắn thiếu. Nếu A cũng mất hiệu lực và tiền có thể về sau ngày 75, rút luôn kết luận đủ tiền ở hạn 75.
+
+**Thử dùng lại sau khi rút.** Ở dòng cuối, giữ cùng mốc, phương pháp và toàn bộ lịch sử chứng cứ, gồm phiên bản, thứ tự ghi, quyền và thu hồi. Phân tích hai lần, chỉ một lần kèm bản tóm tắt cũ ghi ngày 30. Đối chiếu từng bản với bảng trên đến tận báo cáo hoặc kế hoạch dùng kết quả. Ở hạn 75, kết luận “đủ” vẫn đúng nhưng phải dựa vào A. Coi ngày 30 là chắc chắn vì tóm tắt cũ là sai. Giữ hồ sơ cũ để hậu kiểm. Nếu chứng cứ mới hợp lệ xác nhận lại ngày 30 và không còn xung đột, dẫn chứng cứ mới từ mốc được phép dùng.
+
+**Đúng hoàn cảnh.** Với cùng câu hỏi và quyền tiếp cận, có thể đổi cách giải thích theo người đọc, giữ nguyên sự kiện và mức chắc chắn. Đổi hạn cần tiền có thể đổi phương án khả thi, không đổi dữ kiện doanh nghiệp hay định giá theo cùng mô hình và giả định. Thiếu hạn thì hỏi hoặc nêu các nhánh. Chỉ dùng tình huống giả lập trong kho, không tự điền hồ sơ người dùng.
+
+*Chỉ là ví dụ tư vấn theo B.6 và [kiểm soát tác động toàn hệ thống](../governance/LAWS.md#kiểm-soát-tác-động-toàn-hệ-thống). Nếu được phép đo riêng, so với B.6.1 trên ca mới độc lập, đếm riêng các lần dùng lại căn cứ đã rút, bỏ oan kết luận còn đúng hoặc áp sai ràng buộc. Không thêm cổng hay quyền hành động. Chưa đo giá trị bổ sung.*
+
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 
 Phần dưới bảo tồn quyết định và lý do trước ADR-0030. Các câu như “không định giá”, “chỉ Claude/Grok”, “không thêm năng lực” hoặc mục tiêu/đường vốn trong v3.0 không được dùng ngoài phạm vi lịch sử đã ghi. Với làn mới, áp dụng A/B và bảng thay thế ADR-0030; với hồ sơ/đo lường đã khóa, áp dụng các giao thức cũ còn hiệu lực. Không coi phần này là một kiến trúc hiện hành thứ hai.
