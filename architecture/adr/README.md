@@ -26,6 +26,8 @@ Trạng thái hiệu lực hiện hành đọc cùng [A.1 CURRENT Q01–Q18](../
 
 ADR-0030 chỉ thay phạm vi được liệt kê cho làn `decision_support`; hồ sơ/sổ/giao thức đã khóa và khóa tiền/API được giữ nguyên. Với sửa đổi tiếp theo, PROPOSED không phải ACCEPTED dù đã có mã trên nhánh làm việc.
 
+**Đề xuất về sổ giấy chính · [ADR-0051](ADR-0051-q05-quyen-tien-va-nav-so-giay.md)** — Quyền cổ tức tiền, NAV, cảnh báo sụt giảm và toàn vẹn sổ giấy. PROPOSED / DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED / NO_BUILD.
+
 | ADR | Tên | Trạng thái |
 |---|---|---|
 | ADR-0001 | Hợp nhất sáu bản kiến trúc thành ARCHITECTURE.md v3.0 | ACCEPTED 24/10/2026 (PR #3) |
