@@ -174,6 +174,8 @@ Không đổi quyền Owner, mọi khóa an toàn, giao thức Ledger/legacy, Q�
 
 **Đề xuất 18/12/2026 — [ADR-0049](adr/ADR-0049-q07-chan-tang-khi-dau-vao-bi-bac.md) · PROPOSED / DESIGN_ONLY / NO_BUILD.** Với BUY giả lập của #162, kiểm chín chiều trên đúng bốn đầu vào của thẻ chính. Chặn tăng khi có lời bác, xung đột hoặc không kiểm tra được liên kết hay trạng thái. Giữ mọi phủ quyết độc lập. Tách hiệu lực chứng cứ theo thứ tự ghi ở ADR-0048. Không cấp quyền giao dịch, không nâng trạng thái năng lực.
 
+**Đề xuất 19/12/2026 — [ADR-0050](adr/ADR-0050-q08-q09-q10-bao-toan-the.md) · PROPOSED / DESIGN_ONLY / NO_BUILD.** Đề xuất bảo trì SYNTH_STEEL của #163 tại ba điểm. Chặn trước phép chia khi tổng doanh thu bằng 0, gắn đúng giờ dữ kiện cho NOPAT năm đầu và giữ thẻ khi tỷ trọng giá trị cuối kỳ không xác định ở EV bằng 0. Giữ Q10, lịch sử và giới hạn hiện hành. Thi công cần lệnh riêng trên #148.
+
 ### B.6. Giải toán và chơi cờ trên tập thông tin chưa đầy đủ — thiết kế tư vấn
 
 **DESIGN_ONLY / ADVISORY / NOT_IMPLEMENTED / NOT_VALIDATED / NO_NEW_BUILD.** Căn cứ đề án Owner [#7665515796](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7665515796), phân xử Grok/Gemini [#7665702133](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7665702133), tổng hợp đủ ba ghế và hiệu chỉnh Claude H1–H6 [#7665878462](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7665878462). Một phương pháp, kế thừa O1/O2 của ADR-0044, E1–E10 và ADR-0031; không thêm engine, Q-ID, cổng, phạm vi quyền hoặc ADR thay thế. Không phải kết quả đo năng lực.
