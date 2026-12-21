@@ -81,5 +81,6 @@ ADR-0030 chỉ thay phạm vi được liệt kê cho làn `decision_support`; h
 | [ADR-0049](ADR-0049-q07-chan-tang-khi-dau-vao-bi-bac.md) | Q07 chặn tăng khi đầu vào của thẻ mua bị bác, xung đột hoặc không kiểm tra được | PROPOSED DESIGN / NOT_IMPLEMENTED / NOT_VALIDATED / NO_BUILD |
 | [ADR-0050](ADR-0050-q08-q09-q10-bao-toan-the.md) | Q08 → Q09 → Q10, giữ lý do chặn, giờ N1 và thẻ khi EV bằng 0 | PROPOSED DESIGN / NOT_IMPLEMENTED / NOT_VALIDATED / NO_BUILD |
 | [ADR-0052](ADR-0052-do-sau-khi-khoa-ma.md) | Một đợt đo công khai sau khóa mã cho R, N, V của ADR-0050 | PROPOSED / DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED / NO_BUILD |
+| [ADR-0054](ADR-0054-gia-doi-chieu-fcff.md) | Phiếu 161, kiểm giá ở nhánh so sánh FCFF trong SYNTH_STEEL | PROPOSED / DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED / NO_BUILD |
 
 B.6 trong [ARCHITECTURE.md](../ARCHITECTURE.md) đã gộp thiết kế tư vấn qua [#197](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/197) (merge `545c3d23`), DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED; không phải ADR mới hay năng lực native. Trạng thái thực thi hiện hành xem A.1.
