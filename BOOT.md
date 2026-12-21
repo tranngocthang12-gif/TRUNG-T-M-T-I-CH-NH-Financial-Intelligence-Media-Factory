@@ -24,7 +24,7 @@ Khi khởi động, kiểm main, PR và #148 mới nhất; tiếp tục đúng Q
 
 **Dụng nhân như dụng mộc:** thi hành nguyên lý phân công trong [Mệnh lệnh thực thi](governance/LAWS.md#mệnh-lệnh-thực-thi--tiến-tới-hoàn-thành-không-vòng-lặp) theo chỉ thị [Owner ngày 13/12/2026](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7657247190): giao đúng AI theo năng lực đã kiểm chứng, quyền/công cụ, yêu cầu độc lập và đường găng; phối hợp sở trường bổ sung, phân biệt nguyên nhân thất bại, điều chỉnh theo kết quả, không lấp ghế hình thức. Giữ nguyên sáu mệnh lệnh, L-09/L-10, mọi cổng và quyền Owner merge.
 
-Khi khởi động và giao việc cho AI, áp dụng chỉ thị thường trực [Kiểm soát tác động toàn hệ thống](governance/LAWS.md#kiểm-soát-tác-động-toàn-hệ-thống).
+**Chính xác về bản chất kinh tế. Trung thực về mức độ bất định. Cho phép dung sai có căn cứ. Kiểm chứng tương xứng với hậu quả của sai lầm. Ưu tiên độ vững của quyết định.** Khi khởi động và giao việc cho AI, áp dụng [quy tắc dung sai](governance/LAWS.md#mệnh-lệnh-thực-thi--tiến-tới-hoàn-thành-không-vòng-lặp) cùng chỉ thị thường trực [Kiểm soát tác động toàn hệ thống](governance/LAWS.md#kiểm-soát-tác-động-toàn-hệ-thống).
 
 ### Bản đồ hiện hành (đọc trước các mốc lịch sử)
 
