@@ -178,7 +178,7 @@ Không đổi quyền Owner, mọi khóa an toàn, giao thức Ledger/legacy, Q�
 
 **Đề xuất 19/12/2026 — [ADR-0050](adr/ADR-0050-q08-q09-q10-bao-toan-the.md) · PROPOSED / DESIGN_ONLY / NO_BUILD.** Đề xuất bảo trì SYNTH_STEEL của #163 tại ba điểm. Chặn trước phép chia khi tổng doanh thu bằng 0, gắn đúng giờ dữ kiện cho NOPAT năm đầu và giữ thẻ khi tỷ trọng giá trị cuối kỳ không xác định ở EV bằng 0. Giữ Q10, lịch sử và giới hạn hiện hành. Thi công cần lệnh riêng trên #148.
 
-**Đề xuất 21/12/2026 — [ADR-0052](adr/ADR-0052-do-sau-khi-khoa-ma.md) · PROPOSED / DESIGN_ONLY / NO_BUILD.** Một đợt kiểm kỹ thuật công khai R, N, V của ADR-0050. Khóa quy tắc trước mã, sinh mẫu sau khóa HEAD và giữ chứng cứ độc lập. Cần sửa L-10 cùng PR, CI, L-09, Chủ sở hữu gộp và lệnh riêng từng bước trên #148. Chưa thay đổi năng lực hay quyền thực thi.
+**Đề xuất 21/12/2026 — [ADR-0052](adr/ADR-0052-do-sau-khi-khoa-ma.md) · PROPOSED / DESIGN_ONLY / NO_BUILD.** Một đợt kiểm kỹ thuật công khai R, N, V của ADR-0050. Khóa quy tắc trước mã, sinh mẫu sau khóa HEAD và giữ chứng cứ độc lập. Ngoại lệ L-10 chờ Chủ sở hữu phê duyệt minh thị riêng. CI, L-09 và gộp tài liệu chưa kích hoạt ngoại lệ. Quy tắc mặc định vẫn áp dụng đến khi đủ chứng cứ và lệnh hợp lệ theo ADR-0052. Chưa thay đổi năng lực hay quyền thực thi.
 
 ### B.6. Giải toán và chơi cờ trên tập thông tin chưa đầy đủ — thiết kế tư vấn
 
