@@ -50,7 +50,7 @@ Ba loại bằng chứng liên kết theo lượt và phiên bản. Giữ lịch
 
 ## 6. Kiểm trước khi nhận và hoàn tác
 
-Đây là tiêu chí thiết kế, chưa chạy ca nào của đường mới. Giai đoạn kỹ thuật sau này phải đi từ cùng một doanh nghiệp tổng hợp qua ít nhất hai kỳ hoặc sự kiện theo [ADR-0032](ADR-0032-tich-hop-synthetic-theo-hop-dong.md), rồi mới xét mở rộng đúng phạm vi. Không lấy hai ví dụ độc lập làm kết quả tích hợp.
+Đây là tiêu chí thiết kế, chưa chạy ca nào của đường mới. Giai đoạn kỹ thuật sau này phải đi từ cùng một doanh nghiệp tổng hợp qua ít nhất hai kỳ quyết định và một sự kiện đổi thông tin theo [ADR-0032](ADR-0032-tich-hop-synthetic-theo-hop-dong.md), rồi mới xét mở rộng đúng phạm vi. Không lấy hai ví dụ độc lập làm kết quả tích hợp.
 
 | Tình huống bác bỏ | Hành vi phải quan sát được |
 |---|---|
