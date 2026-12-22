@@ -247,11 +247,12 @@ Trong hai bảng B.6, thử chuyển một bài học sang ca mới. Tách đi�
 
 | Phạm vi | Trách nhiệm và đầu ra |
 |---|---|
-| Xây dựng | Nhiều AI nghiên cứu, viết, kiểm và tìm phản ví dụ theo phần độc lập. Một người chịu trách nhiệm mỗi đầu ra. Chỉ chuyển phương pháp và phần mềm đã duyệt sang kỳ vận hành. |
+| Giai đoạn 1 · Xây dựng | Ưu tiên hoàn thiện kiến trúc và phần mềm phân tích. Nhiều AI nghiên cứu, viết, kiểm và tìm phản ví dụ theo phần độc lập. Một người chịu trách nhiệm mỗi đầu ra. Chỉ chuyển phương pháp và phần mềm đã duyệt sang kỳ vận hành. |
 | Q05–Q10 | Trên cùng mã, kỳ và thời điểm biết, nối thời thế, ngành, doanh nghiệp, dòng tiền, định giá, kỳ vọng, dòng vốn thị trường và kỹ thuật. Giữ kịch bản đối nghịch và điều kiện bác bỏ. Đầu vào bị rút phải mất hiệu lực tại nơi dùng. |
-| Q07, Q11–Q12 | Đúng hai AI trên danh mục chính. AI đầu tư giải thích lựa chọn, thời điểm và quy mô so với giữ tiền. AI phản biện đánh giá riêng trước đối chiếu. Khóa phiếu và bất đồng. Phần mềm kiểm quyền, hạn, rủi ro và khả năng thực hiện. Chuyển riêng cho Chủ sở hữu. |
-| Q13–Q14 | Vốn đầu 1.000.000.000 đồng giả lập. Dùng dữ liệu cổ phiếu thật đúng quyền và thời điểm khi được mở. Ghi riêng đề xuất, giao dịch giả lập và tài sản trên cùng lịch sử. Hậu kiểm cả cơ hội bỏ qua. Không hồi sinh `paper/` cũ. |
-| Q15–Q18 | Đối chứng AI đơn lẻ và danh mục thụ động cách ly khỏi quyết định. Đo sau chi phí, rủi ro và khả năng thực hiện. Giữ các phép so và điều kiện nghiệm thu cũ. Chỉ xét thay phương pháp sau kiểm độc lập. |
+| Điều kiện chuyển | Nghiệm thu phần mềm theo ADR-0055 §§2, 6. Kiểm được đường phân tích đến nơi dùng, thay đổi kết luận theo bằng chứng mới và phát lại bản cũ. Thử kỹ thuật trên dữ liệu giả định không mở danh mục. Phải đủ quyền nguồn thời gian thực, điều kiện Q15–Q17 và lệnh riêng. |
+| Giai đoạn 2 · Q07, Q11–Q12 | Chỉ GPT (OpenAI) và Claude (Anthropic) vận hành danh mục chính. AI đầu tư giải thích lựa chọn, thời điểm và quy mô so với giữ tiền. AI phản biện đánh giá riêng trước đối chiếu. Khóa phiếu và bất đồng. Phần mềm kiểm quyền, hạn, rủi ro và khả năng thực hiện. Chuyển riêng cho Chủ sở hữu. |
+| Q13–Q14 | Vốn đầu 1.000.000.000 đồng giả lập. Theo dõi cổ phiếu thật theo thời gian thực khi được mở. Dữ liệu trễ hoặc cuối phiên không thay được giá thời gian thực. Ghi riêng đề xuất, giao dịch giả lập và tài sản trên cùng lịch sử. Hậu kiểm cả cơ hội bỏ qua. Không hồi sinh `paper/` cũ. |
+| Q15–Q18 | Đối chứng cách ly khỏi quyết định. AI đơn lẻ dùng GPT hoặc Claude trong phép đo riêng. Không thêm AI vận hành. Đo sau chi phí, rủi ro và khả năng thực hiện. Giữ các phép so và điều kiện nghiệm thu cũ. Chỉ xét thay phương pháp sau kiểm độc lập. |
 
 Trình tự tích hợp vẫn theo ADR-0032 và ADR-0037. Không dùng hai miền tổng hợp rời làm kết quả xuyên suốt. Không phát hành khuyến nghị công khai, giao dịch thật hoặc tự động chuyển vốn.
 

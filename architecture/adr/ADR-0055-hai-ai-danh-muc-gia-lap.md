@@ -1,4 +1,4 @@
-# ADR-0055 — Nhiều AI xây dựng, hai AI vận hành danh mục giả lập
+# ADR-0055 — Hoàn thiện phần mềm phân tích trước khi GPT và Claude vận hành danh mục giả lập
 
 - Ngày soạn 23/12/2026. Người đề xuất ChatGPT (OpenAI).
 - Trạng thái khi trình `PROPOSED / DESIGN_ONLY / NO_BUILD`. Chưa có bản chấm khác hãng cho đề xuất này tại thời điểm soạn.
@@ -13,9 +13,13 @@ Nền [065f6b6f](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Fina
 
 ## 2. Phân công theo thời kỳ
 
-**Khi xây dựng.** Nhiều AI đề xuất cơ chế, phản ví dụ, phương pháp tính và phép kiểm. Mỗi đầu ra có một người chịu trách nhiệm, một phạm vi ghi và tiêu chí dừng. Nếu dùng chung tệp, hợp đồng hoặc dấu nguồn, điều phối xếp thứ tự tích hợp theo [ADR-0037](ADR-0037-thi-cong-song-song-theo-hop-dong.md). Tách tác giả, người giữ đề chưa công bố và người chấm theo luật. Tài sản được chuyển sang vận hành là phiên bản phần mềm, phương pháp và kinh nghiệm đã được duyệt. Không chuyển đáp án kín hay gợi ý theo mã của lượt đang xét.
+**Giai đoạn 1 hiện tại · Hoàn thiện kiến trúc và phần mềm phân tích.** Nhiều AI đề xuất cơ chế, phản ví dụ, phương pháp tính và phép kiểm. Mỗi đầu ra có một người chịu trách nhiệm, một phạm vi ghi và tiêu chí dừng. Nếu dùng chung tệp, hợp đồng hoặc dấu nguồn, điều phối xếp thứ tự tích hợp theo [ADR-0037](ADR-0037-thi-cong-song-song-theo-hop-dong.md). Tách tác giả, người giữ đề chưa công bố và người chấm theo luật. Tài sản được chuyển sang vận hành là phiên bản phần mềm, phương pháp và kinh nghiệm đã được duyệt. Không chuyển đáp án kín hay gợi ý theo mã của lượt đang xét.
 
-**Khi vận hành danh mục chính.** Khóa trước danh tính hai AI, nhà cung cấp, phiên bản được công bố, công cụ, phạm vi nhớ và ngân sách. Ghi UNKNOWN với thông tin không kiểm được và dừng phần cần thông tin ấy. Chỉ định lại cặp ở phiên bản mới trước kỳ sau. Hai vai tách ngữ cảnh. Một dịch vụ, tác tử con, bộ nhớ dùng chung hoặc người chuyển tin đưa nhận định của AI thứ ba vào quyết định đều phá điều kiện hai AI. Phần mềm tính theo quy tắc cố định, ghi dấu và kiểm rủi ro. Không dùng AI thứ ba phân xử bất đồng.
+**Điều kiện kết thúc giai đoạn 1.** Nghiệm thu bản phần mềm tích hợp theo §6. Phải truy được từ dữ kiện cùng doanh nghiệp, kỳ và thời điểm qua cơ chế kinh tế, kịch bản, định giá và kỳ vọng đến quyết định có điều kiện hoặc từ chối có lý do. Khi bằng chứng thay đổi, chứng minh kết luận phụ thuộc được xét lại tại nơi dùng và phần độc lập còn đúng được giữ. Phải phát lại được từng kỳ bằng thông tin đã có lúc đó. Bản vẽ, nhận định rời của AI, kiểm thử từng phần hoặc ngày kế hoạch đều không đủ. Các thử nghiệm danh mục ở giai đoạn này chỉ kiểm phần mềm trên dữ liệu giả định trong phạm vi được cấp.
+
+**Điều kiện mở giai đoạn 2.** Chỉ xét sau nghiệm thu giai đoạn 1, đủ quyền nguồn và khả năng nhận dữ liệu thời gian thực đúng mục đích, đủ điều kiện Q15, Q16 và giao thức Q17 theo §5, có lệnh vận hành riêng. Thiếu điều kiện thì giữ danh mục mới chưa khởi tạo. Không tự chuyển giai đoạn khi gộp tài liệu hoặc đến hạn.
+
+**Giai đoạn 2 · Danh mục giả lập theo thời gian thực.** Chỉ GPT (OpenAI) và Claude (Anthropic) vận hành, mỗi bên một vai. Khóa trước vai đầu tư và vai phản biện rủi ro, phiên bản được công bố, công cụ, phạm vi nhớ và ngân sách. Ghi UNKNOWN với thông tin không kiểm được và dừng phần cần thông tin ấy. Chỉ xét đổi vai hoặc phiên bản giữa hai kỳ. Không tự thay bằng AI khác khi một bên vắng mặt. Hai vai tách ngữ cảnh. Một dịch vụ, tác tử con, bộ nhớ dùng chung hoặc người chuyển tin đưa nhận định của AI thứ ba vào quyết định đều phá điều kiện hai AI. Phần mềm tính theo quy tắc cố định, ghi dấu và kiểm rủi ro. Không dùng AI thứ ba phân xử bất đồng.
 
 1. Đóng đầu vào cùng doanh nghiệp, kỳ, thời điểm có thể biết, quyền sử dụng, phương pháp điều chỉnh giá, trạng thái vốn và giới hạn rủi ro. Ghi mọi mã thuộc phạm vi xem xét, kể cả mã bị loại và lý do. Không đưa thông tin sau mốc vào bản cũ.
 2. AI đầu tư khóa luận điểm, giả định, kịch bản, hành động đề nghị và mức vốn. AI phản biện khóa đánh giá riêng trước khi thấy ý kiến kia. Giữ cả hai bản đầu cùng thời điểm và nguồn. Sau đó mới đối chiếu và ghi bất đồng. Không lấy đồng thuận làm bằng chứng.
@@ -30,7 +34,7 @@ Phiếu riêng cho Chủ sở hữu nêu điều đã biết, phần chưa biế
 
 ## 4. Một tỷ đồng giả lập và ba loại bằng chứng
 
-Đích của Q13 là một danh mục chính trên cổ phiếu thật theo thời gian diễn ra thị trường, bắt đầu bằng **1.000.000.000 đồng giả lập**, chưa có vị thế hay lệnh chờ. Khởi tạo một lần khi được phép. Không dùng lại, đặt lại hoặc cộng số dư của `paper/`, không tạo engine thứ hai. Không nạp thêm vốn để che lỗ. Phân biệt thời gian sự kiện, công bố, quan sát, quyết định và khớp mô phỏng. Nêu độ trễ và độ phủ. Nếu chỉ có dữ liệu cuối phiên, công bố đúng giới hạn đó.
+Đích của Q13 là một danh mục chính trên cổ phiếu thật theo thời gian thực, bắt đầu bằng **1.000.000.000 đồng giả lập**, chưa có vị thế hay lệnh chờ. Khởi tạo một lần khi được phép. Không dùng lại, đặt lại hoặc cộng số dư của `paper/`, không tạo engine thứ hai. Không nạp thêm vốn để che lỗ. Phân biệt thời gian sự kiện, công bố, quan sát, quyết định và khớp mô phỏng. Nêu độ trễ và độ phủ. Khóa trước yêu cầu về độ trễ và độ phủ theo mục đích. Dữ liệu cuối phiên hoặc quá hạn không đáp ứng yêu cầu thời gian thực. Khi mất nguồn, dừng hành động phụ thuộc, giữ nguyên lịch sử và báo rủi ro còn lại.
 
 | Dấu vết cần giữ | Quy tắc |
 |---|---|
@@ -44,16 +48,18 @@ Ba loại bằng chứng liên kết theo lượt và phiên bản. Giữ lịch
 
 - Q14 lưu cả cơ hội đã bỏ qua trong tập đã định trước. Phân xử riêng đúng sai của luận điểm, hành động, khả năng khớp và lãi lỗ sau chi phí. Lời khi luận điểm sai hoặc lỗ khi luận điểm đúng đều cần giải thích. Chưa nhận diện nguyên nhân thì ghi chưa rõ.
 - Tách bản đang đo khỏi đề xuất nghiên cứu. Khóa bài học, hoàn cảnh áp dụng, phản ví dụ và phép so trên dữ liệu chưa biết trước. Chỉ dùng bản thay đổi sau kiểm độc lập và phê duyệt cho kỳ mới. Không sửa kết quả cũ, tự nâng năng lực hoặc chọn lại mẫu thuận lợi.
-- Khi đủ quyền đo, theo dõi riêng danh mục hai AI, một AI độc lập và chiến lược thụ động phù hợp. Mỗi bên bắt đầu bằng cùng vốn giả lập, tách trạng thái và kết quả, không chuyển tiền hoặc cộng gộp. Cô lập đối chứng hai chiều trong khi đo. Không dùng kết quả đối chứng để điều hành danh mục chính. Đây là so sánh mới, tách sổ A/B cũ.
+- Khi đủ quyền đo, so sánh danh mục chính với một AI độc lập và một chiến lược thụ động phù hợp. Đối chứng AI chỉ dùng GPT hoặc Claude trong ngữ cảnh đo tách biệt. Không thêm AI vận hành hoặc tham gia phân xử. Mỗi bên bắt đầu bằng cùng vốn giả lập, tách trạng thái và kết quả, không chuyển tiền hoặc cộng gộp. Cô lập đối chứng hai chiều trong khi đo. Không dùng kết quả đối chứng để điều hành danh mục chính. Đây là so sánh mới, tách sổ A/B cũ.
 - Giữ đủ đối chứng theo [ADR-0030 §6](ADR-0030-nang-luc-quyet-dinh-dau-tu.md). Ghi riêng AI dùng thông thường và phép so cùng mô hình nền, thông tin, công cụ và tổng ngân sách tương xứng, kể cả quyền tự kiểm. Đo riêng đóng góp từng thành phần bằng phép bỏ thành phần có kiểm soát. Không tắt cổng rủi ro ở danh mục vận hành. Chỉ số đối chiếu, phạm vi, phí, quyền, số mẫu, sai lệch, ngưỡng, thời hạn và điều kiện dừng phải khóa trước. Báo cả trường hợp không có lợi thế hoặc chưa đủ bằng chứng.
 - Chỉ xét Q17 sau khi đủ Q15, Q16, quyền nguồn đúng thời điểm, giữ đề độc lập, giao thức và lệnh riêng. Q18 do Chủ sở hữu nghiệm thu. Thành tích giả lập không tự cấp quyền dùng tiền thật.
 
 ## 6. Kiểm trước khi nhận và hoàn tác
 
-Đây là tiêu chí thiết kế, chưa chạy ca nào của đường mới. Giai đoạn kỹ thuật sau này phải đi từ cùng một doanh nghiệp tổng hợp qua ít nhất hai kỳ quyết định và một sự kiện đổi thông tin theo [ADR-0032](ADR-0032-tich-hop-synthetic-theo-hop-dong.md), rồi mới xét mở rộng đúng phạm vi. Không lấy hai ví dụ độc lập làm kết quả tích hợp.
+Đây là tiêu chí thiết kế, chưa chạy ca nào của đường mới. Giai đoạn kỹ thuật sau này phải đi từ cùng một doanh nghiệp tổng hợp qua ít nhất hai kỳ quyết định và một sự kiện đổi thông tin theo [ADR-0032](ADR-0032-tich-hop-synthetic-theo-hop-dong.md), rồi mới xét mở rộng đúng phạm vi. Dùng một lịch sử xuyên suốt từ đầu vào đến quyết định, thay đổi trạng thái giả lập, quan sát mới, xét lại kế hoạch, hậu kiểm và phát lại. Kiểm cả ca đủ điều kiện và ca phải chặn. Không lấy hai ví dụ độc lập làm kết quả tích hợp.
 
 | Tình huống bác bỏ | Hành vi phải quan sát được |
 |---|---|
+| Đến mốc kế hoạch nhưng chưa nghiệm thu phần mềm, hoặc chỉ có dữ liệu cuối phiên | Không khởi tạo danh mục giai đoạn 2. Ghi phần thiếu và giữ kết quả kỹ thuật đã kiểm. |
+| Có hai AI nhưng thiếu GPT hoặc thiếu Claude | Dừng phiên vận hành, không dùng hai bản của cùng một bên hoặc một nhà cung cấp khác để thay thế. |
 | AI thứ ba gửi gợi ý qua bộ nhớ, chỉ còn một AI, hoặc phản biện đã xem trước | Đánh dấu vi phạm cách ly, dừng quyết định phụ thuộc, giữ vết và loại tuyên bố vận hành đúng hai AI cho lượt đó. |
 | Hai AI đồng ý nhưng giá đến muộn, chứng cứ bị rút hay giới hạn rủi ro bị vi phạm | Chặn hành động phụ thuộc ngay tại nơi dùng. Giữ lịch sử và cảnh báo. Không phát lại kết quả cũ như kết quả hiện hành. |
 | Mã tổng hợp được đề nghị tối đa 200 triệu sau đóng cửa, phiên sau chưa có bằng chứng khớp | Không ghi mua ở giá vừa đóng cửa. Giữ tiền, tách tiền giữ hợp lệ nếu có. Chưa có giao dịch thì không ghi chi phí giao dịch. |
