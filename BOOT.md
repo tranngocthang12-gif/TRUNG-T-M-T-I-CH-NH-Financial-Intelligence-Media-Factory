@@ -30,6 +30,8 @@ Khi khởi động, kiểm main, PR và #148 mới nhất; tiếp tục đúng Q
 
 Đọc [A.1 CURRENT Q01–Q18](architecture/ARCHITECTURE.md), [chỉ mục ADR](architecture/adr/README.md), [luật và biên nhận L-10](governance/LAWS.md) và [hàng đợi #148](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148). Tại nền `9ba9fa1e` ngày 21/12/2026, đối chiếu [#210/7902547249](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/210#issuecomment-7902547249) và [#211/7913535983](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/211#issuecomment-7913535983) trước khi giao việc. Điều khoản có điều kiện đã được duyệt, chưa có lệnh kích hoạt trên #148 tại mốc này. Giữ ADR-0050 `WAIT_CUSTODIAN / NO_BUILD`. Hai quyết định cho 161 chưa cấp quyền sửa hay thử. Giữ nghĩa vụ Q03/Q04, Q4 chỉ bảo quản, giới hạn nguồn Q05 và mọi STOP. Kiểm tra thay đổi sau mốc này trên main, PR và #148. Không suy quyền thực thi từ việc gộp thiết kế hoặc các mốc lịch sử bên dưới.
 
+**Phân vai trước khi giao việc.** Đọc [quy tắc xây dựng và vận hành](governance/LAWS.md#phân-vai-xây-dựng-và-vận-hành) và [ADR-0055](architecture/adr/ADR-0055-hai-ai-danh-muc-gia-lap.md). Nhiều AI xây dựng song song. Chỉ hai AI được tham gia quyết định danh mục chính khi có quyền vận hành. Mục tiêu một tỷ đồng giả lập trên thị trường thật chưa được kích hoạt. Không dùng sổ robot cũ hoặc giao AI thứ ba phân xử. Giữ mọi khóa tại A.1 và kiểm lệnh hiện hành trên #148.
+
 ### Lịch sử bàn giao — các snapshot theo thời điểm (không phải chỉ mục hiện hành)
 
 <details>
