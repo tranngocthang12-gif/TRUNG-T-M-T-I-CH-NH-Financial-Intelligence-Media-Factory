@@ -241,6 +241,21 @@ Trong hai bảng B.6, thử chuyển một bài học sang ca mới. Tách đi�
 
 *Chỉ là ví dụ tư vấn theo B.6 và [kiểm soát tác động toàn hệ thống](../governance/LAWS.md#kiểm-soát-tác-động-toàn-hệ-thống). Nếu được phép đo riêng, so với B.6.1 trên ca mới độc lập, đếm riêng các lần dùng lại căn cứ đã rút, bỏ oan kết luận còn đúng hoặc áp sai ràng buộc. Không thêm cổng hay quyền hành động. Chưa đo giá trị bổ sung.*
 
+### B.7. Hai AI vận hành danh mục giả lập
+
+Đích thiết kế [ADR-0055](adr/ADR-0055-hai-ai-danh-muc-gia-lap.md), áp dụng cùng [luật phân vai](../governance/LAWS.md#phân-vai-xây-dựng-và-vận-hành). Trạng thái triển khai và quyền vẫn theo A.1 cùng lệnh còn hiệu lực. Chưa có quyền chạy chuỗi này.
+
+| Phạm vi | Trách nhiệm và đầu ra |
+|---|---|
+| Giai đoạn 1 · Xây dựng | Ưu tiên hoàn thiện kiến trúc và phần mềm phân tích. Nhiều AI nghiên cứu, viết, kiểm và tìm phản ví dụ theo phần độc lập. Một người chịu trách nhiệm mỗi đầu ra. Chỉ chuyển phương pháp và phần mềm đã duyệt sang kỳ vận hành. |
+| Q05–Q10 | Trên cùng mã, kỳ và thời điểm biết, nối thời thế, ngành, doanh nghiệp, dòng tiền, định giá, kỳ vọng, dòng vốn thị trường và kỹ thuật. Giữ kịch bản đối nghịch và điều kiện bác bỏ. Đầu vào bị rút phải mất hiệu lực tại nơi dùng. |
+| Điều kiện chuyển | Nghiệm thu phần mềm theo ADR-0055 §§2, 6. Kiểm được đường phân tích đến nơi dùng, thay đổi kết luận theo bằng chứng mới và phát lại bản cũ. Thử kỹ thuật trên dữ liệu giả định không mở danh mục. Phải đủ quyền nguồn thời gian thực, điều kiện Q15–Q17 và lệnh riêng. |
+| Giai đoạn 2 · Q07, Q11–Q12 | Chỉ GPT (OpenAI) và Claude (Anthropic) vận hành danh mục chính. AI đầu tư giải thích lựa chọn, thời điểm và quy mô so với giữ tiền. AI phản biện đánh giá riêng trước đối chiếu. Khóa phiếu và bất đồng. Phần mềm kiểm quyền, hạn, rủi ro và khả năng thực hiện. Chuyển riêng cho Chủ sở hữu. |
+| Q13–Q14 | Vốn đầu 1.000.000.000 đồng giả lập. Theo dõi cổ phiếu thật theo thời gian thực khi được mở. Dữ liệu trễ hoặc cuối phiên không thay được giá thời gian thực. Ghi riêng đề xuất, giao dịch giả lập và tài sản trên cùng lịch sử. Hậu kiểm cả cơ hội bỏ qua. Không hồi sinh `paper/` cũ. |
+| Q15–Q18 | Đối chứng cách ly khỏi quyết định. AI đơn lẻ dùng GPT hoặc Claude trong phép đo riêng. Không thêm AI vận hành. Đo sau chi phí, rủi ro và khả năng thực hiện. Giữ các phép so và điều kiện nghiệm thu cũ. Chỉ xét thay phương pháp sau kiểm độc lập. |
+
+Trình tự tích hợp vẫn theo ADR-0032 và ADR-0037. Không dùng hai miền tổng hợp rời làm kết quả xuyên suốt. Không phát hành khuyến nghị công khai, giao dịch thật hoặc tự động chuyển vốn.
+
 ## C. Lịch sử v3.0 và phạm vi legacy — chỉ đọc theo ranh giới ở A/B
 
 Phần dưới bảo tồn quyết định và lý do trước ADR-0030. Các câu như “không định giá”, “chỉ Claude/Grok”, “không thêm năng lực” hoặc mục tiêu/đường vốn trong v3.0 không được dùng ngoài phạm vi lịch sử đã ghi. Với làn mới, áp dụng A/B và bảng thay thế ADR-0030; với hồ sơ/đo lường đã khóa, áp dụng các giao thức cũ còn hiệu lực. Không coi phần này là một kiến trúc hiện hành thứ hai.
