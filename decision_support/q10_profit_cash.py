@@ -8,7 +8,7 @@ Cách làm, theo thứ tự phụ thuộc:
      cho mỗi bản ghi gốc, giữ nguyên thứ tự ``facts``, bản sửa nối bằng ``supersedes`` và ``revision_reason``.
   2. Đọc từng ô (chỉ tiêu, năm) bằng ``FactStore.resolve`` và ``status`` tại đúng ``cutoff``; dấu chuỗi từ ``head_at``.
   3. Sau khi Q06 chọn phiên bản mới xét quyền của bài: một thông báo WITHDRAW đã biết tại mốc (cả ``available_at`` lẫn
-     ``recorded_at``) chỉ rút đúng phiên bản nó nêu, đối chiếu qua version_id thật trong lịch sử đã biết ở mốc đó.
+     ``recorded_at``) chỉ rút đúng phiên bản nó nêu nếu version_id thật đã có trong lịch sử lúc ghi thông báo.
      Rút bản đang là đầu chuỗi thì ô đó mất căn cứ: không quay về bản cũ, không thay bằng 0.
   4. Chênh LNST trừ CFO lấy từng năm; chỉ cộng ba năm khi đủ ba cặp. Mỗi chênh có căn cứ riêng, nên mất một ô chỉ rút
      các kết luận phụ thuộc ô đó.
@@ -165,8 +165,9 @@ def validate_request(obj):
               "phải là object có đúng các khóa " + ", ".join(EVENT_KEYS))
         _need(event["event"] == "WITHDRAW", f"{path}.event", "BH-14 chỉ nhận sự kiện WITHDRAW")
         _need(event["right"] == USE_RIGHT, f"{path}.right", f"chỉ nhận quyền {USE_RIGHT}")
-        _when(f"{path}.available_at", event["available_at"])
-        _when(f"{path}.recorded_at", event["recorded_at"])
+        available_at = _when(f"{path}.available_at", event["available_at"])
+        recorded_at = _when(f"{path}.recorded_at", event["recorded_at"])
+        _need(available_at <= recorded_at, f"{path}.available_at", "giờ khả dụng không được sau recorded_at")
         for field in ("entity", "scope", "unit", "ref"):
             _need(_is_text(event[field]), f"{path}.{field}", "phải là chuỗi không rỗng")
         _need(isinstance(event["target"], str) and VERSION_NAME.fullmatch(event["target"]) is not None,
@@ -241,11 +242,9 @@ def _unit_label(unit):
 def bind_events(request, versions, store):
     """Thông báo đã biết tại mốc, theo đúng thứ tự vào, kèm phiên bản thật mà mỗi thông báo nêu đích danh.
 
-    Thông báo ghi sau mốc không vào báo cáo, dấu hay nhật ký. Đích chưa có trong lịch sử đã biết tại mốc, hoặc lệch
-    doanh nghiệp, phạm vi, kỳ, đơn vị, thì thông báo không rút số nào; việc đó được nêu ra chứ không tự sửa."""
-    cutoff = request["cutoff"]
-    cut = ts(cutoff)
-    known_ids = LineageIndex(store, cutoff).lineage          # version_id → lineage, chỉ các phiên bản đã biết tại mốc
+    Mốc báo cáo quyết định có thấy thông báo hay không. Chỉ gắn đích đã biết tại giờ ghi thông báo và khớp
+    doanh nghiệp, phạm vi, kỳ, đơn vị. Đích xuất hiện muộn hơn không làm thông báo cũ có hiệu lực hồi tố."""
+    cut = ts(request["cutoff"])
     rows = []
     for event in request["events"]:
         if ts(event["available_at"]) > cut or ts(event["recorded_at"]) > cut:
@@ -253,7 +252,7 @@ def bind_events(request, versions, store):
         row = {"sha256": _event_sha(event), "ref": event["ref"], "target": event["target"], "version_id": None,
                "applies": False, "basis": "TARGET_NOT_IN_KNOWN_HISTORY"}
         target = versions.get(event["target"])
-        if target is not None and target.version_id in known_ids:
+        if target is not None and target.version_id in LineageIndex(store, event["recorded_at"]).lineage:
             checks = (("entity", event["entity"], target.entity), ("scope", event["scope"], target.scope),
                       ("period_end", event["period_end"], target.period.end),
                       ("unit", event["unit"], _unit_label(target.quantity.unit)))
@@ -414,7 +413,7 @@ def _faults(slots):
     return [(LABEL[m] + f" FY{y}", slots[(m, y)]) for m, y in SLOTS if slots[(m, y)]["status"] != "OK"]
 
 
-def _owner_text(cutoff, slots, gaps, total, events, lesson):
+def _owner_text(cutoff, slots, gaps, total, events, lesson, known_names):
     parts = [f"Báo cáo chẩn đoán {LESSON_ID} cho {ENTITY} (dữ liệu giả lập, hợp nhất, tỷ đồng) tại mốc {cutoff}: lợi nhuận "
              "sau thuế (LNST) trừ lưu chuyển tiền thuần từ hoạt động kinh doanh (CFO), lấy chênh từng năm trước khi cộng."]
     measured = [f"FY{y} LNST {_num(slots[('NI', y)]['value'])} trừ CFO {_num(slots[('CFO', y)]['value'])} bằng {_num(g)}"
@@ -465,6 +464,9 @@ def _owner_text(cutoff, slots, gaps, total, events, lesson):
         if e["applies"] and e["version_id"] not in heads:
             parts.append(f"Thông báo {e['ref']} chỉ rút quyền dùng đúng phiên bản {e['target']}; phiên bản khác của cùng "
                          "dòng không bị rút theo.")
+        elif e["basis"] == "TARGET_NOT_IN_KNOWN_HISTORY" and e["target"] in known_names:
+            parts.append(f"Khi ghi thông báo {e['ref']}, lịch sử chưa có {e['target']}. Phiên bản này xuất hiện sau đó "
+                         "nên thông báo cũ không rút quyền dùng số liệu của phiên bản này.")
         elif not e["applies"]:
             parts.append(f"Thông báo {e['ref']} nêu {e['target']} nhưng không khớp phiên bản nào trong lịch sử đã biết tại "
                          "mốc theo doanh nghiệp, phạm vi, kỳ và đơn vị, nên chưa rút số nào; cần làm rõ đích của thông báo.")
@@ -566,6 +568,9 @@ def analyze(request, *, ledger_path=None):
     cutoff = request["cutoff"]
     versions, store = build_store(request)
     events = bind_events(request, versions, store)
+    # Chỉ để diễn giải đích xuất hiện muộn, không dùng lịch sử tại cutoff để gắn thông báo.
+    known_ids = LineageIndex(store, cutoff).lineage
+    known_names = {name for name, v in versions.items() if v.version_id in known_ids}
     withdrawn = {e["version_id"] for e in events if e["applies"]}
     slots = read_slots(store, versions, cutoff, withdrawn)
     gaps = {}
@@ -593,7 +598,7 @@ def analyze(request, *, ledger_path=None):
                   "usable": {slot["name"]: slot["version_id"] for slot in slots.values() if slot["status"] == "OK"},
                   "known_events": [e["sha256"] for e in events], "used_followups": []},
         "question": _question(cutoff, slots, gaps, total, lesson, experience),
-        "owner_text": _owner_text(cutoff, slots, gaps, total, events, lesson),
+        "owner_text": _owner_text(cutoff, slots, gaps, total, events, lesson, known_names),
         "next_evidence": _next_evidence(slots, gaps),
         "analysis_status": ANALYSIS_STATUS,
         "code_sha256": code,

@@ -243,18 +243,15 @@ def validate_request(obj):
     names = {alias + ".v1" for alias in facts}
     for i, rev in enumerate(revisions):
         where = f"revisions[{i}]"
-        _need(isinstance(rev, dict) and REVISION_KEYS <= set(rev) <= REVISION_KEYS | {"available_at"},
-              "INVALID_REVISION", where)
+        # Sửa cách đọc cùng tài liệu nên mốc khả dụng vẫn là của bản gốc.
+        _need(isinstance(rev, dict) and set(rev) == REVISION_KEYS, "INVALID_REVISION", where)
         _need(isinstance(rev["supersedes"], str) and rev["supersedes"] in names,
               "INVALID_REVISION", where + ".supersedes")
         _need(isinstance(rev["amount"], str) and NUMBER.fullmatch(rev["amount"]) is not None,
               "INVALID_NUMBER", where + ".amount")
         _need(type(rev["version"]) is int and rev["version"] >= 2, "INVALID_REVISION", where + ".version")
         _need(_text(rev["revision_reason"]), "INVALID_REVISION", where + ".revision_reason")
-        recorded = _time(rev["recorded_at"], where + ".recorded_at")
-        if "available_at" in rev:
-            _need(_time(rev["available_at"], where + ".available_at") <= recorded,
-                  "INVALID_REVISION", where + ".available_at")
+        _time(rev["recorded_at"], where + ".recorded_at")
         name = _revision_name(rev)
         _need(name not in names, "INVALID_REVISION", where + ".version")
         names.add(name)

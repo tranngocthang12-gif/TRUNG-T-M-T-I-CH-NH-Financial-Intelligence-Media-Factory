@@ -815,6 +815,43 @@ class BH15WorkingCapitalTests(unittest.TestCase):
         self.assertIn("ngày khóa sổ", owner)
         self.assertIn("ngày bán thực tế", evidence)
 
+    def test_bh15_r2_revision_refuses_available_at_and_other_extra_keys(self):
+        rev = {"supersedes": "INV25.v1", "amount": "240", "recorded_at": self.T1,
+               "revision_reason": "correct extraction", "version": 2}
+        # Even the original document's own availability is not a field of a correction.
+        dates = ("2025-06-01T00:00:00+07:00", "2026-04-10T08:00:00+07:00",
+                 "2026-04-12T09:00:00+07:00", self.T0, self.T1, None)
+        cases = [[dict(rev, available_at=stamp)] for stamp in dates]
+        cases.append([rev, dict(rev, supersedes="AR25.v1", amount="130", extra=True)])
+        for revisions in cases:
+            with self.subTest(revisions=revisions):
+                code, out, err = self.run_case(dict(self.make_request(self.T1), revisions=revisions))
+                self.assertEqual((code, out), (2, b""))
+                log = json.loads(err)
+                self.assertEqual((log["status"], log["code"], log["detail"]),
+                                 ("INPUT_REFUSED", "INVALID_REVISION", f"revisions[{len(revisions) - 1}]"))
+
+    def test_bh15_r2_revision_replays_original_until_recorded_at(self):
+        rev = {"supersedes": "INV25.v1", "amount": "240", "recorded_at": self.T1,
+               "revision_reason": "correct extraction", "version": 2}
+        before = (self.T0, "2026-04-16T08:59:59.999999+07:00")
+        for cutoff in (*before, self.T1, "2026-04-16T09:00:00.000001+07:00"):
+            with self.subTest(cutoff=cutoff):
+                request = self.make_request(cutoff)
+                replay = self.run_case(dict(request, revisions=[rev]))
+                self.assertEqual(replay[0], 0, replay[2])
+                if cutoff in before:
+                    self.assertEqual(replay, self.run_case(request))
+                    version, rate, relation = "INV25.v1", "1/2", "GT"
+                else:
+                    version, rate, relation = "INV25.v2", "1/5", "EQ"
+                row, log = json.loads(replay[1]), json.loads(replay[2])
+                self.assertEqual(log["facts"]["INV:2025"]["version"], version)
+                expected = [version if k == "INV25.v1" else k for k in self.USABLE]
+                self.assertEqual(sorted(row["trace"]["usable"]), expected)
+                values = row["values"]
+                self.assertEqual((values["inventory_growth"], values["inventory_vs_revenue"]), (rate, relation))
+
 
 if __name__ == "__main__":
     unittest.main()

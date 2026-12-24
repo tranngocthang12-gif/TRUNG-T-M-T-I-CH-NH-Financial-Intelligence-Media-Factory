@@ -917,6 +917,70 @@ class BH14ProfitCashTests(unittest.TestCase):
         for key in ("question", "owner_text", "next_evidence"):
             self.assertNotIn("54", record[key])
 
+    def test_cli_rejects_withdrawal_available_one_microsecond_after_recording(self):
+        cmd = [sys.executable, "-B", "-m", "decision_support.q10_profit_cash", "--public-case"]
+        for cutoff, available in ((self.T0, "2026-04-16T09:00:00.000001+07:00"),
+                                  (self.T2, "2026-04-16T02:00:00.000001Z")):
+            with self.subTest(cutoff=cutoff):
+                notice = self.withdrawal("CFO25.v1", available, recorded_at=self.T1)
+                body = json.dumps(self.history(cutoff, events=[notice])).encode("utf-8")
+                done = subprocess.run(cmd, cwd=ROOT, input=body, capture_output=True, timeout=300)
+                self.assertEqual((done.returncode, done.stdout), (2, b""))
+                log = json.loads(done.stderr.splitlines()[-1])
+                self.assertEqual((log["error"], log["exit_code"]), ("INVALID_INPUT", 2))
+                self.assertIn("$.events[0].available_at", log["detail"])
+
+    def test_notice_one_microsecond_before_revision_never_binds_on_replay(self):
+        early = "2026-04-16T01:59:59.999999Z"
+        notice = self.withdrawal("CFO25.v2", early)
+        digest = hashlib.sha256(json.dumps(notice, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        later = dict(events=[notice], revisions=[self.revision("114", self.T1)])
+        self.assertEqual(self.both(self.history(early, **later)), self.both(self.history(early, events=[notice])))
+        for cutoff, version, gap, total in ((early, "CFO25.v1", "66", "80"), (self.T1, "CFO25.v2", "6", "20"),
+                                            (self.T2, "CFO25.v2", "6", "20")):
+            with self.subTest(cutoff=cutoff):
+                record, log = self.both(self.history(cutoff, **later))
+                self.assertEqual(record["values"],
+                                 {"gap_2023": "4", "gap_2024": "10", "gap_2025": gap, "gap_3y": total, "reason": "OK"})
+                self.assertIn(version, record["trace"]["usable"])
+                self.assertEqual(record["trace"]["known_events"], [digest])
+                self.assertEqual(log["events"], [{"sha256": digest, "ref": notice["ref"], "target": "CFO25.v2",
+                                                  "version_id": None, "applies": False,
+                                                  "basis": "TARGET_NOT_IN_KNOWN_HISTORY"}])
+                self.assertEqual(log["fields"]["Q06:CFO_FY2025"]["withdrawn_by"], [])
+                if cutoff != early:
+                    self.assertIn("lịch sử chưa có CFO25.v2", record["owner_text"])
+
+    def test_withdrawal_at_or_one_microsecond_after_revision_binds_only_v2(self):
+        revisions = [self.revision("114", self.T1)]
+        before = self.report(self.history(self.T1, revisions=revisions))
+        v2 = before["trace"]["usable"]["CFO25.v2"]
+        for at in ("2026-04-16T02:00:00Z", "2026-04-16T02:00:00.000001Z"):
+            with self.subTest(at=at):
+                notice = self.withdrawal("CFO25.v2", self.T1, recorded_at=at)
+                record, log = self.both(self.history(at, revisions=revisions, events=[notice]))
+                self.assertEqual(record["values"], {"gap_2023": "4", "gap_2024": "10", "gap_2025": None,
+                                                    "gap_3y": None, "reason": "WITHDRAWN"})
+                self.assertEqual(record["trace"]["usable"],
+                                 {k: v for k, v in before["trace"]["usable"].items() if k != "CFO25.v2"})
+                event, = log["events"]
+                self.assertEqual((event["version_id"], event["applies"], event["basis"]),
+                                 (v2, True, "BOUND_TO_NAMED_VERSION"))
+                self.assertEqual(log["fields"]["Q06:CFO_FY2025"]["withdrawn_by"], [event["sha256"]])
+
+    def test_early_notice_and_later_recording_are_checked_independently(self):
+        revisions = [self.revision("114", self.T2)]
+        early = self.withdrawal("CFO25.v2", self.T1)
+        late = dict(self.withdrawal("CFO25.v2", self.T1, recorded_at=self.T2), ref="SYNTHETIC_LATE_V2")
+        self.assertEqual(self.both(self.history(self.T1, revisions=revisions, events=[early, late])),
+                         self.both(self.history(self.T1, events=[early])))
+        record, log = self.both(self.history(self.T2, revisions=revisions, events=[early, late]))
+        first, second = log["events"]
+        self.assertEqual(record["trace"]["known_events"], [first["sha256"], second["sha256"]])
+        self.assertEqual((first["basis"], second["basis"]), ("TARGET_NOT_IN_KNOWN_HISTORY", "BOUND_TO_NAMED_VERSION"))
+        self.assertEqual(log["fields"]["Q06:CFO_FY2025"]["withdrawn_by"], [second["sha256"]])
+        self.assertEqual(record["values"]["reason"], "WITHDRAWN")
+
 
 if __name__ == "__main__":
     unittest.main()
