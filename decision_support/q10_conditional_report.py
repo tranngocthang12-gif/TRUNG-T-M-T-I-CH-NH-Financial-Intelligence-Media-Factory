@@ -3,8 +3,8 @@
 SYNTHETIC ONLY, diagnostic_only, chỉ đặt câu hỏi nghiên cứu. Không phải engine mới và không sửa thẻ v2 của `q08q10_slice`.
 
 Nối đúng API công khai, không sửa bên nào:
-  * Q06 as-of: `q08q10_slice.read_q06` (khóa kinh tế đầy đủ, chỉ nhận RESOLVED, chứng cứ bị bác thì chặn). Hai dữ kiện B03.21
-    (`capex_cash`) và B03.02 (`da`) được nhận riêng từng dòng: dòng này thiếu không kéo theo dòng kia.
+  * Q06 as-of: đối chiếu `q08q10_slice.read_q06` với `FactStore.resolve` theo khóa TT200 và chỉ mục tài liệu tại mốc.
+    Hai dữ kiện B03.21 (`capex_cash`) và B03.02 (`da`) được nhận riêng từng dòng: dòng này thiếu không kéo theo dòng kia.
   * Sổ kinh nghiệm: `tools.experience_audit.parse_lessons` để lấy đúng dòng BH-16 (cấp NHỚ, không nâng).
   * Q10: `experience.evaluate_application` với mã bài, điều kiện, ngoại lệ và mã chứng cứ có thật.
 
@@ -61,6 +61,10 @@ REASON_VI = (("SIGN_NOT_OUTFLOW", "dòng chi mang dấu dương, không coi là 
              ("SIGN_NEGATIVE", "khấu hao gộp mang dấu âm, không dùng"),
              ("UNDEFINED_ZERO_DENOMINATOR", "D bằng 0 nên không chia"),
              ("EVIDENCE_CONTRADICTED", "dữ kiện có phiên bản nhưng chứng cứ đã bị bác tại mốc, khác với thiếu dữ kiện"),
+             ("KEY_OR_AS_OF_GUARD_FAILED", "không khớp khóa kinh tế TT200 hoặc phiên bản Q06 tại mốc"),
+             ("SOURCE_MISMATCH", "nguồn của phiên bản không khớp dòng, kỳ, phạm vi hoặc vai trò tổ chức phát hành"),
+             ("INDEX_NOT_ATTESTED", "chưa có chỉ mục độc lập xác nhận đúng tài liệu của tổ chức phát hành tại mốc"),
+             ("INDEX_MISMATCH", "chỉ mục tài liệu sai kỳ, sai phạm vi hoặc có thông tin mâu thuẫn tại mốc"),
              ("NOT_AVAILABLE", "không có dữ kiện đúng khóa với quyền dùng tại mốc"),
              ("UNIT_MISMATCH", "có dòng cùng khóa nhưng sai đơn vị"),
              ("AMBIGUOUS", "nhiều quan sát chưa phân định"),
@@ -87,42 +91,83 @@ def limits():
 
 # ----------------------------------------------------------------------------- Q06 tại mốc, từng dòng
 def _spec(name):
-    """(mô tả khóa yêu cầu, đuôi khóa kinh tế phải khớp) của một dữ kiện theo S.FACT_SPECS."""
+    """Khóa của dòng trong mẫu TT200 giả lập, độc lập với quan sát do bộ đọc chọn."""
     st, row, basis, unit, _ = S.FACT_SPECS[name]
     dim, ccy, _scale = S.UNIT_DEFS[unit]
     start = S.BASE_START if basis == "FY" else S.BASE_END
     requested = {"line": f"{st}.{row}", "entity": S.ENTITY, "scope": S.SCOPE, "unit": unit,
                  "period": {"start": start, "end": S.BASE_END, "basis": basis}}
-    return requested, (start, S.BASE_END, basis, S.SCOPE, dim, ccy)
+    metric_id = f"UNMAPPED:TT200:{st}:{row}"
+    return requested, (S.NAMESPACE, S.ENTITY, metric_id, start, S.BASE_END, basis, S.SCOPE, dim, ccy)
+
+
+def _source_refusal(store, version, cutoff):
+    """Kiểm riêng tài liệu của phiên bản. Quyền ISSUER không tự chứng minh kỳ và phạm vi."""
+    loc, period = version.locator, version.period
+    if (version.authority != "ISSUER" or version.line.form_version != "TT200" or version.canonical_metric is not None
+            or loc.row_code_on_page not in (None, version.line.row_code)
+            or loc.period_header not in (None, f"{period.start}..{period.end}|{period.basis}")
+            or loc.scope_header not in (None, version.scope)):
+        return "SOURCE_MISMATCH"
+    doc = loc.doc_sha256
+    entries = [m for m in store.docmeta.as_of(cutoff) if m.doc_sha256 == doc and m.independent is True]
+    if not entries or not store.backed(doc, "ISSUER", cutoff):
+        return "INDEX_NOT_ATTESTED"
+    if any((m.role, m.period_end, m.scope) != ("ISSUER", period.end, version.scope)
+           or not isinstance(m.source, str) or not m.source.strip() for m in entries):
+        return "INDEX_MISMATCH"
+    # Q06 phát hiện các bản ghi chỉ mục khác nhau và chuỗi đính chính thiếu căn cứ.
+    # Không buộc hai dòng đến từ cùng một tài liệu hoặc cùng một chuỗi đính chính.
+    cohort, _ = store.docmeta.cohort(doc, cutoff)
+    if cohort is None:
+        return "INDEX_MISMATCH"
+    if any(s in ("CONTRADICTED", "CONFLICTED") for s in store.status(version.version_id, at=cutoff).values()):
+        return "EVIDENCE_CONTRADICTED"
+    return None
 
 
 def read_inputs(store, cutoff):
     """Nhận riêng B03.21 và B03.02 từ `read_q06` tại mốc. Trả (mô tả JSON từng dòng, trị Fraction dùng được, lý do chặn).
 
-    Chỉ nhận RESOLVED đúng khóa, đúng đơn vị, đã biết và đã ghi không muộn hơn mốc. Dòng bị chặn chỉ mang lý do của Q06,
+    Chỉ nhận RESOLVED đúng khóa, đúng đơn vị, có quyền tại mốc. Dòng bị chặn chỉ mang lý do,
     không mang trị số, phiên bản hay bất kỳ nội dung nào của quan sát không được dùng."""
     cut = ts(cutoff)
     facts, blocked = S.read_q06(store, cutoff)
     view, raw, why = {}, {}, {}
     for name in INPUT_NAMES:
-        requested, tail = _spec(name)
+        requested, key = _spec(name)
         f, reason = facts.get(name), None
         if f is None:
             mine = [b for b in blocked if b.split(":")[1:2] == [name]]
             reason = mine[0] if mine else f"NOT_REPORTED_BY_Q06:{name}"
-        elif (f["resolution"] != "RESOLVED" or f["unit"] != requested["unit"]
-              or list(f["key"][:2]) != [S.NAMESPACE, S.ENTITY] or tuple(f["key"][3:9]) != tail
-              or ts(f["available_at"]) > cut or ts(f["recorded_at"]) > cut):
-            reason = f"KEY_OR_AS_OF_GUARD_FAILED:{name}"
+            # Một số lý do AMBIGUOUS của Q06 đính kèm tiền tố ID của quan sát bị bác.
+            reason = re.sub(r":[0-9a-f]{12}(?=,|$)", "", reason)
+        else:
+            resolved = store.resolve(key, cutoff)
+            version = resolved["head"]
+            scale = S.UNIT_DEFS[requested["unit"]][2]
+            if (f["resolution"] != "RESOLVED" or resolved["status"] != "RESOLVED" or version is None
+                    or tuple(f["key"]) != key or version.key != key or f["version_id"] != version.version_id
+                    or f["version_id"] not in f["candidates"] or f["doc_sha256"] != version.locator.doc_sha256
+                    or f["available_at"] != version.times.available_at or f["recorded_at"] != version.times.recorded_at
+                    or ts(f["available_at"]) > cut or ts(f["recorded_at"]) > cut
+                    or f["unit"] != requested["unit"] or f["value"] != Fraction(version.quantity.base()) / 10 ** scale):
+                reason = f"KEY_OR_AS_OF_GUARD_FAILED:{name}"
+            else:
+                refusal = _source_refusal(store, version, cutoff)
+                if refusal:
+                    reason = f"{refusal}:{name}"
         if reason is not None:
             view[name], why[name] = dict(requested, state="BLOCKED", reason=reason), reason
             continue
-        version = store.versions[f["version_id"]]
+        # Chỉ nêu ứng viên cùng khóa được phép dùng tại mốc. Không đổi phiên bản đã chọn.
+        candidates = [vid for vid in resolved["candidates"] if vid in f["candidates"]
+                      and (vid == f["version_id"] or _source_refusal(store, store.versions[vid], cutoff) is None)]
         raw[name] = Fraction(f["value"])
         view[name] = dict(
             requested, state="RESOLVED", value=rational_str(f["value"]), key=list(f["key"]), version_id=f["version_id"],
             doc_sha256=f["doc_sha256"], available_at=f["available_at"], recorded_at=f["recorded_at"],
-            resolution=f["resolution"], candidates=list(f["candidates"]), evidence_status=dict(f["evidence_status"]),
+            resolution=f["resolution"], candidates=candidates, evidence_status=dict(f["evidence_status"]),
             evidence_label=f["evidence_label"], provenance={"kind": "Q06_RESOLVED_SYNTHETIC", "ref": f["version_id"]},
             supersedes=version.supersedes, revision_reason=version.revision_reason)
     return view, raw, why
@@ -266,8 +311,8 @@ def explain(view, values, reasons):
                 "nên chưa xét được nhiều năm.",
                 "Chưa có công bố của doanh nghiệp về chỉ tiêu lợi nhuận tự đặt ngoài chuẩn mực kế toán.",
                 f"Nguồn {LESSON_ID} ở cấp NHỚ: thư gửi cổ đông chưa xác minh năm thư và trang."]
-    could = [f"Khi {labels[k]} có dữ kiện RESOLVED đúng khóa, đúng dấu và không bị bác tại một mốc sau, các trị số phụ thuộc "
-             "được tính tại mốc đó." for k in ("capex_positive", "da") if values[k] is None]
+    could = [f"Khi {labels[k]} có dữ kiện RESOLVED đúng khóa, đúng dấu, có quyền dùng và không bị bác tại mốc sau, "
+             "các trị số phụ thuộc được tính tại mốc đó." for k in ("capex_positive", "da") if values[k] is None]
     could += [f"Bản sửa, bản trình bày lại hoặc chứng cứ bác dòng {c_in['line']} hay {d_in['line']} được ghi sau mốc này sẽ "
               "đổi hoặc rút các trị số phụ thuộc khi xét ở mốc mới; báo cáo tại mốc cũ giữ nguyên.",
               f"Số {c_in['line']} và {d_in['line']} của các năm tài chính khác, cùng chủ thể, phạm vi và đơn vị, có thể cho "
@@ -329,7 +374,7 @@ def build_report(store, *, cutoff):
             "needs": "MORE_THAN_ONE_FISCAL_YEAR_SAME_ENTITY_SCOPE_UNIT", "missing_evidence": [MULTI_YEAR_ID, DISCLOSURE_ID],
             "not_established": list(NOT_ESTABLISHED)},
         "q06": {"api": "q08q10_slice.read_q06: FactStore.known_observations + constraints.interp_from + paper.resolve_key "
-                       "+ FactStore.status",
+                       "+ FactStore.status + FactStore.resolve + DocMetaRegistry.as_of/cohort",
                 "trust_added": False, "inputs": view, "blocked": [why[n] for n in INPUT_NAMES if n in why]},
         "experience": apply_lesson(ledger, view, cut.date().isoformat()),
         "explanation_vi": explain(view, values, reasons),

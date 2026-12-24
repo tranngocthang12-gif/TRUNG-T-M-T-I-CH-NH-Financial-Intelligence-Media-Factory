@@ -803,6 +803,93 @@ class Q10BH16ConditionalReportTests(unittest.TestCase):
                          ("RUNNING_CODE_DIFFERS", ["mã đang chạy khác pin trong báo cáo; không repin"],
                           ["trace.code_pins.report.decision_support/q10_conditional_report.py"]))
 
+    def _split_document(self, name, *, keep_original=False):
+        versions, meta, known = self.S.steel_fixture()
+        original = versions[name]
+        doc = hashlib.sha256(b"SYNTHETIC_STEEL_FY2025_SECOND_REPORT").hexdigest()
+        other = replace(original, source_doc_id="SYNTHETIC_STEEL_FY2025_SECOND",
+                        locator=replace(original.locator, doc_sha256=doc))
+        versions[name + "_other" if keep_original else name] = other
+        return self.S.build_store(versions, meta, known), other, replace(meta[0], doc_sha256=doc)
+
+    def test_R3_delayed_index_grants_access_only_from_its_first_known_microsecond(self):
+        store, da, index = self._split_document("da")
+        later = "2026-04-15T02:00:00.000001Z"
+        self.assertEqual(self.S.read_q06(store, self.T)[0]["da"]["resolution"], "RESOLVED")
+        self.assertFalse(store.backed(index.doc_sha256, "ISSUER", self.T))
+        before = self._report(store)
+        self._assert_da_withdrawn(before, "INDEX_NOT_ATTESTED:da")
+        for token in (da.version_id, index.doc_sha256, '"5000"', "D = 5000", "9/5"):
+            self.assertNotIn(token, json.dumps(before, ensure_ascii=False))
+        store.docmeta.add(index, known_at=later)
+        self.assertEqual(self._report(store), before)
+        self.assertEqual(self.R.replay_report(before, store)["status"], "REPLAY_MATCH")
+        at_grant = self._report(store, "2026-04-15T09:00:00.000001000+07:00")
+        self.assertEqual(at_grant["values"], self.D1)
+        self.assertEqual(at_grant["q06"]["inputs"]["da"]["version_id"], da.version_id)
+
+    def test_R3_wrong_or_conflicting_index_does_not_authorize_the_line(self):
+        for changes, reason in (({"independent": False}, "INDEX_NOT_ATTESTED:da"),
+                                ({"role": "VENDOR"}, "INDEX_NOT_ATTESTED:da"),
+                                ({"period_end": "2024-12-31"}, "INDEX_MISMATCH:da"),
+                                ({"scope": "SEPARATE"}, "INDEX_MISMATCH:da")):
+            with self.subTest(changes=changes):
+                store, da, index = self._split_document("da")
+                store.docmeta.add(replace(index, **changes), known_at=self.T)
+                report = self._report(store)
+                self._assert_da_withdrawn(report, reason)
+                self.assertNotIn(da.version_id, json.dumps(report))
+        store, capex, index = self._split_document("capex_cash")
+        store.docmeta.add(index, known_at=self.T)
+        before = self._report(store)
+        self.assertEqual(before["values"], self.D1)
+        store.docmeta.add(replace(index, scope="SEPARATE"), known_at=self.T_PLUS_1S)
+        self.assertTrue(store.backed(index.doc_sha256, "ISSUER", self.T_PLUS_1S))
+        after = self._report(store, self.T_PLUS_1S)
+        self.assertEqual(after["values"], {"capex_positive": None, "da": "5000", "gap": None, "ratio": None})
+        self.assertEqual(after["q06"]["blocked"], ["INDEX_MISMATCH:capex_cash"])
+        self.assertEqual(after["experience"]["available_evidence"], ["Q06:da"])
+        self.assertNotIn(capex.version_id, json.dumps(after))
+        self.assertEqual(self._report(store), before)
+
+    def test_R3_unknown_authority_and_unindexed_candidate_do_not_inherit_access(self):
+        def unknown(versions, meta, known):
+            versions["da"] = replace(versions["da"], authority="UNKNOWN")
+        store, versions = self._fresh(unknown)
+        self.assertTrue(store.backed(versions["da"].locator.doc_sha256, "UNKNOWN", self.T))
+        self._assert_da_withdrawn(self._report(store), "SOURCE_MISMATCH:da")
+        store, other, _ = self._split_document("da", keep_original=True)
+        self.assertIn(other.version_id, self.S.read_q06(store, self.T)[0]["da"]["candidates"])
+        report = self._report(store)
+        self.assertEqual(report["values"], self.D1)
+        self.assertNotIn(other.version_id, json.dumps(report))
+
+    def test_R3_wrong_form_is_not_the_requested_metric_on_either_line(self):
+        for name in ("da", "capex_cash"):
+            with self.subTest(name=name):
+                versions, meta, known = self.S.steel_fixture()
+                old = versions[name]
+                versions[name] = replace(old, line=replace(old.line, form_version="OTHER_FORM"))
+                store = self.S.build_store(versions, meta, known)
+                self.assertEqual(self.S.read_q06(store, self.T)[0][name]["resolution"], "RESOLVED")
+                report = self._report(store)
+                self.assertEqual(report["q06"]["blocked"], ["KEY_OR_AS_OF_GUARD_FAILED:" + name])
+                self.assertNotIn(versions[name].version_id, json.dumps(report))
+                expected = self.NO_DA if name == "da" else dict.fromkeys(self.D1) | {"da": "5000"}
+                self.assertEqual(report["values"], expected)
+
+    def test_R3_equivalent_vnd_scales_are_normalized_before_comparison(self):
+        def rescale(versions, meta, known):
+            for name, value, scale in (("da", "5000000", 6), ("capex_cash", "-9000000000000", 0)):
+                quantity = self.U.Quantity(self.Decimal(value), self.U.Unit("money", "VND", scale))
+                versions[name] = replace(versions[name], quantity=quantity)
+        store, _ = self._fresh(rescale)
+        report = self._report(store)
+        self.assertEqual(report["values"], self.D1)
+        for name, value in (("da", "5000"), ("capex_cash", "-9000")):
+            item = report["q06"]["inputs"][name]
+            self.assertEqual((item["unit"], item["value"]), ("VND_BN", value))
+
 
 if __name__ == "__main__":
     unittest.main()
