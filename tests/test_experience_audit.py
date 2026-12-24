@@ -984,6 +984,123 @@ class Q10BH16ConditionalReportTests(unittest.TestCase):
                 for vid in (target, repeat):
                     self.assertNotIn(vid[:12], json.dumps(report))
 
+    R5_NEXT = "2026-04-15T02:00:00.000001Z"
+
+    def _r5_file(self, store, base, label, day, *, value=None, target=None, repeat=False, source="SYNTHETIC_INDEX"):
+        """Thêm một tài liệu tại ngày đã định. source=None hoãn đăng ký chỉ mục."""
+        at = f"2026-04-{day:02d}T09:00:00+07:00"
+        doc_id = "SYNTHETIC_R5_" + label
+        doc = hashlib.sha256(doc_id.encode()).hexdigest()
+        v = replace(base, source_doc_id=doc_id, locator=replace(base.locator, doc_sha256=doc),
+                    quantity=base.quantity if value is None else replace(base.quantity, value=self.Decimal(value)),
+                    times=self.F2.Times(at, at, at, at),
+                    relation="REPEAT" if repeat else ("RESTATEMENT" if target else "ORIGINAL"),
+                    relates_to=target.version_id if target else None)
+        if source is not None:
+            store.docmeta.add(self.REG.DocMeta(doc, v.period.end, v.scope, source), known_at=at)
+        store.append(v)
+        return v
+
+    def _r5_withdrawn(self, report, name, *hidden):
+        reason = "RESTATEMENT_NOT_AUTHORIZED:" + name
+        if name == "da":
+            self._assert_da_withdrawn(report, reason)
+        else:
+            self.assertEqual(report["values"], dict.fromkeys(self.D1) | {"da": "5000"})
+            self.assertEqual(report["q06"]["blocked"], [reason])
+            self.assertEqual(report["experience"]["available_evidence"], ["Q06:da"])
+        text = json.dumps(report, ensure_ascii=False)
+        for fact in hidden:
+            for token in (fact.version_id[:12], fact.locator.doc_sha256[:12], f'"{fact.quantity.value}"'):
+                self.assertNotIn(token, text)
+        for token in ('"4000"', "9/5", "D = 5000" if name == "da" else "C = 9000"):
+            self.assertNotIn(token, text)
+
+    def test_R5_restating_an_old_id_needs_rights_at_the_cut_even_on_a_repeat_cycle(self):
+        for name, other in (("da", "4800"), ("capex_cash", "-8800")):
+            for cycle in (False, True):
+                for valid in (False, True):
+                    with self.subTest(name=name, cycle=cycle, valid=valid):
+                        store, versions = self._fresh()
+                        x = versions[name]
+                        y = self._r5_file(store, x, "Y", 1, value=other)
+                        if cycle:
+                            b = self._r5_file(store, x, "B", 2, value=other, target=y, repeat=True)
+                            store.append(replace(y, supersedes=y.version_id, revision_reason="SYNTHETIC_R5",
+                                                 times=replace(y.times, recorded_at="2026-04-03T09:00:00+07:00"),
+                                                 relation="REPEAT", relates_to=b.version_id))
+                        z = self._r5_file(store, x, "Z", 4, target=x)
+                        w = self._r5_file(store, x, "W", 5, target=y, source=None)
+                        before = self._report(store)
+                        self.assertIn("RESTATEMENT_AUTHORITY_NOT_ATTESTED", before["q06"]["blocked"][0])
+                        self.assertNotIn(w.version_id[:12], json.dumps(before))
+                        end = x.period.end if valid else "2024-12-31"
+                        store.docmeta.add(self.REG.DocMeta(w.locator.doc_sha256, end, x.scope, "SYNTHETIC_INDEX"),
+                                          known_at=self.R5_NEXT)
+                        self.assertEqual(self._report(store), before)
+                        self.assertEqual(self.R.replay_report(before, store)["status"], "REPLAY_MATCH")
+                        self.assertEqual(store.resolve(x.key, self.R5_NEXT)["head"], z)
+                        after = self._report(store, self.R5_NEXT)
+                        if valid:
+                            self.assertEqual(after["values"], self.D1)
+                            self.assertEqual(after["q06"]["inputs"][name]["version_id"], z.version_id)
+                        else:
+                            self._r5_withdrawn(after, name, y, z, w)
+
+    def test_R5_two_denied_corrections_of_one_target_including_a_superseded_one(self):
+        store, versions = self._fresh()
+        x = versions["da"]
+        y = self._r5_file(store, x, "Y", 1, value="4800")
+        z = self._r5_file(store, x, "Z", 2, target=x)
+        w1 = self._r5_file(store, x, "W1", 3, target=y, source="  ")
+        w2 = self._r5_file(store, x, "W2", 4, target=y, source="\t")
+        v = self._r5_file(store, x, "V", 5, target=w1)
+        earlier = "2026-04-05T09:00:00+07:00"
+        original = store.resolve(x.key, earlier)
+        self.assertEqual(original["head"], z)
+        self.assertNotIn(w1.version_id, original["candidates"])
+        before = self._report(store, earlier)
+        self._r5_withdrawn(before, "da", y, z, w1, w2, v)
+        # U đủ quyền sửa Y. Phải giữ W1 làm đích cho V dù W1 thiếu quyền loại Y.
+        u = self._r5_file(store, x, "U", 6, target=y)
+        report = self._report(store)
+        self.assertEqual(report["values"], self.D1)
+        self.assertEqual(report["q06"]["inputs"]["da"]["candidates"], sorted([z.version_id, v.version_id, u.version_id]))
+        self.assertNotIn(w2.version_id[:12], json.dumps(report))
+        self.assertEqual(self._report(store, earlier), before)
+
+    def test_R5_equal_values_do_not_authorize_a_change_of_head(self):
+        store, versions = self._fresh()
+        x = versions["da"]
+        y = self._r5_file(store, x, "Y", 1, target=x)
+        z = self._r5_file(store, x, "Z", 2, target=x)
+        self.assertEqual(store.resolve(x.key, "2026-04-02T09:00:00+07:00")["head"], y)
+        w = self._r5_file(store, x, "W", 3, target=y, source="")
+        self.assertEqual(store.resolve(x.key, self.T)["head"], z)
+        self._r5_withdrawn(self._report(store), "da", y, z, w)
+
+    def test_R5_evidence_against_one_correction_does_not_revoke_the_other_in_the_same_document(self):
+        store, versions = self._fresh()
+        lines = {name: versions[name] for name in ("da", "capex_cash")}
+        y = {n: self._r5_file(store, x, "Y", 1, value="4800" if n == "da" else "-8800") for n, x in lines.items()}
+        z = {n: self._r5_file(store, x, "Z", 2, target=x) for n, x in lines.items()}
+        w = {n: self._r5_file(store, x, "W", 3, target=y[n]) for n, x in lines.items()}
+        before = self._report(store)
+        self.assertEqual(before["values"], self.D1)
+        checker = hashlib.sha256(b"SYNTHETIC_R5_CHECKER").hexdigest()
+        store.acceptance.add(self.REG.AcceptedChecker(checker, "SYNTHETIC_R5", self.R5_NEXT, "SYNTHETIC"),
+                             known_at=self.R5_NEXT)
+        store.add_nl09(self.F2.Nl09Evidence(w["da"].version_id, checker, False, None, "FAIL", self.R5_NEXT))
+        self.assertEqual(store.status(w["da"].version_id, at=self.R5_NEXT)["VALUE_TOKEN"], "CONTRADICTED")
+        after = self._report(store, self.R5_NEXT)
+        self._assert_da_withdrawn(after, "RESTATEMENT_NOT_AUTHORIZED:da")
+        self.assertEqual(after["q06"]["inputs"]["capex_cash"], before["q06"]["inputs"]["capex_cash"])
+        for fact in (y["da"], z["da"], w["da"]):
+            self.assertNotIn(fact.version_id[:12], json.dumps(after))
+        self.assertEqual(self._report(store, "2026-04-15T01:59:59.999999Z")["values"], self.D1)
+        self.assertEqual(self._report(store), before)
+        self.assertEqual(self.R.replay_report(before, store)["status"], "REPLAY_MATCH")
+
 
 if __name__ == "__main__":
     unittest.main()

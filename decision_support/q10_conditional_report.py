@@ -13,6 +13,7 @@ chỉ khi D > 0. Số hữu tỷ chính xác, mỗi null có lý do riêng. Khô
 prior. Một năm không xác lập xu thế, chi duy trì, chỉ tiêu điều chỉnh của doanh nghiệp, chất lượng lợi nhuận hay lợi thế đầu tư.
 """
 import argparse
+from dataclasses import replace
 from fractions import Fraction
 import hashlib
 import json
@@ -23,8 +24,9 @@ import sys
 from . import q08q10_slice as S
 from .experience import (ApplicabilityContext, ExceptionCheck, ExceptionCondition, ExperienceApplication, ExperienceRule,
                          SourceAttribution, evaluate_application)
+from .q0607.constraints import interp_from
 from .q0607.facts_v2 import ts
-from .q0607.paper import running_code_pins
+from .q0607.paper import resolve_key, running_code_pins
 
 SCHEMA = "Q10_BH16_DIAGNOSTIC_v1"
 REPORT_VERSION = "q10-bh16-report-1"
@@ -65,6 +67,7 @@ REASON_VI = (("SIGN_NOT_OUTFLOW", "dòng chi mang dấu dương, không coi là 
              ("SOURCE_MISMATCH", "nguồn của phiên bản không khớp dòng, kỳ, phạm vi hoặc vai trò tổ chức phát hành"),
              ("INDEX_NOT_ATTESTED", "chưa có chỉ mục độc lập xác nhận đúng tài liệu của tổ chức phát hành tại mốc"),
              ("INDEX_MISMATCH", "chỉ mục tài liệu sai kỳ, sai phạm vi hoặc có thông tin mâu thuẫn tại mốc"),
+             ("RESTATEMENT_NOT_AUTHORIZED", "căn cứ đã chọn phụ thuộc vào đính chính thiếu quyền loại quan sát khác tại mốc"),
              ("NOT_AVAILABLE", "không có dữ kiện đúng khóa với quyền dùng tại mốc"),
              ("UNIT_MISMATCH", "có dòng cùng khóa nhưng sai đơn vị"),
              ("AMBIGUOUS", "nhiều quan sát chưa phân định"),
@@ -145,6 +148,28 @@ def _source_refusal(store, version, cutoff):
     return None
 
 
+def _same_head_after_rights_check(store, reader, head, cutoff):
+    """ADR-0057 §4. Chỉ kiểm lại một đầu đã được Q06 chấp nhận trên khung TT200 gốc.
+
+    Một đính chính đã bị bản khác thay thế vẫn có thể loại đối trọng. Xét mọi phiên bản hiện hành
+    của khóa, kể cả ngoài candidates. Bỏ đồng thời các quan hệ đính chính thiếu quyền trên bản đọc
+    Interp, giữ nguyên số, ID, liên kết lặp và mọi đính chính đủ quyền. Q06 vẫn tự tra đích hiện hành,
+    xét vòng, so số và chọn đầu. Không dùng kết quả kiểm lại để cấp quyền hay đổi phiên bản.
+    """
+    versions = {v.version_id: v for v in reader.known_observations(cutoff) if v.key == head.key}
+    denied = {vid for vid, v in versions.items()
+              if v.relation == "RESTATEMENT" and _source_refusal(store, v, cutoff) is not None}
+    if not denied:
+        return True
+    frame = {vid: interp_from(vid, v) for vid, v in versions.items()}
+    for vid in denied:
+        frame[vid] = replace(frame[vid], relation="UNCLASSIFIED", relates_to=None)
+    line, period, unit = head.line, head.period, head.quantity.unit
+    checked = resolve_key(frame, (line.statement, line.row_code, period.basis), (period.start, period.end),
+                          cutoff, reader, head.entity, head.scope, unit.currency, dim=unit.dim)
+    return checked["status"] == "RESOLVED" and checked["head"].fid == head.version_id
+
+
 def read_inputs(store, cutoff):
     """Nhận riêng B03.21 và B03.02 từ `read_q06` tại mốc. Trả (mô tả JSON từng dòng, trị Fraction dùng được, lý do chặn).
 
@@ -177,6 +202,8 @@ def read_inputs(store, cutoff):
                 refusal = _source_refusal(store, version, cutoff)
                 if refusal:
                     reason = f"{refusal}:{name}"
+                elif not _same_head_after_rights_check(store, reader, version, cutoff):
+                    reason = f"RESTATEMENT_NOT_AUTHORIZED:{name}"
         if reason is not None:
             view[name], why[name] = dict(requested, state="BLOCKED", reason=reason), reason
             continue
