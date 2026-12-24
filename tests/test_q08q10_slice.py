@@ -641,5 +641,346 @@ class CliTests(unittest.TestCase):
         self.assertEqual((card["schema"], card["status"]), ("Q08Q10_SYNTHETIC_ANALYSIS_CARD_v2", "DIAGNOSTIC_ONLY"))
 
 
+class BH14ProfitCashTests(unittest.TestCase):
+    """#148/7982564473 · BH-14: LNST trừ CFO FY2023–FY2025 trên ca công khai tối thiểu (SYNTHETIC, chỉ chẩn đoán).
+
+    Kiểm phép tính, mất căn cứ, phát lại theo mốc và phần không bị ảnh hưởng. Ba dấu dưới đây là số công khai của
+    MFG_PUBLIC_1 cho đúng lịch sử gốc; lớp tự dựng đầu vào, không đọc gói đề và chạy được khi không có gói đề."""
+    T0, T1, T2 = "2026-04-15T09:00:00+07:00", "2026-04-16T09:00:00+07:00", "2026-04-17T09:00:00+07:00"
+    HEAD_BASE = "626c0d62278163d32232b1da0d88c8fe81c7998c020aed7a49cff2096fff83f4"
+    CFO25_V1 = "3fc223877ca054cca4abe630729bd71f0a93ea5f8b16d17b27b05d076d2141dc"
+    WITHDRAW_V1 = "f2cf2277f96b469c83bae2533d1fb8e66db6d58ab1b585d75945332751a8f789"
+
+    @classmethod
+    def setUpClass(cls):
+        from decision_support import q10_profit_cash as module                # import mới, cục bộ trong lớp
+        cls.B = module
+
+    @staticmethod
+    def history(cutoff, *, cfo25=None, drop=(), revisions=(), events=()):
+        facts = {}
+        for metric, amounts in (("NI", ("80", "100", "120")), ("CFO", ("76", "90", "54"))):
+            for year, amount in zip((2023, 2024, 2025), amounts):
+                facts[f"{metric}{year % 100}"] = {"metric": metric, "year": year, "amount": amount, "currency": "VND",
+                                                 "scale_exp": 9, "scope": "CONSOLIDATED", "version": 1}
+        facts["CFO25"].update(cfo25 or {})
+        for alias in drop:
+            del facts[alias]
+        return {"cutoff": cutoff, "facts": facts, "revisions": list(revisions), "events": list(events)}
+
+    @staticmethod
+    def revision(amount, at):
+        return {"metric": "CFO", "year": 2025, "amount": amount, "currency": "VND", "scale_exp": 9,
+                "scope": "CONSOLIDATED", "version": 2, "supersedes": "CFO25.v1", "recorded_at": at,
+                "revision_reason": "SYNTHETIC_EXTRACTION_CORRECTION"}
+
+    @staticmethod
+    def withdrawal(target, at, recorded_at=None):
+        return {"event": "WITHDRAW", "available_at": at, "recorded_at": recorded_at or at,
+                "entity": "SYNTH_MFG_BOOK_01", "scope": "CONSOLIDATED", "period_end": "2025-12-31", "unit": "VND_BN",
+                "target": target, "ref": "SYNTHETIC_WITHDRAW_" + target.rpartition(".")[2].upper(),
+                "right": "USE_IN_THIS_EXERCISE_ONLY"}
+
+    def both(self, request):
+        return self.B.analyze(self.B.parse_request(json.dumps(request).encode("utf-8")))
+
+    def report(self, request):
+        return self.both(request)[0]
+
+    def test_three_years_gap_before_sum_and_contract_keys(self):
+        record, log = self.both(self.history(self.T0))
+        self.assertEqual(sorted(record), sorted(["controls", "values", "trace", "question", "owner_text",
+                                                 "next_evidence", "analysis_status", "code_sha256"]))
+        self.assertEqual(record["values"],
+                         {"gap_2023": "4", "gap_2024": "10", "gap_2025": "66", "gap_3y": "80", "reason": "OK"})
+        self.assertEqual(record["analysis_status"], "DIAGNOSTIC_ONLY")
+        module_bytes = (ROOT / "decision_support/q10_profit_cash.py").read_bytes()
+        self.assertEqual(record["code_sha256"], hashlib.sha256(module_bytes).hexdigest())
+        trace = record["trace"]
+        self.assertEqual((trace["cutoff"], trace["q06_head"], trace["known_events"], trace["used_followups"]),
+                         (self.T0, self.HEAD_BASE, [], []))
+        self.assertEqual(sorted(trace["usable"]),
+                         ["CFO23.v1", "CFO24.v1", "CFO25.v1", "NI23.v1", "NI24.v1", "NI25.v1"])
+        self.assertEqual(trace["usable"]["CFO25.v1"], self.CFO25_V1)
+        self.assertTrue(record["question"].startswith("Câu hỏi nghiên cứu do bộ đánh giá cấp"))
+        self.assertEqual(log["formulas"]["gap_2025"], {"expression": "NI_FY2025 - CFO_FY2025", "result": "66",
+                                                       "inputs": {"NI_FY2025": "120", "CFO_FY2025": "54"}})
+
+    def test_lesson_controls_come_from_the_live_ledger_row(self):
+        record, log = self.both(self.history(self.T0))
+        data = (ROOT / "library/kinh_nghiem/SO_KINH_NGHIEM.md").read_bytes()
+        row = next(line for line in data.decode("utf-8").split("\n") if line.startswith("| BH-14 |"))
+        self.assertEqual(record["controls"], {
+            "lesson_id": "BH-14", "source_tier": "NHỚ",
+            "claimed_sources": [["Peter Lynch", "One Up on Wall Street"], ["Warren Buffett", "thư gửi cổ đông"]],
+            "ledger_sha256": hashlib.sha256(data).hexdigest(),
+            "row_sha256": hashlib.sha256(row.encode("utf-8")).hexdigest(),
+            "attribution_status": "UNVERIFIED", "profitability_status": "UNTESTED", "financial_fact_verified": False,
+            "execution_authorized": False, "probability_adjustment": "NONE", "decision_effect": "NONE",
+            "cause": "UNKNOWN"})
+        applied = log["experience"]                         # hai quy thuộc, một câu hỏi, không phải hai bằng chứng
+        self.assertEqual([e["status"] for e in applied["evaluations"]], ["APPLICABLE_FOR_RESEARCH"] * 2)
+        self.assertEqual((applied["research_questions"], applied["independent_confirmations"]), (1, 0))
+
+    def test_withdrawal_removes_only_the_dependent_gap(self):
+        base = self.report(self.history(self.T0))
+        record, log = self.both(self.history(self.T1, events=[self.withdrawal("CFO25.v1", self.T1)]))
+        self.assertEqual(record["values"],
+                         {"gap_2023": "4", "gap_2024": "10", "gap_2025": None, "gap_3y": None, "reason": "WITHDRAWN"})
+        trace = record["trace"]                             # Q06 không đổi; chỉ quyền dùng của bài đổi
+        self.assertEqual((trace["q06_head"], trace["known_events"]), (self.HEAD_BASE, [self.WITHDRAW_V1]))
+        kept = {name: vid for name, vid in base["trace"]["usable"].items() if name != "CFO25.v1"}
+        self.assertEqual(trace["usable"], kept)
+        self.assertIn("NI25.v1", trace["usable"])
+        text = " ".join(record[key] for key in ("question", "owner_text", "next_evidence"))
+        self.assertNotIn("54", text)                        # số bị rút không hiện như số còn dùng
+        self.assertIn("không phải giao dịch rút tiền", record["owner_text"])
+        self.assertIn("LNST FY2025 = 120", record["owner_text"])
+        self.assertTrue(record["question"].startswith("Câu hỏi để bổ sung thông tin"))
+        self.assertEqual({e["status"] for e in log["experience"]["evaluations"]}, {"INSUFFICIENT_EVIDENCE"})
+        self.assertIsNone(log["fields"]["Q06:CFO_FY2025"]["value_vnd_bn"])
+
+    def test_revision_is_used_and_both_earlier_cutoffs_replay(self):
+        later = dict(revisions=[self.revision("114", self.T2)], events=[self.withdrawal("CFO25.v1", self.T1)])
+        now = self.report(self.history(self.T2, **later))
+        self.assertEqual(now["values"],
+                         {"gap_2023": "4", "gap_2024": "10", "gap_2025": "6", "gap_3y": "20", "reason": "OK"})
+        self.assertIn("CFO25.v2", now["trace"]["usable"])   # rút v1 không rút luôn v2
+        self.assertNotIn("CFO25.v1", now["trace"]["usable"])
+        self.assertNotEqual(now["trace"]["q06_head"], self.HEAD_BASE)
+        self.assertEqual(now["trace"]["known_events"], [self.WITHDRAW_V1])
+        self.assertNotIn("54", now["owner_text"])
+        self.assertEqual(self.report(self.history(self.T0, **later)), self.report(self.history(self.T0)))
+        self.assertEqual(self.report(self.history(self.T1, **later)),
+                         self.report(self.history(self.T1, events=later["events"])))
+
+    def test_withdrawn_revision_never_falls_back_to_the_old_version(self):
+        later = dict(revisions=[self.revision("114", self.T1)], events=[self.withdrawal("CFO25.v2", self.T2)])
+        record = self.report(self.history(self.T2, **later))
+        self.assertEqual(record["values"],
+                         {"gap_2023": "4", "gap_2024": "10", "gap_2025": None, "gap_3y": None, "reason": "WITHDRAWN"})
+        self.assertEqual([name for name in record["trace"]["usable"] if name.startswith("CFO25")], [])
+        text = " ".join(record[key] for key in ("question", "owner_text", "next_evidence"))
+        self.assertNotIn("114", text)
+        self.assertNotIn("54", text)
+        self.assertEqual(self.report(self.history(self.T1, **later))["values"]["gap_2025"], "6")
+        self.assertEqual(self.report(self.history(self.T0, **later)), self.report(self.history(self.T0)))
+
+    def test_same_value_revision_changes_the_basis_not_the_numbers(self):
+        base = self.report(self.history(self.T0))
+        later = dict(revisions=[self.revision("54", self.T1)])
+        record = self.report(self.history(self.T1, **later))
+        self.assertEqual(record["values"], base["values"])
+        self.assertNotIn("CFO25.v1", record["trace"]["usable"])
+        self.assertNotEqual(record["trace"]["usable"]["CFO25.v2"], self.CFO25_V1)
+        self.assertNotEqual(record["trace"]["q06_head"], self.HEAD_BASE)
+        self.assertEqual(self.report(self.history(self.T0, **later)), base)
+
+    def test_one_second_separates_a_readable_notice_from_a_recorded_one(self):
+        after_cutoff = "2026-04-16T09:00:01+07:00"
+        notice = self.withdrawal("CFO25.v1", self.T1, recorded_at=after_cutoff)
+        before = self.report(self.history(self.T1, events=[notice]))
+        self.assertEqual((before["values"]["reason"], before["values"]["gap_2025"], before["trace"]["known_events"]),
+                         ("OK", "66", []))
+        self.assertEqual(before, self.report(self.history(self.T1)))          # thông báo chưa ghi không để lại dấu
+        after = self.report(self.history(after_cutoff, events=[notice]))
+        self.assertEqual((after["values"]["reason"], after["values"]["gap_2025"], len(after["trace"]["known_events"])),
+                         ("WITHDRAWN", None, 1))
+        self.assertEqual(self.report(self.history(self.T0, events=[notice])), self.report(self.history(self.T0)))
+
+    def test_scope_currency_and_missing_year_stay_distinct(self):
+        for reason, change, gaps in (("SCOPE", dict(cfo25={"scope": "SEPARATE"}), ("4", "10", None, None)),
+                                     ("CURRENCY", dict(cfo25={"currency": "USD"}), ("4", "10", None, None)),
+                                     ("MISSING_YEAR", dict(drop=("CFO24",)), ("4", None, "66", None))):
+            with self.subTest(reason):
+                record = self.report(self.history(self.T0, **change))
+                values = record["values"]
+                self.assertEqual((values["gap_2023"], values["gap_2024"], values["gap_2025"], values["gap_3y"],
+                                  values["reason"]), gaps + (reason,))
+                self.assertIn("NI25.v1", record["trace"]["usable"])
+                self.assertEqual("CFO25.v1" in record["trace"]["usable"], reason == "MISSING_YEAR")
+                self.assertTrue(record["question"].startswith("Câu hỏi để bổ sung thông tin"))
+
+    def test_zero_negative_and_offsetting_gaps_are_numbers_not_gaps_in_data(self):
+        for amount, gap, total in (("0", "120", "134"), ("-30", "150", "164"), ("120", "0", "14"), ("134", "-14", "0")):
+            with self.subTest(amount):
+                values = self.report(self.history(self.T0, cfo25={"amount": amount}))["values"]
+                self.assertEqual((values["gap_2025"], values["gap_3y"], values["reason"]), (gap, total, "OK"))
+        self.assertIn("ngược dấu", self.report(self.history(self.T0, cfo25={"amount": "134"}))["owner_text"])
+
+    def test_notice_for_another_entity_or_unseen_version_withdraws_nothing(self):
+        other_entity = dict(self.withdrawal("CFO25.v1", self.T1), entity="SYNTH_OTHER")
+        for notice in (other_entity, self.withdrawal("CFO25.v2", self.T1)):
+            with self.subTest(notice["target"]):
+                record = self.report(self.history(self.T1, events=[notice]))
+                self.assertEqual((record["values"]["reason"], record["values"]["gap_2025"],
+                                  len(record["trace"]["known_events"])), ("OK", "66", 1))
+                self.assertIn("chưa rút số nào", record["owner_text"])
+
+    def test_fact_order_is_part_of_the_evidence_and_is_not_resorted(self):
+        request = self.history(self.T0)
+        swapped = dict(request, facts=dict(reversed(list(request["facts"].items()))))
+        first, second = self.report(request), self.report(swapped)
+        self.assertEqual((first["values"], first["trace"]["usable"]), (second["values"], second["trace"]["usable"]))
+        self.assertNotEqual(first["trace"]["q06_head"], second["trace"]["q06_head"])
+
+    def test_structural_errors_are_refused_not_reported_as_missing_facts(self):
+        good = json.dumps(self.history(self.T0))
+        refused = [good[:-1] + ', "events": []}',                               # khóa trùng
+                   good.replace('"54"', "54.0"), good.replace('"54"', "NaN"),   # số ngoài hợp đồng
+                   json.dumps(dict(self.history(self.T0), case="B1")),          # không nhận mã ca
+                   json.dumps(self.history(self.T0, cfo25={"metric": "EBITDA"})),
+                   json.dumps(self.history(self.T2, revisions=[dict(self.revision("114", self.T2), scope="SEPARATE")])),
+                   json.dumps(self.history("2026-04-15T09:00:00")), "[]"]
+        for number, raw in enumerate(refused):
+            with self.subTest(number):
+                with self.assertRaises(self.B.InputError):
+                    self.B.parse_request(raw.encode("utf-8"))
+
+    def test_cli_reads_one_object_and_keeps_stdout_for_the_report(self):
+        cmd = [sys.executable, "-B", "-m", "decision_support.q10_profit_cash", "--public-case"]
+        request = self.history(self.T1, events=[self.withdrawal("CFO25.v1", self.T1)])
+        body = json.dumps(request).encode("utf-8") + b"\n"
+        done = subprocess.run(cmd, cwd=ROOT, input=body, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), self.report(request))
+        log = json.loads(done.stderr.splitlines()[-1])                         # trạng thái thật nằm ở nhật ký riêng
+        self.assertEqual((log["exit_code"], log["reason"]), (0, "WITHDRAWN"))
+        cut_short = subprocess.run(cmd, cwd=ROOT, input=body[:-2], capture_output=True, timeout=300)
+        self.assertEqual((cut_short.returncode, cut_short.stdout), (2, b""))
+        self.assertEqual(json.loads(cut_short.stderr.splitlines()[-1])["error"], "INVALID_INPUT")
+
+    def test_timing_is_a_conditional_check_not_a_promised_reversal(self):
+        import re                                                              # import mới, cục bộ (FIX1)
+        notice = self.withdrawal("CFO25.v1", self.T1)
+        histories = (self.history(self.T0), self.history(self.T1, events=[notice]),
+                     self.history(self.T0, cfo25={"scope": "SEPARATE"}), self.history(self.T0, drop=("CFO24",)),
+                     self.history(self.T0, cfo25={"amount": "134"}))
+        for number, request in enumerate(histories):
+            with self.subTest(number):
+                record = self.report(request)
+                owner, evidence = record["owner_text"], record["next_evidence"]
+                for text in (owner, evidence, record["question"]):
+                    self.assertNotIn("sẽ đảo", text)                           # không hứa khoản nào đảo ở kỳ sau
+                    self.assertNotIn("không đảo lại thì bác", text)            # chưa đảo không tự bác lệch thời điểm
+                    self.assertLessEqual(set(re.findall(r"20[0-9][0-9]", text)), {"2023", "2024", "2025", "2026"})
+                for needed in ("từng năm", "lịch đến hạn", "đúng khoản", "mới phát sinh", "theo dõi đủ dài"):
+                    self.assertIn(needed, evidence)                            # phép kiểm có điều kiện, vẫn theo từng năm
+                for needed in ("kỳ kế tiếp", "chưa bác được", "chưa đến hạn", "số dư tổng", "điều chỉnh phi tiền",
+                               "cùng góp"):
+                    self.assertIn(needed, evidence)                            # bằng chứng nào bác, bằng chứng nào chưa
+                for needed in ("UNKNOWN", "cùng góp", "đến hạn", "chưa có trong dữ kiện được cấp"):
+                    self.assertIn(needed, owner)                               # nêu cả phần chưa biết
+
+    def test_every_unusable_basis_in_one_cell_is_named_without_its_value(self):
+        def texts(record):
+            return " ".join(record[key] for key in ("question", "owner_text", "next_evidence"))
+
+        separate = self.history(self.T0, cfo25={"scope": "SEPARATE"})
+        foreign = self.history(self.T0, cfo25={"currency": "USD"})
+        both = self.history(self.T0, cfo25={"scope": "SEPARATE"})
+        both["facts"]["CFO25USD"] = dict(foreign["facts"]["CFO25"])           # bản hợp nhất USD, thêm cuối danh sách facts
+        one, other, (two, log) = self.report(separate), self.report(foreign), self.both(both)
+        self.assertEqual((two["values"], two["trace"]["usable"]), (one["values"], one["trace"]["usable"]))
+        self.assertEqual((two["values"]["reason"], other["values"]["reason"]), ("SCOPE", "CURRENCY"))
+        self.assertEqual({e["status"] for e in log["experience"]["evaluations"]}, {"INSUFFICIENT_EVIDENCE"})
+        self.assertEqual([(o["name"], o["scope"], o["currency"]) for o in log["fields"]["Q06:CFO_FY2025"]["off_basis"]],
+                         [("CFO25.v1", "SEPARATE", "VND"), ("CFO25USD.v1", "CONSOLIDATED", "USD")])
+        self.assertNotIn("54", texts(two))                                    # trị số không có quyền không hiện lại
+        for needed in ("CFO25.v1", "CFO25USD.v1", "SEPARATE", "USD", "hợp nhất bằng VND", "quy tắc đổi tiền"):
+            self.assertIn(needed, two["owner_text"])                          # cả hai căn cứ, đúng cơ sở của từng bản
+        self.assertNotIn("chỉ ở phạm vi", two["owner_text"])
+        for key in ("question", "next_evidence"):
+            for needed in ("CFO25USD.v1", "hợp nhất bằng VND", "quy tắc đổi tiền"):
+                self.assertIn(needed, two[key])
+        self.assertIn("CFO25.v1", two["next_evidence"])
+        for absent in ("USD", "quy tắc đổi tiền", "ngoại tệ"):                 # ca chỉ có số riêng không nhắc đổi tiền
+            self.assertNotIn(absent, texts(one))
+        self.assertIn("SEPARATE", one["owner_text"])
+        self.assertNotIn("SEPARATE", texts(other))                            # ca chỉ có ngoại tệ không nhắc số riêng
+        for needed in ("USD", "quy tắc đổi tiền", "hợp nhất bằng VND"):
+            self.assertIn(needed, other["owner_text"])
+        self.assertIn("quy tắc đổi tiền", other["question"])
+
+    def test_withdrawn_cell_also_names_its_other_unusable_basis(self):
+        notice = self.withdrawal("CFO25.v1", self.T1)
+        plain = self.report(self.history(self.T1, events=[notice]))
+        request = self.history(self.T1, events=[notice])
+        request["facts"]["CFO25SEP"] = dict(request["facts"]["CFO25"], scope="SEPARATE")
+        record = self.report(request)
+        self.assertEqual((record["values"], record["trace"]["usable"], record["trace"]["known_events"]),
+                         (plain["values"], plain["trace"]["usable"], plain["trace"]["known_events"]))
+        self.assertEqual(record["values"]["reason"], "WITHDRAWN")
+        for needed in ("không phải giao dịch rút tiền", "CFO25.v1", "CFO25SEP.v1", "SEPARATE"):
+            self.assertIn(needed, record["owner_text"])
+        self.assertNotIn("CFO25SEP.v1", plain["owner_text"])
+        for key in ("question", "owner_text", "next_evidence"):
+            self.assertNotIn("54", record[key])
+
+    def test_cli_rejects_withdrawal_available_one_microsecond_after_recording(self):
+        cmd = [sys.executable, "-B", "-m", "decision_support.q10_profit_cash", "--public-case"]
+        for cutoff, available in ((self.T0, "2026-04-16T09:00:00.000001+07:00"),
+                                  (self.T2, "2026-04-16T02:00:00.000001Z")):
+            with self.subTest(cutoff=cutoff):
+                notice = self.withdrawal("CFO25.v1", available, recorded_at=self.T1)
+                body = json.dumps(self.history(cutoff, events=[notice])).encode("utf-8")
+                done = subprocess.run(cmd, cwd=ROOT, input=body, capture_output=True, timeout=300)
+                self.assertEqual((done.returncode, done.stdout), (2, b""))
+                log = json.loads(done.stderr.splitlines()[-1])
+                self.assertEqual((log["error"], log["exit_code"]), ("INVALID_INPUT", 2))
+                self.assertIn("$.events[0].available_at", log["detail"])
+
+    def test_notice_one_microsecond_before_revision_never_binds_on_replay(self):
+        early = "2026-04-16T01:59:59.999999Z"
+        notice = self.withdrawal("CFO25.v2", early)
+        digest = hashlib.sha256(json.dumps(notice, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        later = dict(events=[notice], revisions=[self.revision("114", self.T1)])
+        self.assertEqual(self.both(self.history(early, **later)), self.both(self.history(early, events=[notice])))
+        for cutoff, version, gap, total in ((early, "CFO25.v1", "66", "80"), (self.T1, "CFO25.v2", "6", "20"),
+                                            (self.T2, "CFO25.v2", "6", "20")):
+            with self.subTest(cutoff=cutoff):
+                record, log = self.both(self.history(cutoff, **later))
+                self.assertEqual(record["values"],
+                                 {"gap_2023": "4", "gap_2024": "10", "gap_2025": gap, "gap_3y": total, "reason": "OK"})
+                self.assertIn(version, record["trace"]["usable"])
+                self.assertEqual(record["trace"]["known_events"], [digest])
+                self.assertEqual(log["events"], [{"sha256": digest, "ref": notice["ref"], "target": "CFO25.v2",
+                                                  "version_id": None, "applies": False,
+                                                  "basis": "TARGET_NOT_IN_KNOWN_HISTORY"}])
+                self.assertEqual(log["fields"]["Q06:CFO_FY2025"]["withdrawn_by"], [])
+                if cutoff != early:
+                    self.assertIn("lịch sử chưa có CFO25.v2", record["owner_text"])
+
+    def test_withdrawal_at_or_one_microsecond_after_revision_binds_only_v2(self):
+        revisions = [self.revision("114", self.T1)]
+        before = self.report(self.history(self.T1, revisions=revisions))
+        v2 = before["trace"]["usable"]["CFO25.v2"]
+        for at in ("2026-04-16T02:00:00Z", "2026-04-16T02:00:00.000001Z"):
+            with self.subTest(at=at):
+                notice = self.withdrawal("CFO25.v2", self.T1, recorded_at=at)
+                record, log = self.both(self.history(at, revisions=revisions, events=[notice]))
+                self.assertEqual(record["values"], {"gap_2023": "4", "gap_2024": "10", "gap_2025": None,
+                                                    "gap_3y": None, "reason": "WITHDRAWN"})
+                self.assertEqual(record["trace"]["usable"],
+                                 {k: v for k, v in before["trace"]["usable"].items() if k != "CFO25.v2"})
+                event, = log["events"]
+                self.assertEqual((event["version_id"], event["applies"], event["basis"]),
+                                 (v2, True, "BOUND_TO_NAMED_VERSION"))
+                self.assertEqual(log["fields"]["Q06:CFO_FY2025"]["withdrawn_by"], [event["sha256"]])
+
+    def test_early_notice_and_later_recording_are_checked_independently(self):
+        revisions = [self.revision("114", self.T2)]
+        early = self.withdrawal("CFO25.v2", self.T1)
+        late = dict(self.withdrawal("CFO25.v2", self.T1, recorded_at=self.T2), ref="SYNTHETIC_LATE_V2")
+        self.assertEqual(self.both(self.history(self.T1, revisions=revisions, events=[early, late])),
+                         self.both(self.history(self.T1, events=[early])))
+        record, log = self.both(self.history(self.T2, revisions=revisions, events=[early, late]))
+        first, second = log["events"]
+        self.assertEqual(record["trace"]["known_events"], [first["sha256"], second["sha256"]])
+        self.assertEqual((first["basis"], second["basis"]), ("TARGET_NOT_IN_KNOWN_HISTORY", "BOUND_TO_NAMED_VERSION"))
+        self.assertEqual(log["fields"]["Q06:CFO_FY2025"]["withdrawn_by"], [second["sha256"]])
+        self.assertEqual(record["values"]["reason"], "WITHDRAWN")
+
+
 if __name__ == "__main__":
     unittest.main()
