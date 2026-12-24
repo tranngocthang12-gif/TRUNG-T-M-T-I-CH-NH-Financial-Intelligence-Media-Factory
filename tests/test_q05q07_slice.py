@@ -329,5 +329,24 @@ class B_DiemNghen(unittest.TestCase):
         self.assertEqual((adv["unit"], adv["metric"]), ("currency", "average_daily_traded_value"))
 
 
+class ReviewRightsSliceTests(unittest.TestCase):
+    def test_outer_warning_preserves_unaffected_prediction(self):
+        from decision_support.q0607.facts_v2 import Nl09Evidence
+        from decision_support.q0607.registry import AcceptedChecker
+        w = World()
+        F.publish_fy2026(w.store, w.meta, w.versions)
+        v = w.store.as_known_at(w.h.falsifiers[0].key, F.REVIEW_AT)
+        checker = "a" * 64
+        w.store.acceptance.add(AcceptedChecker(checker, "SYNTHETIC_TEST", F.REVIEW_AT, "SYNTHETIC"),
+                               known_at=F.REVIEW_AT)
+        w.store.add_nl09(Nl09Evidence(v.version_id, checker, False, None, "FAIL", F.REVIEW_AT))
+        pm = w.pm(publish=False)
+        inner = pm["v3_postmortem"]
+        self.assertTrue(any("F_MECH_GP" in x and "CONTRADICTED" in x for x in pm["labels"]))
+        self.assertIn("UNDETERMINED", pm["labels"])
+        self.assertFalse(pm["grading_eligible"] or pm["consistent_with_predictions"])
+        self.assertEqual(inner["evidence"]["PREDICTIONS"]["F_OUT_NP"][1], "SUPPORTED")
+        self.assertEqual(inner["causal_attribution"], "NOT_IDENTIFIED")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -567,6 +567,9 @@ class Slice:
             v3pm = v3_postmortem(record=v3_record, hypothesis=hypothesis, store=self.store, review_at=review_at,
                                  outcome=outcome, replay_desk=self.desk,
                                  retained_log=self.v3_log if use_v3_log else None, retained_pin=v3_pin)
+            # Surface the warning even if the caller only displays the outer report.
+            labels.extend(x for x in v3pm["labels"] if x not in {
+                "CONSISTENT_WITH_PREDECLARED_PREDICTIONS", "DIAGNOSTIC_CONSISTENT_NOT_GRADABLE"})
         exit_ok = (not took) or (exit_gate is not None and exit_gate["status"] == GATE_OK)
         grading = bool(qualified and all(e == OK for e in effects.values()) and v3pm is not None
                        and v3pm["grading_eligible"] and exit_ok)

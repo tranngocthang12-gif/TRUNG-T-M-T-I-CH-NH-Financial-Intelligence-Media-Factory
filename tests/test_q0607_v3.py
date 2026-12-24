@@ -2428,5 +2428,141 @@ class Q06RepeatCycle57Tests(unittest.TestCase):
         self.check(branch + ring + [o("R", "0", 80, correct=True)], None, ["R"], [self.cycle, self.conflict])
 
 
+class Q07ReviewRightsTests(unittest.TestCase):
+    checker = hashlib.sha256(b"review checker").hexdigest()
+    before = "2027-04-30T23:59:59.999999Z"
+    after = "2027-05-01T00:00:00.000001Z"
+
+    def admit(self, w):
+        w.store.acceptance.add(AcceptedChecker(self.checker, "SYNTHETIC_TEST", self.before, "SYNTHETIC"),
+                               known_at=self.before)
+
+    def reject(self, w, v, at=REVIEW_AT, result="FAIL"):
+        w.store.add_nl09(Nl09Evidence(v.version_id, self.checker, False, None, result, at))
+
+    def test_exact_cut_both_directions_and_independent_result(self):
+        for gp, original in (("1.10", "SUPPORTED"), ("1.00", "REFUTED")):
+            w = World(gp=gp)
+            self.admit(w)
+            f = w.h.falsifiers[0]
+            v = w.store.as_known_at(f.key, REVIEW_AT)
+            past = w.pm(self.before)
+            self.reject(w, v)
+            self.assertEqual(w.pm(self.before), past)
+            self.assertEqual(past["evidence"]["PREDICTIONS"][f.id][1], original)
+            for cut in (REVIEW_AT, self.after):
+                pm = w.pm(cut)
+                e = pm["evidence"]
+                state = ("UNDETERMINED_EVIDENCE:CONTRADICTED:VALUE_TOKEN", None)
+                self.assertEqual(evaluate_falsifier(f, w.store, cut), state)
+                self.assertEqual(e["PREDICTIONS"][f.id][1:], state)
+                self.assertEqual(e["PREDICTIONS"]["F_OUT_NP"][1], "SUPPORTED")
+                self.assertNotIn(v.version_id, json.dumps(pm))
+                self.assertEqual(e["RECORD_AUTHENTICITY"]["replay"], "VERIFIED")
+                self.assertGreater(Decimal(e["NET_PAPER_RETURN_AFTER_COST"]), 0)
+                self.assertFalse(pm["confirmation_eligible"] or pm["diagnostic_consistency"]["value"])
+                self.assertNotIn("MECHANISM_PREDICTION_REFUTED", pm["labels"])
+
+    def test_conflict_affects_assumption_and_validity_not_mechanism(self):
+        w = World(validity="1", rev="0.95")
+        v = w.store.as_known_at(w.h.assumptions[0].realized_key, REVIEW_AT)
+        self.reject(w, v, self.before)
+        self.admit(w)
+        # Same-time registry admission is visible at that instant under Q06.
+        self.reject(w, v, result="PASS")
+        pm = w.pm()
+        e = pm["evidence"]
+        self.assertIn("CONFLICTED", e["PREDICTIONS"]["F_VALID_REV"][1])
+        self.assertEqual(e["PREDICTIONS"]["F_MECH_GP"][1], "SUPPORTED")
+        self.assertNotIn("ASSUMPTION_OUTSIDE_RANGE", e)
+        self.assertNotIn("THESIS_VALIDITY_REFUTED", pm["labels"])
+        self.assertTrue(any(x.startswith("EVIDENCE_WITHHELD:ASSUMPTION:") for x in pm["labels"]))
+
+    def test_unaccepted_fail_is_not_a_veto_and_new_id_inherits_nothing(self):
+        w = World()
+        f = w.h.falsifiers[1]
+        v = w.store.as_known_at(f.key, REVIEW_AT)
+        self.reject(w, v, "2027-04-29T00:00:00Z")
+        self.admit(w)
+        self.assertTrue(w.pm()["consistent_with_predictions"])
+        self.reject(w, v)
+        self.assertFalse(w.pm()["grading_eligible"])
+        revised = replace(v, supersedes=v.version_id, revision_reason="RELOAD",
+                          times=replace(v.times, recorded_at=self.after))
+        w.store.append(revised)
+        self.assertIsNone(evaluate_falsifier(f, w.store, REVIEW_AT)[1])
+        self.assertEqual(evaluate_falsifier(f, w.store, self.after), ("LATE_SUPPORTED", revised.version_id))
+
+    def test_locked_and_replacement_are_checked_before_even_equal_values(self):
+        for old in (False, True):
+            w = World()
+            self.admit(w)
+            a = w.versions["B03_FY25_20"]
+            b = replace(a, supersedes=a.version_id, revision_reason="RELOAD",
+                        times=replace(a.times, recorded_at=self.before))
+            w.store.append(b)
+            self.reject(w, a if old else b)
+            pm = w.pm()
+            self.assertFalse(pm["consistent_with_predictions"])
+            self.assertNotIn("RESTATED_AFTER_DECISION", pm["labels"])
+            role = "LOCKED_INPUT" if old else "CURRENT_INPUT"
+            self.assertTrue(any(x.startswith("EVIDENCE_WITHHELD:" + role) for x in pm["labels"]))
+            self.assertTrue(all(v[1] == "SUPPORTED" for v in pm["evidence"]["PREDICTIONS"].values()))
+
+    def test_all_dimensions_reported_on_same_observation(self):
+        w = World()
+        f = w.h.falsifiers[1]
+        v = w.store.as_known_at(f.key, REVIEW_AT)
+        for dim, verdict in (("SIGN", "FAIL"), ("PERIOD", "PASS"), ("PERIOD", "FAIL")):
+            art = w.store.add_artifact((dim + verdict).encode(), recorded_at=REVIEW_AT,
+                                       binding=bind(v, (dim,), verdict))
+            w.store.add_event(VerificationEvent(v.version_id, (dim,), "INDEPENDENT_REEXTRACT", "openai", art,
+                                                verdict, REVIEW_AT, verifier_id=VERIFIER))
+        pm = w.pm()
+        row = next(i for i, e in enumerate(w.store.log) if e["id"] == v.version_id)
+        warning, = [x for x in pm["labels"] if "F_OUT_NP" in x]
+        for note in ("CONTRADICTED:SIGN", "CONFLICTED:PERIOD", f"Q06_LOG_INDEX={row}"):
+            self.assertIn(note, warning)
+        self.assertNotIn(v.version_id, json.dumps(pm))
+        self.assertIsNone(evaluate_falsifier(f, w.store, REVIEW_AT)[1])
+        self.assertFalse(pm["consistent_with_predictions"])
+
+    def test_revocation_is_loss_not_contradiction(self):
+        w = World()
+        w.store.trust.revoke(VERIFIER, "SYNTHETIC_WITHDRAWAL", known_at=REVIEW_AT)
+        self.assertTrue(w.pm(self.before)["grading_eligible"])
+        pm = w.pm()
+        self.assertTrue(any("VERIFICATION_LOST" in x for x in pm["labels"]))
+        self.assertNotIn("CONTRADICTED", str(pm["labels"]))
+        self.assertFalse(pm["grading_eligible"])
+
+    def test_publication_is_separate_from_local_recording(self):
+        w = World(restate=lambda w: restatement(w, available="2026-04-01T10:00:00+07:00",
+                  recorded="2026-05-01T11:05:00+07:00", tag="CORRECTION"))
+        pm = w.pm()
+        self.assertIn("PUBLIC_BUT_NOT_RECORDED_AT_DECISION", pm["labels"])
+        self.assertIn("RESTATED_AFTER_DECISION", pm["labels"])
+        self.assertFalse(pm["evidence"]["COUNTERFACTUAL_CORRECTED_DATA_HINDSIGHT"]["grades_decision"])
+
+    def test_history_clone_divergent_tail_incomplete_and_changed_during_read(self):
+        w = World()
+        def run(s, hook=None):
+            return postmortem(record=w.record, hypothesis=w.h, store=s, review_at=REVIEW_AT, outcome=w.outcome,
+                              replay_desk=w.desk, retained_log=w.log, historical_replay=hook)
+        s = copy.deepcopy(w.store)
+        self.assertEqual(run(s), run(w.store))
+        v = s.as_known_at(w.h.falsifiers[0].key, REVIEW_AT)
+        def change():
+            s.add_nl09(Nl09Evidence(v.version_id, self.checker, False, None, "FAIL", REVIEW_AT))
+            return True
+        for expected, hook in (("HISTORY_CHANGED_DURING_REVIEW", change), ("REVIEW_HISTORY_MISMATCH", None),
+                               ("LOCKED_VERSION_MISSING", None)):
+            if expected == "LOCKED_VERSION_MISSING":
+                del s.versions[w.record["fact_version_ids"][0]]
+            pm = run(s, hook)
+            self.assertIn("REVIEW_WITHHELD:" + expected, pm["labels"])
+            self.assertEqual(pm["evidence"]["PREDICTIONS"], {})
+            self.assertFalse(pm["grading_eligible"] or pm["consistent_with_predictions"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,7 +37,7 @@ from dataclasses import asdict
 from decimal import Decimal
 
 from .facts_v2 import AmbiguousFact, sha, ts
-from .hypothesis import evaluate_falsifier
+from .hypothesis import assess_prediction, evidence_issue
 
 SUPPORTED = {"SUPPORTED"}
 REFUTED = {"REFUTED", "LATE_REFUTED"}
@@ -90,10 +90,58 @@ def authenticity(record, hypothesis, *, replay_desk=None, retained_log=None, ret
     return a
 
 
+def _cut(store, at):
+    # An undated row has no as-of effect until a dated successor. Include raw row times:
+    # the legacy chain alone does not bind them.
+    cut = ts(at)
+    end = max((i for i, row in enumerate(store.log, 1)
+               if row["recorded_at"] is not None and ts(row["recorded_at"]) <= cut), default=0)
+    rows = store.log[:end]
+    facts = {r["id"] for r in rows if r["kind"] == "FACT"}
+    if any(store.versions[k].version_id != k for k in facts):
+        raise ValueError("history version mismatch")
+    # Check materialized observations and evidence too, not just their journal.
+    observations = sorted(v.version_id for v in store.known_observations(at))
+    events = [sha(asdict(e)) for e in (*store.events, *store.nl09)
+              if e.recorded_at is not None and ts(e.recorded_at) <= cut]
+    return end, sha(rows), store.registry_snapshot(at), observations, events
+
+
+def _history(record, ids, store, desk, at):
+    """Compare the supplied histories, not an independent seal of the review branch."""
+    decided = record["decided_at"]
+    if ts(at) < ts(decided):
+        return "REVIEW_BEFORE_DECISION", None
+    try:
+        if any(k not in store.versions for k in ids):
+            return "LOCKED_VERSION_MISSING", None
+        lock = record.get("store_chain_head_at_lock")
+        # Locate the actual retained prefix, not the last row now sharing the lock time.
+        pos = next((i for i, row in enumerate(store.log, 1) if row["chain"] == lock), None)
+        if pos is None or not set(ids) <= {r["id"] for r in store.log[:pos] if r["kind"] == "FACT"}:
+            return "DECISION_PREFIX_MISMATCH", None
+        decision = _cut(store, decided)
+        if pos > decision[0] or (pos == decision[0] and decision[2] != record.get("registry_snapshot_at_lock")):
+            return "DECISION_SNAPSHOT_MISMATCH", None
+        review = _cut(store, at)
+        if desk is not None:
+            if decision != _cut(desk.store, decided):
+                return "DECISION_HISTORY_MISMATCH", None
+            if review != _cut(desk.store, at):
+                return "REVIEW_HISTORY_MISMATCH", None
+        return "MATCH" if desk is not None else "NO_REPLAY_DESK", (decision, review)
+    except (KeyError, ValueError, AttributeError, TypeError, IndexError):
+        return "HISTORY_INCOMPLETE", None
+
+
 def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, historical_replay=None,
                replay_desk=None, retained_log=None, retained_pin=None):
     labels, evidence = [], {}
     decided = record["decided_at"]
+    ids = list(dict.fromkeys([*record.get("fact_version_ids", []),
+                              *record.get("q06_gate", {}).get("fact_version_ids", []),
+                              *hypothesis.supporting_fact_ids]))
+    history = _history(record, ids, store, replay_desk, review_at)
     auth = authenticity(record, hypothesis, replay_desk=replay_desk, retained_log=retained_log,
                         retained_pin=retained_pin, historical_replay=historical_replay)
     evidence["RECORD_AUTHENTICITY"] = auth
@@ -109,17 +157,48 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
 
     # 1. data review (as known at review), historical vs counterfactual kept apart
     restated, knowable, ambiguous = [], [], []
-    for vid in record.get("q06_gate", {}).get("fact_version_ids", []) or record.get("fact_version_ids", []):
-        if vid not in store.versions:
-            continue
+    blocked = []
+
+    def withhold(role, issue, vid=None):
+        # An audit locator within the supplied journal, never a rejected ID or value.
+        row = next((i for i, e in enumerate(store.log) if e["kind"] == "FACT" and e["id"] == vid), None)
+        locator = "" if row is None else f":Q06_LOG_INDEX={row}"
+        blocked.append(f"EVIDENCE_WITHHELD:{role}:{issue}{locator}")
+
+    for i, vid in enumerate(ids if history[1] is not None else []):
         v = store.versions[vid]
+        initial = evidence_issue(store, vid, decided)
+        issue = evidence_issue(store, vid, review_at, verified_at=decided)
+        if initial:
+            withhold(f"LOCKED_INPUT:{i}:AT_DECISION", initial, vid)
+        if issue:
+            withhold(f"LOCKED_INPUT:{i}:AT_REVIEW", issue, vid)
         try:
             head = store.as_known_at(v.key, review_at)
         except AmbiguousFact:
             ambiguous.append(vid)
+            withhold(f"CURRENT_INPUT:{i}", "AMBIGUOUS")
             continue
-        if head is not None and head.version_id != vid and head.quantity.base() != v.quantity.base():
-            (knowable if ts(head.times.available_at) <= ts(decided) else restated).append((vid, head.version_id))
+        if head is None:
+            withhold(f"CURRENT_INPUT:{i}", "MISSING")
+            continue
+        if head.version_id == vid:
+            continue
+        current_issue = evidence_issue(store, head.version_id, review_at)
+        if current_issue:
+            withhold(f"CURRENT_INPUT:{i}", current_issue, head.version_id)
+        if initial or issue or current_issue:
+            continue
+        if head.quantity.base() != v.quantity.base():
+            pair = (vid, head.version_id)
+            if ts(head.times.available_at) <= ts(decided):
+                # M23's legacy label means publicly available only, not usable at the lock.
+                knowable.append(pair)
+                if ts(head.times.recorded_at) > ts(decided):
+                    labels.append("PUBLIC_BUT_NOT_RECORDED_AT_DECISION")
+                    restated.append(pair)
+            else:
+                restated.append(pair)
     if knowable:
         labels.append("FACT_ERROR_KNOWABLE_AT_DECISION")
         evidence["FACT_ERROR_KNOWABLE_AT_DECISION"] = knowable
@@ -129,14 +208,21 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
     if ambiguous:
         labels.append("DATA_AMBIGUOUS_AT_REVIEW")
         evidence["DATA_AMBIGUOUS_AT_REVIEW"] = ambiguous
-    if (knowable or restated) and replay is not None:
+    if (knowable or restated) and not blocked and replay is not None:
         alt = replay(review_at)
         evidence["COUNTERFACTUAL_CORRECTED_DATA_HINDSIGHT"] = {"action": alt, "grades_decision": False}
         if alt != record["intent"]:
             labels.append("DATA_CHANGE_WOULD_CHANGE_ACTION_HINDSIGHT")
 
     # 2. predictions, as known at review
-    preds = {f.id: (f.kind,) + evaluate_falsifier(f, store, review_at) for f in hypothesis.falsifiers}
+    preds = {}
+    if history[1] is not None:
+        for f in hypothesis.falsifiers:
+            state, vid = assess_prediction(f, store, review_at)
+            if state.startswith("UNDETERMINED_EVIDENCE:") or state == "UNDETERMINED_AMBIGUOUS":
+                withhold("PREDICTION:" + f.id, state, vid)
+                vid = None
+            preds[f.id] = (f.kind, state, vid)
     evidence["PREDICTIONS"] = preds
     evidence["FALSIFIERS"] = preds     # alias kept for v0 callers; values are prediction statuses
     mech = [s for k, s, _ in preds.values() if k == "MECHANISM"]
@@ -154,15 +240,20 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
 
     # 3. assumptions vs realized drivers
     for a in hypothesis.assumptions:
-        if a.realized_key is None:
+        if a.realized_key is None or history[1] is None:
             continue
         try:
             v = store.as_known_at(a.realized_key, review_at)
         except AmbiguousFact:
-            v = None
+            withhold("ASSUMPTION:" + a.name, "AMBIGUOUS")
+            continue
         if v is None:
             evidence.setdefault("ASSUMPTION_NOT_YET_OBSERVABLE", []).append(a.name)
             undetermined = True
+            continue
+        issue = evidence_issue(store, v.version_id, review_at)
+        if issue:
+            withhold("ASSUMPTION:" + a.name, issue, v.version_id)
             continue
         if not a.low <= v.quantity.base() <= a.high:
             if "ASSUMPTION_OUTSIDE_RANGE" not in labels:
@@ -206,6 +297,28 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
                 labels.append("OUTCOME_CENSORED_HORIZON_OPEN_OR_EXIT_UNKNOWN")
             undetermined = True
     evidence["OUTCOME_STATUS"] = outcome_status
+    if history[1] is not None and _history(record, ids, store, replay_desk, review_at) != history:
+        history = ("HISTORY_CHANGED_DURING_REVIEW", None)
+    if history[1] is None:
+        # No publication of dependent data from a mixed or unrelated history.
+        for key in list(evidence):
+            if key.startswith(("ASSUMPTION_", "FACT_ERROR_", "RESTATED_", "DATA_", "COUNTERFACTUAL_")):
+                del evidence[key]
+        labels = [x for x in labels if x.startswith(("RECORD_AUTHENTICITY_", "OUTCOME_UNKNOWN:",
+                                                    "OUTCOME_CENSORED_", "CALLER_OUTCOME_"))]
+        evidence["PREDICTIONS"] = evidence["FALSIFIERS"] = {}
+        mech, outc, valid = [], [], []
+        blocked = ["REVIEW_WITHHELD:" + history[0]]
+        auth["effects"]["review_history"] = VETO
+        auth["grading_eligible"] = False
+        labels.append("RECORD_AUTHENTICITY_VETO:review_history")
+    auth["review_history"] = history[0]
+    # Legacy V3 grades threshold consistency only. Agreement of two inputs does not
+    # establish independent custody or authorize reuse of this result for learning.
+    auth["independent_review_custody"] = "NOT_ESTABLISHED"
+    if blocked:
+        labels.extend(blocked)
+        undetermined = True
     all_supported = bool(mech) and all(s in SUPPORTED for s in mech + outc + valid)
     if net is not None:
         if net > 0 and any(s in REFUTED for s in mech + outc + valid):
@@ -218,7 +331,7 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
         labels.append("UNDETERMINED")
     diagnostic = (all_supported and not undetermined and net is not None and net > 0 and not knowable
                   and "ASSUMPTION_OUTSIDE_RANGE" not in labels and "THESIS_VALIDITY_REFUTED" not in labels)
-    eligible = auth["grading_eligible"]
+    eligible = auth["grading_eligible"] and not blocked
     consistent = diagnostic and eligible
     not_eligible = sorted(k for k, e in auth["effects"].items() if e == NOT_ELIGIBLE)
     if consistent:
@@ -234,7 +347,7 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
               "grading_eligible": eligible,
               "diagnostic_consistency": {"value": diagnostic, "grading_eligible": eligible,
                                          "conditional_on": [] if eligible else
-                                         [f"{k}:{auth[k]}" for k, e in auth["effects"].items() if e != "OK"]},
+                                         blocked + [f"{k}:{auth[k]}" for k, e in auth["effects"].items() if e != "OK"]},
               "causal_attribution": "NOT_IDENTIFIED"}
     result["postmortem_sha256"] = sha(result)
     return result
