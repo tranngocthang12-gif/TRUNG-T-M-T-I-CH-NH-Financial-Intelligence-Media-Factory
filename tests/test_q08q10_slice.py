@@ -59,6 +59,10 @@ Q0607_PINS_ADR0056_MAINTENANCE = {
     "kernel.py": "417e3cd403f1162367064a226543f8cd00b72ec44ca339f6da22cc031a449896",
     "registry.py": "9bce63483d7d31b5a1d957a42e62911ebb76dbbb63e152f06fbc9513515d2438",
 }
+Q0607_PINS_ADR0057_MAINTENANCE = {
+    **Q0607_PINS_ADR0056_MAINTENANCE,
+    "kernel.py": "e8d8a5e97144622d038911a7b639c23ba9d5ec3dbec6ef048c1877f4e64b38e4",
+}
 X = O.exact_str
 P = O.parse_exact
 
@@ -293,6 +297,9 @@ class DemoCardTests(unittest.TestCase):
         self.assertEqual(set(pins), set(Q0607_PINS))
         self.assertEqual({n for n in pins if pins[n] != Q0607_PINS_ADR0046_MAINTENANCE[n]},
                          {"facts_v2.py", "kernel.py", "registry.py"})
+        pins = Q0607_PINS_ADR0057_MAINTENANCE
+        self.assertEqual(set(pins), set(Q0607_PINS))
+        self.assertEqual({n for n in pins if pins[n] != Q0607_PINS_ADR0056_MAINTENANCE[n]}, {"kernel.py"})
         self.assertEqual({p.name for p in here.glob("*.py")}, set(Q0607_PINS))
         for name, digest in pins.items():
             self.assertEqual(hashlib.sha256((here / name).read_bytes()).hexdigest(), digest, name)

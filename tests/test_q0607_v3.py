@@ -2327,5 +2327,106 @@ class Q06Time56Tests(unittest.TestCase):
             fact(a, sub)
 
 
+class Q06RepeatCycle57Tests(unittest.TestCase):
+    """ADR-0057. A cycle can contradict a head but cannot supply one."""
+    cycle = "REPEAT_CYCLE"
+    conflict = "CONFLICTING_UNRESOLVED_OBSERVATIONS"
+
+    def test_current_revision_closes_then_reopens_cycle_without_rewriting_history(self):
+        s = FactStore("SYNTHETIC")
+        before, at, after = ("2026-04-15T03:00:00" + us + "Z" for us in ("", ".000001", ".000002"))
+        a = FactVersion("SYNTHETIC", "SYNTH_CYCLE", LineItem("B03", "TT200", "02"), Period(*FY, "FY"),
+                        "CONSOLIDATED", q("100", "money", "VND", 0), Locator(sha("A"), 1, "CUR", "row02", "02", "FY2025"),
+                        Times(*([before] * 4)), "SYNTHETIC_A", "deterministic_tool", relation="ORIGINAL", authority="UNKNOWN")
+        b = replace(a, locator=replace(a.locator, doc_sha256=sha("B")), source_doc_id="SYNTHETIC_B",
+                    relation="REPEAT", relates_to=s.append(a))
+        a1 = replace(a, relation="REPEAT", relates_to=s.append(b), supersedes=a.version_id,
+                     revision_reason="SYNTHETIC_CORRECTION", times=replace(a.times, recorded_at=at))
+        s.append(a1)
+        blocked = dict(status="AMBIGUOUS", head=None, candidates=[], reasons=[self.cycle])
+        self.assertEqual(s.resolve(a.key, at), blocked)
+        prefix = s.head_at(at)
+        a2 = replace(a, supersedes=a1.version_id, revision_reason="RESTORE", times=replace(a.times, recorded_at=after))
+        s.append(a2)
+        self.assertEqual(s.resolve(a.key, before)["head"], a)
+        self.assertEqual(s.resolve(a.key, "2026-04-15T10:00:00.000001+07:00"), blocked)
+        self.assertEqual(s.head_at(at), prefix)
+        self.assertEqual(s.resolve(a.key, after)["head"], a2)
+
+    @staticmethod
+    def obs(oid, ref=None, value=100, *, correct=False):
+        from types import SimpleNamespace
+        return SimpleNamespace(oid=oid, relates_to=ref, value_base=lambda: value, econ_key=lambda: "key",
+                               dim="money", currency="VND", authority="ISSUER",
+                               relation="RESTATEMENT" if correct else "REPEAT" if ref else "ORIGINAL",
+                               available_at=VALID_UNTIL if correct else DECISION_AT, recorded_at=VALID_UNTIL)
+
+    def check(self, rows, head, candidates, reasons, *, denied=()):
+        by_id = {o.oid: o for o in rows}
+        expected = dict(status="RESOLVED" if head else "AMBIGUOUS" if rows else "NONE",
+                        head=by_id.get(head), candidates=sorted(candidates), reasons=reasons)
+        for seq in (rows, rows[::-1]):
+            actual = resolve_observations(seq, backed=lambda o: o.oid not in denied, target_of=by_id.get)
+            self.assertEqual(actual, expected)
+
+    def test_empty_closed_and_independent_heads(self):
+        o = self.obs
+        self.check([], None, [], [])
+        for n in (1, 2, 3, 7):
+            ring = [o(str(i), str((i + 1) % n)) for i in range(n)]
+            self.check(ring, None, [], [self.cycle])
+            self.check(ring + [o("C")], "C", ["C"], [self.cycle])
+            self.check(ring + [o("C", value=90)], None, ["C"], [self.cycle, self.conflict])
+
+    def test_only_correction_of_member_can_retire_its_cycle(self):
+        o = self.obs
+        rows = [o("A", "B"), o("B", "A"), o("D", "B")]
+        self.check(rows + [o("R", "D", 80, correct=True)], None, ["R"], [self.cycle, self.conflict])
+        fixed = rows + [o("R", "A", 80, correct=True)]
+        self.check(fixed, "R", ["R"], [self.cycle, "STALE_REPEAT_IGNORED:B"])
+        self.check(fixed, None, ["R"], [self.cycle, "RESTATEMENT_AUTHORITY_NOT_ATTESTED:R", self.conflict],
+                   denied={"R"})
+        self.check(fixed + [o("S", "B", 90, correct=True)], None, ["R", "S"],
+                   [self.cycle, "STALE_REPEAT_IGNORED:A", "STALE_REPEAT_IGNORED:B", "STALE_REPEAT_IGNORED:D",
+                    self.conflict])
+
+    def test_separate_cycles_even_at_same_value(self):
+        o = self.obs
+        first = [o("A", "B"), o("B", "A")]
+        for value in (90, 100):
+            rings = first + [o("X", "Y", value), o("Y", "X", value)]
+            self.check(rings, None, [], [self.cycle] + ([self.conflict] if value != 100 else []))
+            self.check(rings + [o("R", "A", 80, correct=True)], None, ["R"],
+                       [self.cycle, "STALE_REPEAT_IGNORED:B", self.conflict])
+
+    def test_mismatch_and_restatement_are_not_repeat_edges(self):
+        o = self.obs
+        self.check([o("A", "B", 101), o("B", "A")], None, ["A", "B"],
+                   ["REPEAT_MISMATCH:A", "REPEAT_MISMATCH:B", self.conflict])
+        self.check([o("A", "B"), o("B", "A", correct=True)], "B", ["B"], [])
+        self.check([o("A"), o("B", "A"), o("C", value=90)], None, ["A", "C"], [self.conflict])
+
+    def test_only_follow_checked_targets_in_this_frame(self):
+        o = self.obs
+        a, b, c = o("A", "B"), o("B", "old-A"), o("C", value=90)
+        for frame, reasons in (([b, c], []), ([a, b, c], [self.cycle, self.conflict])):
+            targets = {"old-A": a, "B": b}
+            r = resolve_observations(frame, backed=lambda _: True, target_of=targets.pop)
+            self.assertEqual(r["reasons"], reasons)
+            self.assertEqual(r["candidates"], ["C"])
+            self.assertIs(r["head"], None if reasons else c)
+        a.recorded_at = "2026-04-15T03:00:00.0000001Z"
+        with self.assertRaises(ValueError) as caught:
+            resolve_observations([b, c], backed=lambda _: True, target_of=lambda _: a)
+        self.assertEqual(caught.exception.code, "PRECISION")
+
+    def test_long_branch_is_neither_a_head_nor_a_member(self):
+        o = self.obs
+        n = sys.getrecursionlimit() + 5
+        branch = [o(str(i), str(i + 1)) for i in range(n)]
+        ring = [o(str(n), "B"), o("B", str(n))]
+        self.check(branch + ring + [o("R", "0", 80, correct=True)], None, ["R"], [self.cycle, self.conflict])
+
+
 if __name__ == "__main__":
     unittest.main()
