@@ -49,8 +49,6 @@ def _incompatible(alias, fact):
     if fact.scope != "CONSOLIDATED":
         return "SCOPE", f"{name} chỉ của công ty mẹ, cần số hợp nhất"
     if fact.line != q06.LineItem(statement, "MFG_NEXT_01", "MFG_" + metric):
-        if alias == "PRICE25" and fact.line.row_code == "MFG_MIXED_PRICE":
-            return "METRIC", "giá của giỏ hàng thay đổi cơ cấu, cần giá riêng của cùng sản phẩm"
         return "METRIC", f"sai dòng báo cáo hoặc định nghĩa của {name}"
     given = fact.quantity.unit
     if given.dim != unit.dim:
@@ -66,6 +64,7 @@ def _read(store, cutoff, entity, cut):
     if not isinstance(store, q06.FactStore) or store.namespace != "SYNTHETIC":
         raise ValueError("store phải là FactStore có namespace SYNTHETIC")
     resolved, excluded, data, problems, revisions = {}, {}, {}, {}, {}
+    mixed_price = False
     documents = store.docmeta.as_of(cutoff)
     for fact in store.known_observations(cutoff, require_recorded=True):
         if fact.entity != entity or fact.namespace != store.namespace:
@@ -107,6 +106,10 @@ def _read(store, cutoff, entity, cut):
             issue = "EVIDENCE", "chứng cứ Q06 mâu thuẫn hoặc bác bỏ phiên bản"
         if issue:
             excluded[alias], problems[alias] = issue
+            if (alias == "PRICE25" and excluded[alias] == "METRIC"
+                    and fact.line == q06.LineItem("NOTE", "MFG_NEXT_01", "MFG_MIXED_PRICE")):
+                mixed_price = True
+                problems[alias] = "giá của giỏ hàng thay đổi cơ cấu, cần giá riêng của cùng sản phẩm"
         else:
             data[alias] = Fraction(fact.quantity.value)
             if fact.supersedes is not None:
@@ -115,7 +118,7 @@ def _read(store, cutoff, entity, cut):
         if alias not in resolved:
             problems[alias] = f"thiếu quan sát độc lập về {_FIELDS[alias][-1]} tại mốc chốt"
     trace = dict(entity=entity, cutoff=cutoff, head_at=store.head_at(cutoff), resolved=resolved)
-    return trace, excluded, data, problems, revisions
+    return trace, excluded, data, problems, revisions, mixed_price
 
 
 # Mỗi phép tính và căn cứ tối thiểu của chính nó đi cùng nhau.
@@ -129,7 +132,7 @@ _FORMULAS = {
 }
 
 
-def _calculate(data, problems, excluded, resolved):
+def _calculate(data, problems, excluded, resolved, mixed_price):
     values, evidence, nulls = {}, {}, {}
     for key, (inputs, formula) in _FORMULAS.items():
         why = [f"{a} — {problems[a]}" for a in inputs if a in problems]
@@ -147,8 +150,10 @@ def _calculate(data, problems, excluded, resolved):
         reason = alias + "_" + excluded.get(alias, "MISSING")
         if alias == "VOLUME25" and alias not in excluded:
             reason = "MISSING_VOLUME"
-        elif alias == "PRICE25":
-            reason = {"SCOPE": "PRICE_SCOPE", "METRIC": "MIX_CHANGE"}.get(excluded.get(alias), reason)
+        elif alias == "PRICE25" and excluded.get(alias) == "SCOPE":
+            reason = "PRICE_SCOPE"
+        elif alias == "PRICE25" and mixed_price:
+            reason = "MIX_CHANGE"
         elif alias == "REV25" and excluded.get(alias) == "CURRENCY":
             reason = "REV_CURRENCY"
     elif data["REV24"] < 0:
@@ -278,8 +283,8 @@ def build_report(store, cutoff, entity):
     cut = _instant(cutoff, "cutoff")
     if type(entity) is not str or entity != _ENTITY:
         raise ValueError("entity phải là " + _ENTITY)
-    trace, excluded, data, problems, revisions = _read(store, cutoff, entity, cut)
-    values, evidence, nulls, reason, out = _calculate(data, problems, excluded, trace["resolved"])
+    trace, excluded, data, problems, revisions, mixed_price = _read(store, cutoff, entity, cut)
+    values, evidence, nulls, reason, out = _calculate(data, problems, excluded, trace["resolved"], mixed_price)
     controls, check = _question(data, out, cutoff)
     owner, withdraw, need = _explain(cutoff, data, values, problems, revisions, check)
     encoded = {k: None if v is None else str(v) for k, v in values.items()}

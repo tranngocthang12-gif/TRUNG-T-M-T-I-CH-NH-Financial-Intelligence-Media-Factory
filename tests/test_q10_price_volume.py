@@ -231,6 +231,50 @@ class PriceVolumeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "entity"):
             pv.build_report(store, CUT, "SYNTH_MFG_OTHER")
 
+    def test_price_metric_requires_full_line_identity(self):
+        original = _run()
+        for statement, form, metric, expected in (
+            ("NOTE", "MFG_NEXT_01", "PRICE", "OK"),
+            ("NOTE", "MFG_NEXT_01", "MIXED_PRICE", "MIX_CHANGE"),
+            ("NOTE", "MFG_NEXT_01", "UNIT_COST", "PRICE25_METRIC"),
+            ("NOTE", "MFG_NEXT_01", "STOCK_PRICE", "PRICE25_METRIC"),
+            ("B02", "MFG_NEXT_01", "MIXED_PRICE", "PRICE25_METRIC"),
+            ("NOTE", "MFG_NEXT_02", "MIXED_PRICE", "PRICE25_METRIC"),
+            ("B02", "MFG_NEXT_01", "PRICE", "PRICE25_METRIC"),
+            ("NOTE", "MFG_NEXT_02", "PRICE", "PRICE25_METRIC"),
+        ):
+            with self.subTest(statement=statement, form=form, metric=metric):
+                def alter(alias, fact):
+                    if alias != "PRICE25":
+                        return fact
+                    line = q06.LineItem(statement, form, "MFG_" + metric)
+                    locator = replace(fact.locator, table_id=statement, row_label=metric,
+                                      row_code_on_page=line.row_code)
+                    return replace(fact, line=line, locator=locator)
+
+                store, rows = _store(alter=alter)
+                report = pv.build_report(store, CUT, ENTITY)
+                self.assertEqual(report["values"]["reason"], expected)
+                self.assertEqual(report["trace"]["resolved"]["PRICE25"], rows["PRICE25"].version_id)
+                if expected == "OK":
+                    self.assertEqual(report, original)
+                    continue
+                self.assertEqual(report["excluded"], {"PRICE25": "METRIC"})
+                self.assertEqual(report["question_status"], "INSUFFICIENT_EVIDENCE")
+                self.assertIsNone(report["exception"])
+                mixed = expected == "MIX_CHANGE"
+                self.assertEqual("giỏ hàng thay đổi cơ cấu" in report["withdraw"], mixed)
+                if not mixed:
+                    self.assertIn("sai dòng báo cáo hoặc định nghĩa", report["withdraw"])
+                for field, needs in DEPENDENCIES.items():
+                    if "PRICE25" in needs:
+                        self.assertIsNone(report["values"][field])
+                        self.assertNotIn(field, report["evidence"])
+                        self.assertEqual("giỏ" in report["null_reasons"][field], mixed)
+                    else:
+                        for part in ("values", "evidence"):
+                            self.assertEqual(report[part][field], original[part][field])
+
 
 if __name__ == "__main__":
     unittest.main()
