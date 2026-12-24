@@ -101,6 +101,25 @@ def _spec(name):
     return requested, (S.NAMESPACE, S.ENTITY, metric_id, start, S.BASE_END, basis, S.SCOPE, dim, ccy)
 
 
+class _TT200ReadView:
+    """Khung chung cho read_q06 và FactStore.resolve, trước khi Q06 phân giải các quan sát.
+
+    Chỉ hai dòng TT200 nguyên gốc, kể cả khi tên một chỉ tiêu đã ánh xạ trùng chuỗi UNMAPPED.
+    Giữ mọi đơn vị để read_q06 phân biệt UNIT_MISMATCH với NOT_AVAILABLE. Không lọc trị số,
+    quyền hay chứng cứ. LineageIndex vẫn tra lịch sử gốc, target_of chỉ thấy đích trong khung.
+    """
+    def __init__(self, store, specs):
+        self._lines = {key[:-2] for _, key in specs.values()}  # đến hết phạm vi, trước chiều và tiền tệ
+        self._known = store.known_observations
+        self.heads, self.lineage_history = store.heads, store.lineage_history
+        self.log, self.chain_head = store.log, store.chain_head
+        self.versions, self.backed, self.status = store.versions, store.backed, store.status
+
+    def known_observations(self, t, *, require_recorded=True):
+        return [v for v in self._known(t, require_recorded=require_recorded)
+                if v.line.form_version == "TT200" and v.canonical_metric is None and v.key[:-2] in self._lines]
+
+
 def _source_refusal(store, version, cutoff):
     """Kiểm riêng tài liệu của phiên bản. Quyền ISSUER không tự chứng minh kỳ và phạm vi."""
     loc, period = version.locator, version.period
@@ -132,10 +151,11 @@ def read_inputs(store, cutoff):
     Chỉ nhận RESOLVED đúng khóa, đúng đơn vị, có quyền tại mốc. Dòng bị chặn chỉ mang lý do,
     không mang trị số, phiên bản hay bất kỳ nội dung nào của quan sát không được dùng."""
     cut = ts(cutoff)
-    facts, blocked = S.read_q06(store, cutoff)
+    specs = {name: _spec(name) for name in INPUT_NAMES}
+    reader = _TT200ReadView(store, specs)
+    facts, blocked = S.read_q06(reader, cutoff)
     view, raw, why = {}, {}, {}
-    for name in INPUT_NAMES:
-        requested, key = _spec(name)
+    for name, (requested, key) in specs.items():
         f, reason = facts.get(name), None
         if f is None:
             mine = [b for b in blocked if b.split(":")[1:2] == [name]]
@@ -143,7 +163,7 @@ def read_inputs(store, cutoff):
             # Một số lý do AMBIGUOUS của Q06 đính kèm tiền tố ID của quan sát bị bác.
             reason = re.sub(r":[0-9a-f]{12}(?=,|$)", "", reason)
         else:
-            resolved = store.resolve(key, cutoff)
+            resolved = S.FactStore.resolve(reader, key, cutoff)
             version = resolved["head"]
             scale = S.UNIT_DEFS[requested["unit"]][2]
             if (f["resolution"] != "RESOLVED" or resolved["status"] != "RESOLVED" or version is None

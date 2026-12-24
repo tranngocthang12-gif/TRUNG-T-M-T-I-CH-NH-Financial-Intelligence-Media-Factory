@@ -873,7 +873,7 @@ class Q10BH16ConditionalReportTests(unittest.TestCase):
                 store = self.S.build_store(versions, meta, known)
                 self.assertEqual(self.S.read_q06(store, self.T)[0][name]["resolution"], "RESOLVED")
                 report = self._report(store)
-                self.assertEqual(report["q06"]["blocked"], ["KEY_OR_AS_OF_GUARD_FAILED:" + name])
+                self.assertEqual(report["q06"]["blocked"], ["NOT_AVAILABLE:" + name])
                 self.assertNotIn(versions[name].version_id, json.dumps(report))
                 expected = self.NO_DA if name == "da" else dict.fromkeys(self.D1) | {"da": "5000"}
                 self.assertEqual(report["values"], expected)
@@ -889,6 +889,100 @@ class Q10BH16ConditionalReportTests(unittest.TestCase):
         for name, value in (("da", "5000"), ("capex_cash", "-9000")):
             item = report["q06"]["inputs"][name]
             self.assertEqual((item["unit"], item["value"]), ("VND_BN", value))
+
+    def _r4_extra(self, store, base, *, form="OTHER_FORM", metric=None, indexed=True, value=None):
+        source = "SYNTHETIC_R4_" + form
+        doc = hashlib.sha256(source.encode()).hexdigest()
+        line = replace(base.line, form_version=form)
+        if metric is not None:
+            entry = self.REG.MappingEntry(form, line.statement, line.row_code, metric, base.period.start, None,
+                                          doc, "SYNTHETIC_FIXTURE")
+            store.mapping.add(entry, known_at=self.T)
+        if indexed:
+            store.docmeta.add(self.REG.DocMeta(doc, base.period.end, base.scope, "SYNTHETIC_INDEX"), known_at=self.T)
+        available = "2026-03-30T09:00:00+07:00" if base.relation == "REPEAT" else "2026-03-29T08:00:00+07:00"
+        extra = replace(base, line=line, canonical_metric=metric, source_doc_id=source,
+                        quantity=base.quantity if value is None else replace(base.quantity, value=self.Decimal(value)),
+                        locator=replace(base.locator, doc_sha256=doc),
+                        times=replace(base.times, available_at=available, recorded_at=self.T))
+        return store.append(extra)
+
+    def test_R4_earlier_other_form_cannot_displace_conflict_or_add_support(self):
+        expected = self._report(self.S.demo_store())
+        for name, different in (("da", "4800"), ("capex_cash", "-8800")):
+            for value in (different, None):
+                for indexed in (True, False):
+                    with self.subTest(name=name, value=value, indexed=indexed):
+                        store, versions = self._fresh()
+                        other = self._r4_extra(store, versions[name], value=value, indexed=indexed)
+                        report = self._report(store)
+                        for part in ("q06", "values", "value_reasons", "experience"):
+                            self.assertEqual(report[part], expected[part])
+                        self.assertNotIn(other, json.dumps(report))
+
+    def test_R4_mapped_metric_never_substitutes_for_a_raw_line(self):
+        for name, different in (("da", "4800"), ("capex_cash", "-8800")):
+            for form in ("TT200", "OTHER_FORM"):
+                for present in (True, False):
+                    with self.subTest(name=name, form=form, present=present):
+                        versions, meta, known = self.S.steel_fixture()
+                        base = versions[name] if present else versions.pop(name)
+                        store = self.S.build_store(versions, meta, known)
+                        before = self._report(store)
+                        metric = "SYNTHETIC.MAPPED." + name if form == "TT200" else base.metric_id
+                        other = self._r4_extra(store, base, form=form, metric=metric, value=different)
+                        report = self._report(store)
+                        self.assertEqual(report["q06"], before["q06"])
+                        self.assertEqual(report["values"], before["values"])
+                        self.assertNotIn(other, json.dumps(report))
+
+    def test_R4_wrong_unit_is_diagnostic_only_for_the_requested_form(self):
+        for name in ("da", "capex_cash"):
+            for present in (True, False):
+                with self.subTest(name=name, present=present):
+                    versions, meta, known = self.S.steel_fixture()
+                    base = versions.pop(name)
+                    usd = replace(base, quantity=replace(base.quantity, unit=self.U.Unit("money", "USD", 6)))
+                    if present:
+                        versions[name] = usd
+                    store = self.S.build_store(versions, meta, known)
+                    other = self._r4_extra(store, base if present else usd, indexed=False)
+                    report = self._report(store)
+                    reason = "UNIT_MISMATCH:" if present else "NOT_AVAILABLE:"
+                    self.assertEqual(report["q06"]["blocked"], [reason + name])
+                    self.assertNotIn(other, json.dumps(report))
+                    self.assertNotIn(usd.version_id, json.dumps(report))
+
+    def test_R4_conflicting_unindexed_observation_of_the_same_key_still_blocks(self):
+        for name, different in (("da", "4800"), ("capex_cash", "-8800")):
+            with self.subTest(name=name):
+                store, versions = self._fresh()
+                other = self._r4_extra(store, versions[name], form="TT200", value=different, indexed=False)
+                report = self._report(store)
+                self.assertEqual(report["q06"]["blocked"], [f"AMBIGUOUS:{name}:CONFLICTING_UNRESOLVED_OBSERVATIONS"])
+                self.assertNotIn(other, json.dumps(report))
+                self.assertNotIn(versions[name].version_id, json.dumps(report))
+
+    def test_R4_repeat_follows_revised_lineage_but_cannot_borrow_a_target_from_another_form(self):
+        for name in ("da", "capex_cash"):
+            with self.subTest(name=name):
+                store, versions = self._fresh()
+                base = versions[name]
+                revision = replace(base, times=replace(base.times, recorded_at="2026-04-02T10:00:00+07:00"),
+                                   supersedes=base.version_id, revision_reason="SYNTHETIC_R4")
+                store.append(revision)
+                self._r4_extra(store, replace(base, relation="REPEAT", relates_to=base.version_id), form="TT200")
+                report = self._report(store)
+                self.assertEqual(report["values"], self.D1)
+                self.assertEqual(report["q06"]["inputs"][name]["candidates"], [revision.version_id])
+                store, versions = self._fresh()
+                base = versions[name]
+                target = self._r4_extra(store, base, metric=base.metric_id)
+                repeat = self._r4_extra(store, replace(base, relation="REPEAT", relates_to=target), form="TT200")
+                report = self._report(store)
+                self.assertEqual(report["q06"]["blocked"], [f"AMBIGUOUS:{name}:REPEAT_MISMATCH"])
+                for vid in (target, repeat):
+                    self.assertNotIn(vid[:12], json.dumps(report))
 
 
 if __name__ == "__main__":
