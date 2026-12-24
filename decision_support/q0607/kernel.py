@@ -17,7 +17,8 @@ then `Z` or `+HH:MM` / `-HH:MM` (never `-00:00`). Nothing is rounded, truncated,
 as a float. A refusal is a ValueError whose class is machine readable (attribute `code`, also the
 first word of the message), decided in this order: FORMAT, PRECISION, UTC_RANGE.
 `resolve_observations` reads both instants of every observation, and of every related target that
-`target_of` returns, before it orders or branches; the resolution rules themselves are unchanged.
+`target_of` returns, before it orders or branches.
+ADR-0057: a closed REPEAT chain cannot supply a head, but its value can still contradict one.
 """
 from datetime import date, datetime, timedelta, timezone
 import re
@@ -97,6 +98,21 @@ def _instants(o, role):
     return tuple(read)
 
 
+def _repeat_cycles(support):
+    """Yield each closed suffix once. Only matched repeats in this frame have outgoing edges."""
+    done = set()
+    for node in support:
+        if node in done:
+            continue
+        path = {}
+        while node in support and node not in done and node not in path:
+            path[node] = len(path)
+            node = support[node].oid
+        if node in path:
+            yield tuple(path)[path[node]:]
+        done.update(path)
+
+
 def resolve_observations(obs, *, backed, target_of):
     """obs: observations of ONE economic fact as known at the cut.
     target_of(oid) -> the current reading of the related observation (or None if unknown).
@@ -107,20 +123,20 @@ def resolve_observations(obs, *, backed, target_of):
     # ADR-0056: every supplied instant is read first. That includes both instants of each non-empty related
     # target, also one that is refused below for its key, authority or order. No other target is looked up.
     order = [_instants(o, "observation") + (o.oid,) for o in obs]
+    targets = {}
     for o in obs:
-        if o.relation in ("RESTATEMENT", "REPEAT"):
-            tgt0 = target_of(o.relates_to)
-            if tgt0 is not None:
-                _instants(tgt0, "related target")
-    reasons, superseded, support = [], set(), set()
+        if o.relation in ("RESTATEMENT", "REPEAT") and o.relates_to not in targets:
+            tgt = targets[o.relates_to] = target_of(o.relates_to)
+            if tgt is not None:
+                _instants(tgt, "related target")
+    reasons, superseded, support = [], set(), {}
     for _, o in sorted(zip(order, obs, strict=True), key=lambda pair: pair[0]):
         if o.relation in ("RESTATEMENT", "REPEAT"):
-            tgt0 = target_of(o.relates_to)
-            if tgt0 is not None and tgt0.econ_key() != o.econ_key():
+            tgt = targets[o.relates_to]
+            if tgt is not None and tgt.econ_key() != o.econ_key():
                 reasons.append(f"RELATION_TARGET_KEY_MISMATCH:{o.oid[:12]}")
                 continue
         if o.relation == "RESTATEMENT":
-            tgt = target_of(o.relates_to)
             if tgt is None:
                 reasons.append(f"RESTATEMENT_TARGET_NOT_KNOWN:{o.oid[:12]}")
             elif not backed(o):
@@ -131,21 +147,28 @@ def resolve_observations(obs, *, backed, target_of):
             else:
                 reasons.append(f"INVALID_RESTATEMENT_AUTHORITY_OR_ORDER:{o.oid[:12]}")
         elif o.relation == "REPEAT":
-            tgt = target_of(o.relates_to)
             if tgt is not None and (tgt.value_base(), tgt.dim, tgt.currency) == (o.value_base(), o.dim, o.currency):
-                support.add(o.oid)
+                support[o.oid] = tgt
             else:
                 reasons.append(f"REPEAT_MISMATCH:{o.oid[:12]}")
     for oid in sorted(support):
-        o = next(x for x in obs if x.oid == oid)
-        tgt = target_of(o.relates_to)
-        if tgt is not None and tgt.oid in superseded:
+        if support[oid].oid in superseded:
             reasons.append(f"STALE_REPEAT_IGNORED:{oid[:12]}")
     cands = [o for o in obs if o.oid not in superseded and o.oid not in support]
     values = {(o.value_base(), o.dim, o.currency) for o in cands}
+    # A correction to a branch cannot retire a cycle. Even a retired cycle remains visible
+    # in this frame, so warn once without exposing identifiers or promoting a repeat.
+    has_cycle = False
+    for cycle in _repeat_cycles(support):
+        has_cycle = True
+        if superseded.isdisjoint(cycle):
+            member = support[cycle[0]]
+            values.add((member.value_base(), member.dim, member.currency))
+    if has_cycle:
+        reasons.insert(0, "REPEAT_CYCLE")
     hard = ("REPEAT_MISMATCH", "INVALID_RESTATEMENT", "RESTATEMENT_TARGET", "RESTATEMENT_AUTHORITY_NOT_ATTESTED",
             "RELATION_TARGET_KEY_MISMATCH")
-    if len(values) > 1 or any(r.startswith(hard) for r in reasons):
+    if not cands or len(values) > 1 or any(r.startswith(hard) for r in reasons):
         return {"status": "AMBIGUOUS", "head": None, "candidates": sorted(o.oid for o in cands),
                 "reasons": reasons + (["CONFLICTING_UNRESOLVED_OBSERVATIONS"] if len(values) > 1 else [])}
     head = sorted(cands, key=lambda o: (-(AUTHORITY_RANK[o.authority] if backed(o) else 0),
