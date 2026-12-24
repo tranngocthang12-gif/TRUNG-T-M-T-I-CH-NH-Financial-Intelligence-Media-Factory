@@ -3,6 +3,12 @@ falsifiers, constraints and alternatives; R2: a TRUSTED verifier revoked as of t
 longer counts). Q06 v2 (round 2: G1-G3 on top of v1): economic identity, observation identity, explicit relations,
 as-of evidence with logged registries, one resolution kernel.
 
+ADR-0056 (Q06_TIME_US_1): `ts` delegates to the one rule in kernel._ts (the source text is checked
+before conversion, microsecond domain, classified refusals; the text itself stays in ids, hashes and
+the log). Every supplied instant is read before a branch, filter, order or write: `backed` also for
+UNKNOWN, `status`/`claims_not_counted` also when no evidence would be compared, `registry_snapshot`
+needs its cut. Registries attach to a store as one group, all or nothing (registry._bind_group).
+
 v2 (G1): artifacts, trust, acceptance, mapping and filing-index entries are LOGGED and read as of
 the query time; evidence must bind to fact/locator/method/outcome/verifier. v2 (G2): resolution
 runs only through kernel.resolve_observations. Period windows must fit their basis.
@@ -24,14 +30,14 @@ Changes from v0 (each tied to the arbitration):
 * Strict namespaces: REAL may carry no synthetic marker anywhere (A03). Dates validated (A01).
 """
 from dataclasses import dataclass, asdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from decimal import Decimal
 import hashlib
 import json
 
-from .kernel import resolve_observations
+from .kernel import _ts, _ts_of, resolve_observations
 from .registry import (AcceptanceRegistry, ArtifactBinding, ArtifactRegistry, DocMeta, DocMetaRegistry, HEX64,
-                       METHOD_CAPABILITY, MappingRegistry, TrustRegistry)
+                       METHOD_CAPABILITY, MappingRegistry, TrustRegistry, _bind_group)
 from .units import Quantity, Rounding, Unit
 
 PERIOD_BASES = frozenset({"FY", "Q", "YTD", "INSTANT", "TTM"})
@@ -47,12 +53,8 @@ class AmbiguousFact(ValueError):
 
 
 def ts(value: str) -> datetime:
-    if not isinstance(value, str):
-        raise ValueError("timestamp must be a string with timezone")
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if dt.tzinfo is None or dt.utcoffset() is None:
-        raise ValueError("timezone required")
-    return dt.astimezone(timezone.utc)
+    """ADR-0056: the one Q06 rule is kernel._ts; this reader only delegates (same signature, UTC datetime)."""
+    return _ts(value)
 
 
 def iso_date(value) -> str:
@@ -121,7 +123,8 @@ class Times:
     recorded_at: str
 
     def __post_init__(self):
-        p, a, r, w = (ts(x) for x in (self.published_at, self.available_at, self.received_at, self.recorded_at))
+        p, a, r, w = (_ts_of("times." + axis, getattr(self, axis))        # all four axes are read before they are compared
+                      for axis in ("published_at", "available_at", "received_at", "recorded_at"))
         if not p <= a <= r <= w:
             raise ValueError("time axes must satisfy published <= available <= received <= recorded")
 
@@ -253,24 +256,28 @@ class FactStore:
         self.acceptance = acceptance or AcceptanceRegistry()
         self.docmeta = docmeta or DocMetaRegistry()
         self.artifact_registry = ArtifactRegistry()
-        for reg in (self.mapping, self.trust, self.acceptance, self.docmeta, self.artifact_registry):
-            reg._bind(self)      # pre-filled entries are logged now (undated unless they carry a time)
+        # ADR-0056: the whole group is checked before any link, seq or log entry changes; only then are the
+        # pre-filled entries logged, in this order (undated unless they carry a time). A refusal changes nothing.
+        _bind_group(self, (self.mapping, self.trust, self.acceptance, self.docmeta, self.artifact_registry))
 
     # ------------------------------------------------------------------ log
     def _append(self, kind, ident, recorded_at):
         if recorded_at is not None:
-            ts(recorded_at)
+            when = _ts_of("recorded_at", recorded_at)
             dated = [e["recorded_at"] for e in self.log if e["recorded_at"] is not None]
-            if dated and ts(recorded_at) < ts(dated[-1]):
+            if dated and when < ts(dated[-1]):
                 raise ValueError("recording order must be monotone (anti-backdate within the log)")
         prev = self.log[-1]["chain"] if self.log else "0" * 64
         chain = hashlib.sha256((prev + kind + ident).encode()).hexdigest()
         self.log.append({"kind": kind, "id": ident, "prev": prev, "chain": chain, "recorded_at": recorded_at})
         return len(self.log) - 1
 
+    @staticmethod
+    def _registry_ident(entry):
+        return entry["sha256"] if isinstance(entry, dict) and "sha256" in entry else sha(asdict(entry))
+
     def _log_registry(self, kind, entry, known_at):
-        ident = entry["sha256"] if isinstance(entry, dict) and "sha256" in entry else sha(asdict(entry))
-        return self._append(kind, ident, known_at)
+        return self._append(kind, self._registry_ident(entry), known_at)
 
     def _known_bound(self, seq):
         """Earliest time an entry is provably known: its own time, else the next dated entry."""
@@ -291,6 +298,7 @@ class FactStore:
         return head
 
     def registry_snapshot(self, at: str) -> dict:
+        _ts_of("at", at)                 # ADR-0056: the cut is required here; None is not read as "current state"
         return {"mapping": self.mapping.snapshot(at), "trust": self.trust.snapshot(at),
                 "acceptance": self.acceptance.snapshot(at), "docmeta": self.docmeta.snapshot(at),
                 "artifacts": self.artifact_registry.snapshot(at)}
@@ -344,15 +352,17 @@ class FactStore:
         return {r["entry"]["sha256"] for r in self.artifact_registry._rows}
 
     def add_event(self, e: VerificationEvent):
+        _ts_of("recorded_at", e.recorded_at)             # ADR-0056: read first; nothing is logged for a refused instant
         if e.fact_version_id not in self.versions or e.result not in {"PASS", "FAIL"}:
             raise ValueError("verification of unknown fact or bad result")
         if not set(e.dimensions) <= set(DIMENSIONS):
             raise ValueError("unknown dimension")
-        ts(e.recorded_at)
         self._append("EVENT", sha(asdict(e)), e.recorded_at)
         self.events.append(e)
 
     def add_nl09(self, e: Nl09Evidence):
+        if e.recorded_at is not None:                    # undated evidence stays allowed (it never counts as of a time)
+            _ts_of("recorded_at", e.recorded_at)
         if e.fact_version_id not in self.versions:
             raise ValueError("NL-09 evidence for unknown fact version")
         self._append("NL09", sha(asdict(e)), e.recorded_at)
@@ -381,6 +391,7 @@ class FactStore:
         return [v for v in out if v is not None]
 
     def backed(self, doc_sha256, authority, t):
+        _ts_of("t", t)                       # ADR-0056: the cut is read even when UNKNOWN needs no registry
         return authority == "UNKNOWN" or self.docmeta.backs(doc_sha256, authority, t)
 
     def resolve(self, key, t: str, *, require_recorded=True) -> dict:
@@ -437,13 +448,14 @@ class FactStore:
         return self._status(version_id, at)[1]
 
     def _status(self, version_id, at):
+        cut = None if at is None else _ts_of("at", at)   # ADR-0056: a supplied cut is read even with nothing to compare
         v = self.versions[version_id]
         out = {d: "UNCHECKED" for d in DIMENSIONS}
         out["AVAILABILITY"] = "TIMESTAMPED_UNANCHORED"
         out["VALUE_TOKEN"] = "GAP_NL09_NOT_ACCEPTED"
         results, claims = {}, {}
         for e in self.events:
-            if e.fact_version_id != version_id or (at is not None and ts(e.recorded_at) > ts(at)):
+            if e.fact_version_id != version_id or (cut is not None and ts(e.recorded_at) > cut):
                 continue
             ok, why = self._trusted(e, v, at)
             for d in e.dimensions:
@@ -454,7 +466,7 @@ class FactStore:
         for e in self.nl09:
             if e.fact_version_id != version_id:
                 continue
-            if e.recorded_at is None or (at is not None and ts(e.recorded_at) > ts(at)):
+            if e.recorded_at is None or (cut is not None and ts(e.recorded_at) > cut):
                 claims.setdefault("VALUE_TOKEN", "CLAIM_NOT_COUNTED:UNDATED_OR_AFTER_AS_OF")
                 continue
             acc = self.acceptance.get(e.checker_sha256, as_of=e.recorded_at)   # acceptance logged by evidence time
