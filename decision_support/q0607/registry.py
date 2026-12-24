@@ -13,10 +13,17 @@ This is the checkpoint principle of K3b-1 applied to registries; it is not a tru
 
 REAL namespace: no trust root and no accepted NL-09 checker exist, so a REAL store refuses
 trust/acceptance entries, and a SYNTHETIC verifier can never be registered on a REAL store.
+
+ADR-0056 (Q06_TIME_US_1): every supplied instant is read by the one kernel rule before it is used:
+`known_at` on every insert path (attached or not), `accepted_at` of an accepted checker, and the
+`at` / `pending` of a reading even when the registry is empty or would not use them (`at=None` still
+means the current registered state). `_bind_group` attaches registries to a store all or nothing.
 """
 from dataclasses import dataclass, field
 from datetime import date
 import re
+
+from .kernel import _ts, _ts_of
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
@@ -115,18 +122,14 @@ class _AsOfRegistry:
         self._store = None
 
     def _bind(self, store):
-        if self._store is not None and self._store is not store:
-            raise ValueError("a registry belongs to exactly one store")
-        self._store = store
-        for row in self._rows:
-            self._check(row["entry"])
-            if row["seq"] is None:
-                row["seq"] = store._log_registry(self.kind, row["entry"], row["known_at"])
+        _bind_group(store, (self,))
 
-    def _check(self, entry):
+    def _check(self, entry, store=None):
         pass
 
     def _add(self, entry, known_at):
+        if known_at is not None:
+            _ts_of("known_at", known_at)     # ADR-0056: read on every insert path, attached to a store or not
         if self._store is not None:
             self._check(entry)
         row = {"entry": entry, "known_at": known_at, "seq": None}
@@ -136,29 +139,63 @@ class _AsOfRegistry:
 
     def _known(self, at, pending=None):
         """Entries known at `at` (None = current registered state). `pending`: time of an entry
-        about to be appended right after (it bounds undated rows that precede it)."""
+        about to be appended right after (it bounds undated rows that precede it).
+        ADR-0056: a supplied `at` or `pending` is read first, also when no row would use it."""
+        cut = None if at is None else _ts_of("as_of", at)
+        ahead = None if pending is None else _ts_of("pending", pending)
         out = []
         for row in self._rows:
-            if at is None:
+            if cut is None:
                 out.append(row)
                 continue
             bound = self._store._known_bound(row["seq"]) if self._store is not None and row["seq"] is not None else None
-            if bound is None and pending is not None and row["seq"] is not None:
-                from .facts_v2 import ts
-                bound = ts(pending)
+            if bound is None and ahead is not None and row["seq"] is not None:
+                bound = ahead
             if bound is None and self._store is None and row["known_at"] is not None:
-                from .facts_v2 import ts
-                bound = ts(row["known_at"])
-            if bound is not None:
-                from .facts_v2 import ts
-                if bound <= ts(at):
-                    out.append(row)
+                bound = _ts_of("known_at", row["known_at"])
+            if bound is not None and bound <= cut:
+                out.append(row)
         return out
 
     def snapshot(self, at):
         from .facts_v2 import sha
         from dataclasses import asdict
         return sha(sorted(sha(asdict(r["entry"])) for r in self._known(at)))
+
+
+def _bind_group(store, regs):
+    """ADR-0056 section 2.6: attach a group of registries to one store, all or nothing.
+
+    Checked BEFORE any link, seq or log entry changes: no registry object fills two slots; each registry
+    is free or already owned by this store; every row (dated or not, old or new) passes its registry's own
+    check for this store; every supplied `known_at` is a valid instant; the dated rows keep the recording
+    order of the log across the whole group. Rows are then logged in the given order, never re-sorted.
+    A refusal leaves every registry and the store exactly as they were, so a valid registry stays reusable."""
+    regs = tuple(regs)
+    if len({id(reg) for reg in regs}) != len(regs):
+        raise ValueError("one registry object cannot fill two slots of a store")
+    dated = [e["recorded_at"] for e in store.log if e["recorded_at"] is not None]
+    last = _ts(dated[-1]) if dated else None
+    plan = []
+    for reg in regs:
+        if reg._store is not None and reg._store is not store:
+            raise ValueError("a registry belongs to exactly one store")
+        for row in reg._rows:
+            reg._check(row["entry"], store)
+            if row["seq"] is not None:
+                if reg._store is None:
+                    raise ValueError("a registry that is not attached cannot hold rows already placed in a log")
+                continue                         # already logged by this same store
+            if row["known_at"] is not None:
+                when = _ts_of(reg.kind + ".known_at", row["known_at"])
+                if last is not None and when < last:
+                    raise ValueError("recording order must be monotone (anti-backdate within the log)")
+                last = when
+            plan.append((reg, row, store._registry_ident(row["entry"])))
+    for reg in regs:
+        reg._store = store
+    for reg, row, ident in plan:
+        row["seq"] = store._append(reg.kind, ident, row["known_at"])
 
 
 class MappingRegistry(_AsOfRegistry):
@@ -198,12 +235,13 @@ class TrustRegistry(_AsOfRegistry):
             raise ValueError("a revocation names the verifier and a reason")
         self._add(Revocation(verifier_id, reason), known_at)
 
-    def _check(self, v):
+    def _check(self, v, store=None):
         if isinstance(v, Revocation):
             return
+        store = self._store if store is None else store      # the owning store, or the one about to attach
         if v.namespace != "SYNTHETIC":
             raise ValueError("no trust root for REAL verifiers exists (BLOCKED: K3b / identity service)")
-        if self._store is not None and self._store.namespace != v.namespace:
+        if store is not None and store.namespace != v.namespace:
             raise ValueError("a verifier may only be trusted in its own namespace (synthetic cannot upgrade REAL)")
         if not set(v.methods) <= set(METHOD_CAPABILITY):
             raise ValueError("unknown verification method")
@@ -221,13 +259,15 @@ class TrustRegistry(_AsOfRegistry):
 class AcceptanceRegistry(_AsOfRegistry):
     kind = "ACCEPTANCE"
 
-    def _check(self, a):
+    def _check(self, a, store=None):
+        store = self._store if store is None else store      # the owning store, or the one about to attach
         if a.namespace != "SYNTHETIC":
             raise ValueError("no merged ADR accepts an NL-09 checker (BLOCKED)")
-        if self._store is not None and self._store.namespace != a.namespace:
+        if store is not None and store.namespace != a.namespace:
             raise ValueError("acceptance may only apply in its own namespace")
         if not HEX64.fullmatch(a.checker_sha256):
             raise ValueError("checker hash must be lowercase SHA-256")
+        _ts_of("accepted_at", a.accepted_at)     # ADR-0056: the acceptance instant is read on insert and on attach
 
     def add(self, a: AcceptedChecker, known_at=None):
         self._check(a)

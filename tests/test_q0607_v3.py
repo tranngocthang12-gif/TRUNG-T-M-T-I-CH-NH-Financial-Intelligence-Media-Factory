@@ -2107,5 +2107,225 @@ class A46_XReportIdentityTests(unittest.TestCase):
                 self.assertIsNone(ev(b03, b01))
 
 
+class Q06Time56Tests(unittest.TestCase):
+    # ADR-0056 / Q06_TIME_US_1 (#148/8003297261). Expectations follow the public contract, not the running code.
+    # Domains stay apart: history, direct and as-of use SYNTH_US_01; registry and atomic use SYNTH_REGISTRY_56.
+    def test_56_clock(self):
+        from datetime import datetime, timedelta, timezone
+        from decision_support.q0607 import kernel
+        cut = datetime(2026, 4, 16, 2, 0, tzinfo=timezone.utc)                       # 2026-04-16T09:00:00+07:00
+        accepted = {"2026-04-16T09:00:00+07:00": 0, "2026-04-16T02:00:00Z": 0, "2026-04-16T02:00:00+00:00": 0,
+                    "2026-04-15T23:00:00-03:00": 0, "2026-04-17T01:59:00+23:59": 0, "2026-04-15T02:01:00-23:59": 0,
+                    "2026-04-16T09:00:00.0+07:00": 0, "2026-04-16T09:00:00.000000000+07:00": 0,
+                    "2026-04-16T09:00:00.000001+07:00": 1, "2026-04-16T09:00:00.000001000+07:00": 1,
+                    "2026-04-16T02:00:00.00000100Z": 1, "2026-04-16T08:59:59.999999+07:00": -1,
+                    "2026-04-16T09:00:00.9999990+07:00": 999999}
+        refused = {"2026-04-16T09:00:00.0000001+07:00": "PRECISION", "2026-04-16T09:00:00.000000001+07:00": "PRECISION",
+                   "2026-04-16T09:00:00.000000999+07:00": "PRECISION", "2026-04-16T02:00:00.100000900Z": "PRECISION",
+                   "0001-01-01T00:00:00.0000001+07:00": "PRECISION", "0001-01-01T00:00:00+07:00": "UTC_RANGE",
+                   "9999-12-31T23:59:59-01:00": "UTC_RANGE", "2026-04-16 09:00:00+07:00": "FORMAT",
+                   "2026-04-16T09:00:00-00:00": "FORMAT", "2026-04-16T09:00:00+24:00": "FORMAT",
+                   "2026-04-16T09:00:60Z": "FORMAT", "2025-02-29T11:00:00Z": "FORMAT",
+                   "2025-02-29T11:00:00.0000001Z": "FORMAT", "2026-04-16T02:00:00Z\n": "FORMAT",
+                   "2026-04-16T09:00:00.0000000000+07:00": "FORMAT", "2026-04-16T09:00:00": "FORMAT",
+                   "2026-04-16T09:00:00z": "FORMAT", "2026-04-16T09:00:00,5+07:00": "FORMAT", "": "FORMAT",
+                   None: "FORMAT", 0: "FORMAT"}
+        for reader in (ts, kernel._ts):
+            for text, micro in accepted.items():
+                got = reader(text)
+                self.assertEqual((type(got), got.tzinfo, got), (datetime, timezone.utc, cut + timedelta(microseconds=micro)), text)
+            self.assertEqual((reader("0001-01-01T00:00:00Z"), reader("9999-12-31T23:59:59.999999000Z")),
+                             (datetime(1, 1, 1, tzinfo=timezone.utc), datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc)))
+            for text, code in refused.items():
+                with self.assertRaises(ValueError, msg=text) as caught:
+                    reader(text)
+                self.assertEqual((caught.exception.code, str(caught.exception).split(":")[0]), (code, code), text)
+        self.assertEqual((ts.__name__, kernel._ts.__name__), ("ts", "_ts"))
+
+    def test_56_history(self):
+        fact = lambda value, available, recorded, parent=None: FactVersion(
+            "SYNTHETIC", "SYNTH_US_01", LineItem("B02", "TEST", "01"), Period("2025-01-01", "2025-12-31", "FY"), "CONSOLIDATED",
+            q(value, "money", "VND", 9), Locator("a" * 64, 1, "B02", "test", "01", "2025"),
+            Times(available, available, available, recorded), "SYNTHETIC_US_01", "deterministic_tool",
+            parent, "revision" if parent else None, relation="ORIGINAL")
+        s = FactStore("SYNTHETIC")
+        v1 = fact(120, "2026-05-31T16:59:58.000000Z", "2026-05-31T23:59:59.000000+07:00")
+        v2 = fact(104, "2026-06-01T00:00:00.000110+07:00", "2026-05-31T17:00:00.000310Z", s.append(v1))
+        v3 = fact(104, "2026-05-31T17:00:00.000400Z", "2026-06-01T00:00:00.000700+07:00", s.append(v2))
+        s.append(v3)
+        at699, at700 = "2026-06-01T00:00:00.000699+07:00", "2026-06-01T00:00:00.000700+07:00"
+        self.assertEqual((len({v1.version_id, v2.version_id, v3.version_id}), v2.quantity.base(), v3.quantity.base()),
+                         (3, Decimal(104000000000), Decimal(104000000000)))                    # two versions, one amount
+        self.assertEqual([s.as_known_at(v1.key, x).version_id for x in (at699, at700, "2026-05-31T17:00:00.000700Z")],
+                         [v2.version_id, v3.version_id, v3.version_id])
+        self.assertEqual(([row["recorded_at"] for row in s.log], s.head_at(at700) == s.chain_head(), s.head_at(at699) == s.chain_head()),
+                         ([v.times.recorded_at for v in (v1, v2, v3)], True, False))             # the log keeps the source text
+        self.assertEqual((fact(104, at699, at700).version_id == fact(104, at699, "2026-05-31T17:00:00.000700Z").version_id,
+                          ts(at700) == ts("2026-05-31T17:00:00.000700Z")), (False, True))
+        log = list(s.log)
+        for recorded in ("2026-05-31T17:00:00.000700Z", "2026-05-31T17:00:00.000699Z", "2026-05-31T17:00:00.0007001Z"):
+            with self.assertRaises(ValueError, msg=recorded):                                   # equal, earlier, below a microsecond
+                s.append(fact(104, "2026-05-31T17:00:00.000400Z", recorded, v3.version_id))
+        self.assertEqual((s.log, len(s.versions)), (log, 3))
+        v4 = fact(104, "2026-05-31T17:00:00.000400Z", "2026-05-31T17:00:00.000701Z", v3.version_id)
+        s.append(v4)
+        self.assertEqual([s.as_known_at(v1.key, x).version_id for x in (at700, "2026-05-31T17:00:00.000701Z")],
+                         [v3.version_id, v4.version_id])
+
+    def test_56_direct(self):
+        from types import SimpleNamespace
+        t, z, c, sub = ("2026-06-01T00:00:00+07:00", "2026-05-31T17:00:00Z", "2026-05-31T17:00:00.000001Z",
+                        "2026-05-31T17:00:00.0000001Z")
+        obs = lambda oid, available, recorded, relation="ORIGINAL", relates_to=None, entity="SYNTH_US_01": SimpleNamespace(
+            oid=oid, available_at=available, recorded_at=recorded, relation=relation, relates_to=relates_to, authority="UNKNOWN",
+            dim="money", currency="VND", econ_key=lambda: (entity, "money", "VND"), value_base=lambda: Decimal(104000000000))
+        run = lambda item, target, backed=True: resolve_observations(
+            [obs("v1", t, t), item], backed=lambda o: backed, target_of=lambda oid: target)
+        view = lambda r: (r["status"], getattr(r["head"], "oid", None), r["reasons"])
+        self.assertEqual(view(run(obs("v2", c, c, "RESTATEMENT", "v1"), obs("v1", t, t))), ("RESOLVED", "v2", []))
+        self.assertEqual(view(run(obs("v2", c, c, "REPEAT", "v1"), obs("v1", t, t))), ("RESOLVED", "v1", []))
+        self.assertEqual(view(run(obs("v2", z, c, "RESTATEMENT", "v1"), obs("v1", t, t))),
+                         ("AMBIGUOUS", None, ["INVALID_RESTATEMENT_AUTHORITY_OR_ORDER:v2"]))    # same instant: order rule unchanged
+        self.assertEqual(view(run(obs("v2", c, c, "REPEAT", "v1"), obs("v1", t, t, entity="SYNTH_OTHER"))),
+                         ("AMBIGUOUS", None, ["RELATION_TARGET_KEY_MISMATCH:v2"]))
+        self.assertEqual(view(run(obs("v2", c, c, "RESTATEMENT", "v1"), obs("v1", t, t), backed=False)),
+                         ("AMBIGUOUS", None, ["RESTATEMENT_AUTHORITY_NOT_ATTESTED:v2"]))
+        for relation in ("RESTATEMENT", "REPEAT"):
+            for field in ("available_at", "recorded_at"):
+                item, target = obs("v2", c, c, relation, "v1"), obs("v1", t, t)
+                setattr(item, field, sub)
+                with self.assertRaises(ValueError, msg=(relation, "observation", field)) as caught:
+                    run(item, target)
+                self.assertEqual(caught.exception.code, "PRECISION")
+                item, target = obs("v2", c, c, relation, "v1"), obs("v1", t, t)
+                setattr(target, field, sub)
+                with self.assertRaises(ValueError, msg=(relation, "target", field)) as caught:
+                    run(item, target)
+                self.assertEqual(caught.exception.code, "PRECISION")
+        with self.assertRaises(ValueError) as caught:                                           # read before the key is compared
+            run(obs("v2", c, c, "REPEAT", "v1"), obs("v1", t, "bad", entity="SYNTH_OTHER"))
+        self.assertEqual(caught.exception.code, "FORMAT")
+        with self.assertRaises(ValueError) as caught:                                           # read before the authority is judged
+            run(obs("v2", c, c, "RESTATEMENT", "v1"), obs("v1", sub, t), backed=False)
+        self.assertEqual(caught.exception.code, "PRECISION")
+
+    def test_56_registry(self):
+        a, t, z, c = ("2026-05-14T10:59:59.999999+07:00", "2026-05-14T11:00:00+07:00", "2026-05-14T04:00:00Z",
+                      "2026-05-14T11:00:00.000001+07:00")
+        bad, doc = "2026-05-14T11:00:00.0000001+07:00", "a" * 64
+        index = DocMeta(doc, "2025-12-31", "CONSOLIDATED", "SYNTHETIC_R56")
+        s = FactStore("SYNTHETIC")
+        empty = (s.mapping, s.trust, s.acceptance, s.docmeta, s.artifact_registry)
+        reads = [lambda r=r: r.snapshot(bad) for r in empty] + [
+            lambda: s.registry_snapshot(bad), lambda: s.registry_snapshot(None),
+            lambda: s.mapping.lookup("R56", "B02", "01", "2025-12-31", as_of=t, pending=bad),
+            lambda: s.mapping._known(c, bad), lambda: s.trust.get("R56", as_of=bad), lambda: s.backed(doc, "UNKNOWN", bad),
+            lambda: s.docmeta.cohort(doc, bad), lambda: s.head_at(bad), lambda: s.known_observations(bad)]
+        for n, read in enumerate(reads):
+            with self.assertRaises(ValueError, msg=n):                                          # refused although nothing is stored
+                read()
+        self.assertEqual((s.log, [r._rows for r in empty]), ([], [[], [], [], [], []]))
+        snap = s.registry_snapshot(t)
+        self.assertEqual((sorted(snap), snap == s.registry_snapshot(z), [s.backed(doc, x, t) for x in ("UNKNOWN", "ISSUER")],
+                          s.mapping.lookup("R56", "B02", "01", "2025-12-31", as_of=t, pending=c)),
+                         (["acceptance", "artifacts", "docmeta", "mapping", "trust"], True, [True, False], None))
+        detached = DocMetaRegistry()
+        writes = [lambda: detached.add(index, known_at=bad), lambda: detached.add(index, known_at="bad"),
+                  lambda: s.docmeta.add(index, known_at=bad), lambda: s.trust.revoke("R56", "fixture", bad),
+                  lambda: s.add_artifact(b"R56", recorded_at=bad),
+                  lambda: AcceptanceRegistry().add(AcceptedChecker("b" * 64, "SYNTHETIC_R56", bad, "SYNTHETIC"), known_at=a),
+                  lambda: s.acceptance.add(AcceptedChecker("b" * 64, "SYNTHETIC_R56", bad, "SYNTHETIC"), known_at=a)]
+        for n, write in enumerate(writes):
+            with self.assertRaises(ValueError, msg=n) as caught:
+                write()
+            self.assertEqual(caught.exception.code, "FORMAT" if n == 1 else "PRECISION", n)
+        self.assertEqual((s.log, detached._rows, [r._rows for r in empty]), ([], [], [[], [], [], [], []]))
+        s.docmeta.add(index, known_at=z)                                                        # equal to T: known at T, not before
+        self.assertEqual(([len(s.docmeta._known(x)) for x in (a, t, c, None)], s.log[0]["recorded_at"], s.head_at(t) == s.chain_head(),
+                          [s.backed(doc, "ISSUER", x) for x in (a, t)]), ([0, 1, 1, 1], z, True, [False, True]))
+        vid = s.append(FactVersion("SYNTHETIC", "SYNTH_REGISTRY_56", LineItem("B02", "R56", "01"), Period("2025-01-01", "2025-12-31", "FY"),
+                                   "CONSOLIDATED", q(104, "money", "VND", 9), Locator(doc, 1, "B02", "synthetic", "01", "2025"),
+                                   Times(c, c, c, c), "SYNTHETIC_R56", "deterministic_tool", relation="ORIGINAL"))
+        for read in (lambda: s.status(vid, at=bad), lambda: s.claims_not_counted(vid, at=bad)):
+            with self.assertRaises(ValueError):                                                 # no event, no evidence: still refused
+                read()
+        self.assertEqual((s.status(vid)["VALUE_TOKEN"], s.claims_not_counted(vid), s.status(vid, at=c)["VALUE_TOKEN"], len(s.log)),
+                         ("GAP_NL09_NOT_ACCEPTED", {}, "GAP_NL09_NOT_ACCEPTED", 2))
+
+    def test_56_atomic(self):
+        a, t, z, c = ("2026-05-14T10:59:59.999999+07:00", "2026-05-14T11:00:00+07:00", "2026-05-14T04:00:00Z",
+                      "2026-05-14T11:00:00.000001+07:00")
+        bad, doc = "2026-05-14T11:00:00.0000001+07:00", "a" * 64
+        for mode in ("valid", "old_row", "second_row", "order", "duplicate", "other_owner"):
+            m, tr, ac, d = MappingRegistry(), TrustRegistry(), AcceptanceRegistry(), DocMetaRegistry()
+            m.add(MappingEntry("R56", "B02", "01", "SALES", "2025-01-01", None, doc, "SYNTHETIC_FIXTURE"), known_at=a)
+            tr.add(TrustedVerifier("R56", "google", frozenset({"PAGE_REVIEW"}), "SYNTHETIC", "SYNTHETIC_R56"), known_at=t)
+            ac.add(AcceptedChecker("b" * 64, "SYNTHETIC_R56", a, "SYNTHETIC"), known_at=a if mode == "order" else z)
+            d.add(DocMeta(doc, "2025-12-31", "CONSOLIDATED", "SYNTHETIC_R56"), known_at=c)
+            other = FactStore("SYNTHETIC", docmeta=d) if mode == "other_owner" else None
+            if mode == "old_row":
+                ac._rows[0]["known_at"] = bad                                                   # a historical row, set before the image
+            if mode == "second_row":
+                d.add(DocMeta("c" * 64, "2025-12-31", "CONSOLIDATED", "SYNTHETIC_R56"), known_at=c)
+                d._rows[1]["known_at"] = "not-an-instant"
+            slots = dict(mapping=m, trust=tr, acceptance=ac, docmeta=tr if mode == "duplicate" else d)
+            if mode == "valid":
+                s = FactStore("SYNTHETIC", **slots)
+                self.assertEqual(([[e["kind"], e["recorded_at"]] for e in s.log], [r._rows[0]["seq"] for r in (m, tr, ac, d)],
+                                  all(r._store is s for r in (m, tr, ac, d))),
+                                 ([["MAPPING", a], ["TRUST", t], ["ACCEPTANCE", z], ["DOCMETA", c]], [0, 1, 2, 3], True))
+                continue
+            before = copy.deepcopy([(r._rows, r._store is None) for r in (m, tr, ac, d)])
+            with self.assertRaises(ValueError, msg=mode):
+                FactStore("SYNTHETIC", **slots)
+            self.assertEqual(([(r._rows, r._store is None) for r in (m, tr, ac, d)], other is None or [e["kind"] for e in other.log]),
+                             (before, other is None or ["DOCMETA"]), mode)                     # no link, seq or log entry changed
+            reuse = FactStore("SYNTHETIC", mapping=m)                                           # the valid registry is still usable
+            self.assertEqual((reuse.mapping is m, m._store is reuse, len(reuse.log), m._rows[0]["seq"], reuse.log[0]["recorded_at"]),
+                             (True, True, 1, 0, a), mode)
+        s = FactStore("SYNTHETIC")
+        vid = s.append(FactVersion("SYNTHETIC", "SYNTH_REGISTRY_56", LineItem("B02", "R56", "01"), Period("2025-01-01", "2025-12-31", "FY"),
+                                   "CONSOLIDATED", q(104, "money", "VND", 9), Locator(doc, 1, "B02", "synthetic", "01", "2025"),
+                                   Times(a, a, a, c), "SYNTHETIC_R56", "deterministic_tool", relation="ORIGINAL"))
+        head = s.chain_head()
+        writes = [lambda: s.add_artifact(b"late", recorded_at=t), lambda: s.add_artifact(b"sub", recorded_at=bad),
+                  lambda: s.docmeta.add(DocMeta(doc, "2025-12-31", "CONSOLIDATED", "SYNTHETIC_R56"), known_at=z),
+                  lambda: s.add_event(VerificationEvent(vid, ("VALUE_TOKEN",), "PAGE_REVIEW", "google", doc, "PASS", bad, "R56")),
+                  lambda: s.add_nl09(Nl09Evidence(vid, "b" * 64, False, None, "PASS", bad)),
+                  lambda: s.add_nl09(Nl09Evidence(vid, "b" * 64, False, None, "PASS", t))]
+        for n, write in enumerate(writes):
+            with self.assertRaises(ValueError, msg=n):                                          # a single refused write logs nothing
+                write()
+        self.assertEqual((s.chain_head(), len(s.log), s.events, s.nl09, s.docmeta._rows, s.artifact_registry._rows),
+                         (head, 1, [], [], [], []))
+        s.add_nl09(Nl09Evidence(vid, "b" * 64, False, None, "PASS", c))                         # control: in order and in domain
+        self.assertEqual((len(s.log), len(s.nl09), s.log[1]["recorded_at"]), (2, 1, c))
+
+    def test_56_asof(self):
+        a, t, z, c, sub = ("2026-05-31T16:59:58.000000Z", "2026-06-01T00:00:00+07:00", "2026-05-31T17:00:00Z",
+                           "2026-05-31T17:00:00.000001Z", "2026-05-31T17:00:00.0000001Z")
+        fact = lambda available, recorded: FactVersion(
+            "SYNTHETIC", "SYNTH_US_01", LineItem("B02", "TEST", "01"), Period("2025-01-01", "2025-12-31", "FY"), "CONSOLIDATED",
+            q(104, "money", "VND", 9), Locator("a" * 64, 1, "B02", "test", "01", "2025"),
+            Times(available, available, available, recorded), "SYNTHETIC_US_01", "deterministic_tool", relation="ORIGINAL")
+        for available, recorded, known, public in ((a, z, True, True), (a, c, False, True), (c, c, False, False)):
+            s = FactStore("SYNTHETIC")
+            v = fact(available, recorded)
+            vid = s.append(v)
+            head, (retro, label) = s.as_known_at(v.key, t), s.as_public_at(v.key, t)
+            self.assertEqual((head.version_id if head else None, retro.version_id if retro else None, label,
+                              vid in LineageIndex(s, t).lineage, vid in LineageIndex(s, t, require_recorded=False).lineage,
+                              s.resolve(v.key, t)["status"], s.head_at(t) == s.chain_head(), s.as_known_at(v.key, c).version_id),
+                             (vid if known else None, vid if public else None, "RETROSPECTIVE_NOT_DECISION_GRADE",
+                              known, public, "RESOLVED" if known else "NONE", known, vid), (available, recorded))
+            for read in (lambda: s.as_known_at(v.key, sub), lambda: s.as_public_at(v.key, sub), lambda: s.resolve(v.key, sub),
+                         lambda: LineageIndex(s, sub), lambda: s.head_at(sub)):
+                with self.assertRaises(ValueError, msg=(available, recorded)) as caught:        # both paths refuse the cut
+                    read()
+                self.assertEqual(caught.exception.code, "PRECISION")
+        with self.assertRaises(ValueError):
+            fact(a, sub)
+
+
 if __name__ == "__main__":
     unittest.main()

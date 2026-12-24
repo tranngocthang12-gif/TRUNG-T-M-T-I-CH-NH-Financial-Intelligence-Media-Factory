@@ -9,17 +9,92 @@ V3 (R1): `target_of` must come from the SAME semantic context as `obs` (view.Sem
 a related target whose economic key differs from the observation's is refused (hard reason).
 `backed(obs)` says whether a claimed authority above UNKNOWN is attested by an as-of
 registry (G1); an unbacked higher claim can never supersede anything.
+
+ADR-0056 (Q06_TIME_US_1): `_ts` is the ONE pure reader of an instant for every Q06 path and
+`facts_v2.ts` delegates to it. The SOURCE TEXT is checked before any conversion: ASCII digits,
+`YYYY-MM-DDThh:mm:ss`, an optional fraction of 1-9 digits whose digits after the sixth are all 0,
+then `Z` or `+HH:MM` / `-HH:MM` (never `-00:00`). Nothing is rounded, truncated, defaulted or read
+as a float. A refusal is a ValueError whose class is machine readable (attribute `code`, also the
+first word of the message), decided in this order: FORMAT, PRECISION, UTC_RANGE.
+`resolve_observations` reads both instants of every observation, and of every related target that
+`target_of` returns, before it orders or branches; the resolution rules themselves are unchanged.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+import re
 
 AUTHORITY_RANK = {"UNKNOWN": 0, "VENDOR": 1, "EXCHANGE": 2, "ISSUER": 3}
 
+_INSTANT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})"
+                      r"(?:\.([0-9]{1,9}))?(?:Z|([+-])([0-9]{2}):([0-9]{2}))")
+_UTC_MIN = datetime(1, 1, 1, tzinfo=timezone.utc)
+_UTC_SPAN = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc) - _UTC_MIN
+_NO_SPAN = timedelta(0)
+
+
+def _refusal(code, detail):
+    """A ValueError whose class is machine readable: attribute `code` and first word of the message."""
+    exc = ValueError(f"{code}: {detail}")
+    exc.code = code
+    return exc
+
+
+def _named(exc, path):
+    """The same refusal with the field path in its reason (the source text is never printed)."""
+    return _refusal(exc.code, f"{path}: {str(exc)[len(exc.code) + 2:]}")
+
 
 def _ts(value):
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if dt.tzinfo is None:
-        raise ValueError("timezone required")
-    return dt.astimezone(timezone.utc)
+    """The instant written in `value` as a timezone-aware UTC datetime, exact to the microsecond."""
+    if not isinstance(value, str):
+        raise _refusal("FORMAT", "an instant is a string that names its zone")
+    m = _INSTANT.fullmatch(value)
+    if m is None:
+        raise _refusal("FORMAT", "expected YYYY-MM-DDThh:mm:ss, an optional fraction of 1-9 digits, then Z or +HH:MM / -HH:MM")
+    year, month, day, hour, minute, second, fraction, sign, off_h, off_m = m.groups()
+    # ADR-0056 section 2.2: the remainder is checked on the source text BEFORE any datetime or span is built from it.
+    # Until then the calendar day is tested with `date`, the time of day and the zone offset as plain integers.
+    try:
+        date(int(year), int(month), int(day))
+    except ValueError:
+        raise _refusal("FORMAT", "not a calendar date with a time of day up to 23:59:59") from None
+    if int(hour) > 23 or int(minute) > 59 or int(second) > 59:
+        raise _refusal("FORMAT", "not a calendar date with a time of day up to 23:59:59")
+    if sign is not None and (int(off_h) > 23 or int(off_m) > 59 or (sign, off_h, off_m) == ("-", "00", "00")):
+        raise _refusal("FORMAT", "the zone offset is +HH:MM or -HH:MM up to 23:59, and -00:00 is not accepted")
+    if fraction is not None and fraction[6:].strip("0"):
+        raise _refusal("PRECISION", "fraction digits after the sixth must all be 0 (microsecond domain)")
+    # Conversion starts only here: the fraction padded to six digits is the microseconds, any later digit is a checked 0.
+    local = datetime(int(year), int(month), int(day), int(hour), int(minute), int(second),
+                     int((fraction or "0").ljust(6, "0")[:6]), tzinfo=timezone.utc)
+    offset = _NO_SPAN
+    if sign is not None:
+        offset = timedelta(hours=int(off_h), minutes=int(off_m))
+        if sign == "-":
+            offset = -offset
+    span = local - _UTC_MIN - offset
+    if span < _NO_SPAN or span > _UTC_SPAN:
+        raise _refusal("UTC_RANGE", "the instant in UTC is outside the years 0001-9999")
+    return _UTC_MIN + span
+
+
+def _ts_of(path, value):
+    """`_ts(value)` for a named field: a refusal keeps its class and names the field path."""
+    try:
+        return _ts(value)
+    except ValueError as exc:
+        raise _named(exc, path) from None
+
+
+def _instants(o, role):
+    """(available_at, recorded_at) of one observation or related target, both read by `_ts`."""
+    read = []
+    for name in ("available_at", "recorded_at"):
+        value = getattr(o, name)
+        try:
+            read.append(_ts(value))
+        except ValueError as exc:
+            raise _named(exc, f"{role} {str(o.oid)[:12]}.{name}") from None
+    return tuple(read)
 
 
 def resolve_observations(obs, *, backed, target_of):
@@ -29,8 +104,16 @@ def resolve_observations(obs, *, backed, target_of):
     obs = list(obs)
     if not obs:
         return {"status": "NONE", "head": None, "candidates": [], "reasons": []}
+    # ADR-0056: every supplied instant is read first. That includes both instants of each non-empty related
+    # target, also one that is refused below for its key, authority or order. No other target is looked up.
+    order = [_instants(o, "observation") + (o.oid,) for o in obs]
+    for o in obs:
+        if o.relation in ("RESTATEMENT", "REPEAT"):
+            tgt0 = target_of(o.relates_to)
+            if tgt0 is not None:
+                _instants(tgt0, "related target")
     reasons, superseded, support = [], set(), set()
-    for o in sorted(obs, key=lambda x: (_ts(x.available_at), _ts(x.recorded_at), x.oid)):
+    for _, o in sorted(zip(order, obs, strict=True), key=lambda pair: pair[0]):
         if o.relation in ("RESTATEMENT", "REPEAT"):
             tgt0 = target_of(o.relates_to)
             if tgt0 is not None and tgt0.econ_key() != o.econ_key():
