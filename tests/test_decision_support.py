@@ -520,5 +520,301 @@ class DecisionSupportTests(unittest.TestCase):
         self.assertNotIn("wait_conditions", card)
 
 
+class BH15WorkingCapitalTests(unittest.TestCase):
+    """BH-15 (Q10): inventory, trade receivables and net revenue. Minimal public SYNTHETIC cases only.
+
+    Expected numbers are recomputed here from the public figures (1000 -> 1200, 200 -> 300, 100 -> 150), never read
+    from the module under test. New imports stay local to this class.
+    """
+
+    T0 = "2026-04-15T09:00:00+07:00"
+    T1 = "2026-04-16T09:00:00+07:00"
+    FIELDS = ("revenue_growth", "inventory_growth", "ar_growth", "inventory_vs_revenue", "ar_vs_revenue",
+              "sold_cost", "cash_received", "sold_fraction", "collected_fraction", "sale_at_target", "reason")
+    USABLE = ["AR24.v1", "AR25.v1", "INV24.v1", "INV25.v1", "REV24.v1", "REV25.v1"]
+
+    @staticmethod
+    def make_request(cutoff, events=(), **facts):
+        rows = (("REV24", "REV", 2024, "1000"), ("REV25", "REV", 2025, "1200"), ("INV24", "INV", 2024, "200"),
+                ("INV25", "INV", 2025, "300"), ("AR24", "AR", 2024, "100"), ("AR25", "AR", 2025, "150"))
+        book = {alias: {"metric": metric, "year": year, "amount": amount, "currency": "VND", "scale_exp": 9,
+                        "scope": "CONSOLIDATED", "version": 1} for alias, metric, year, amount in rows}
+        for alias, change in facts.items():
+            book[alias].update(change)
+        return {"cutoff": cutoff, "facts": book, "revisions": [], "events": list(events)}
+
+    @classmethod
+    def followup(cls, kind, **change):
+        sale = kind == "SALE"
+        event = {"event": kind, "available_at": cls.T1, "recorded_at": cls.T1, "entity": "SYNTH_MFG_BOOK_01",
+                 "scope": "CONSOLIDATED", "period_end": "2025-12-31", "unit": "VND_BN",
+                 "cohort": "INV25_LOT" if sale else "AR25_OLD", "measure": "COST" if sale else "CASH",
+                 "amount": "270" if sale else "140", "base_amount": "300" if sale else "150",
+                 "base_measure": "COST" if sale else "CLAIM",
+                 "ref": "SYNTHETIC_SALE_DOC" if sale else "SYNTHETIC_CASH_DOC"}
+        if sale:
+            event["at_target"] = True
+        event.update(change)
+        return event
+
+    @staticmethod
+    def digest(event):
+        import hashlib
+        return hashlib.sha256(json.dumps(event, ensure_ascii=False, sort_keys=True,
+                                         separators=(",", ":")).encode("utf-8")).hexdigest()
+
+    def run_case(self, request=None, raw=None):
+        import io
+        from decision_support import q10_working_capital as wc
+        body = json.dumps(request, ensure_ascii=False).encode("utf-8") if raw is None else raw
+        out, err = io.BytesIO(), io.BytesIO()
+        code = wc.main(["--public-case"], stdin=io.BytesIO(body), stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    def record(self, request):
+        code, out, err = self.run_case(request)
+        self.assertEqual(code, 0, err.decode("utf-8", "replace"))
+        return json.loads(out)
+
+    def test_bh15_rates_comparisons_and_controls_come_from_q06_and_the_ledger(self):
+        from fractions import Fraction
+        import hashlib
+        from decision_support import q10_working_capital as wc
+        row = self.record(self.make_request(self.T0))
+        self.assertEqual(set(row), {"controls", "values", "trace", "question", "owner_text", "next_evidence",
+                                    "analysis_status", "code_sha256"})
+        self.assertEqual(sorted(row["values"]), sorted(self.FIELDS))
+        rate = lambda end, base: str(Fraction(end, base) - 1)
+        self.assertEqual([row["values"][key] for key in self.FIELDS],
+                         [rate(1200, 1000), rate(300, 200), rate(150, 100), "GT", "GT",
+                          None, None, None, None, None, "NO_FOLLOWUP"])
+        self.assertEqual(row["analysis_status"], "DIAGNOSTIC_ONLY")
+        self.assertEqual(row["code_sha256"], hashlib.sha256(Path(wc.__file__).read_bytes()).hexdigest())
+        ledger = (ROOT / "library/kinh_nghiem/SO_KINH_NGHIEM.md").read_bytes()
+        lines = [line for line in ledger.decode("utf-8").splitlines() if line.startswith("| BH-15 |")]
+        self.assertEqual(len(lines), 1)
+        cells = [cell.strip() for cell in lines[0].strip().strip("|").split("|")]
+        self.assertEqual(row["controls"], {
+            "lesson_id": "BH-15", "source_tier": cells[-1], "claimed_sources": [cells[1].split(", ", 1)],
+            "ledger_sha256": hashlib.sha256(ledger).hexdigest(),
+            "row_sha256": hashlib.sha256(lines[0].encode("utf-8")).hexdigest(),
+            "attribution_status": "UNVERIFIED", "profitability_status": "UNTESTED",
+            "financial_fact_verified": False, "execution_authorized": False, "probability_adjustment": "NONE",
+            "decision_effect": "NONE", "cause": "UNKNOWN", "provision_change": None,
+            "inventory_loss": "UNKNOWN", "receivables_loss": "UNKNOWN"})
+        self.assertEqual(row["question"], cells[3])
+        trace = row["trace"]
+        self.assertEqual(set(trace), {"cutoff", "q06_head", "usable", "known_events", "used_followups"})
+        self.assertEqual((trace["cutoff"], sorted(trace["usable"])), (self.T0, self.USABLE))
+        self.assertEqual((trace["known_events"], trace["used_followups"]), ([], []))
+        for digest in [trace["q06_head"], *trace["usable"].values()]:
+            self.assertRegex(digest, "^[0-9a-f]{64}$")
+        for key in ("question", "owner_text", "next_evidence"):
+            self.assertTrue(isinstance(row[key], str) and row[key].strip(), key)
+
+    def test_bh15_followups_use_their_own_base_and_replay_matches_the_earlier_view(self):
+        sale, cash = self.followup("SALE"), self.followup("RECEIPT")
+        later = self.make_request(self.T1, [sale, cash])
+        row = self.record(later)
+        values = row["values"]
+        self.assertEqual([values[key] for key in self.FIELDS[5:]], ["270", "140", "9/10", "14/15", True, "OBSERVED"])
+        self.assertEqual(row["trace"]["known_events"], [self.digest(sale), self.digest(cash)])
+        self.assertEqual(row["trace"]["used_followups"], [self.digest(sale), self.digest(cash)])
+        # Replay: the full later history read at the earlier cutoff equals the view that never held the documents.
+        before = self.run_case(self.make_request(self.T0))
+        replay = self.run_case(dict(later, cutoff=self.T0))
+        self.assertEqual(before[0], 0)
+        self.assertEqual(replay, before)
+        self.assertNotEqual(replay[1], self.run_case(later)[1])
+        # One second before the documents are known they stay invisible; the five rate fields do not depend on them.
+        early = self.record(dict(later, cutoff="2026-04-16T08:59:59+07:00"))
+        self.assertEqual((early["trace"]["known_events"], early["values"]["reason"]), ([], "NO_FOLLOWUP"))
+        for key in self.FIELDS[:5]:
+            self.assertEqual(values[key], early["values"][key], key)
+
+    def test_bh15_lost_basis_withdraws_only_the_dependent_computation(self):
+        base = self.record(self.make_request(self.T0))
+        cases = (
+            ({"AR25": {"scope": "SEPARATE"}}, "AR_SCOPE", ("ar_growth", "ar_vs_revenue"), "AR25.v1"),
+            ({"INV25": {"metric": "CHANGE_INV"}}, "NOT_BALANCE", ("inventory_growth", "inventory_vs_revenue"),
+             "INV25.v1"),
+            ({"REV24": {"amount": "0"}}, "ZERO_REVENUE_BASE",
+             ("revenue_growth", "inventory_vs_revenue", "ar_vs_revenue"), None),
+            ({"AR24": {"amount": "0"}}, "ZERO_AR_BASE", ("ar_growth", "ar_vs_revenue"), None),
+        )
+        for change, reason, withdrawn, dropped in cases:
+            with self.subTest(reason=reason):
+                row = self.record(self.make_request(self.T0, **change))
+                self.assertEqual(row["values"]["reason"], reason)
+                for key in self.FIELDS[:-1]:
+                    expected = None if key in withdrawn else base["values"][key]
+                    self.assertEqual(row["values"][key], expected, key)
+                self.assertEqual(sorted(row["trace"]["usable"]), [name for name in self.USABLE if name != dropped])
+                self.assertNotEqual(row["question"], base["question"])
+        partial = self.make_request(self.T0)
+        del partial["facts"]["AR25"]
+        values = self.record(partial)["values"]
+        self.assertEqual((values["ar_growth"], values["ar_vs_revenue"], values["inventory_vs_revenue"],
+                          values["reason"]), (None, None, "GT", "AR_MISSING"))
+
+    def test_bh15_rejected_documents_stay_known_and_keep_the_independent_document(self):
+        own = {"SALE": ("sold_cost", "sold_fraction", "sale_at_target"),
+               "RECEIPT": ("cash_received", "collected_fraction")}
+        observed = self.record(self.make_request(self.T1, [self.followup("SALE"), self.followup("RECEIPT")]))["values"]
+        cases = (("SALE", {"cohort": "INV26_NEW"}, "LOT_MISMATCH"),
+                 ("RECEIPT", {"cohort": "AR26_NEW"}, "COHORT_MISMATCH"),
+                 ("SALE", {"measure": "SALES_VALUE"}, "NOT_COST"),
+                 ("RECEIPT", {"measure": "OFFSET"}, "NOT_CASH"))
+        for kind, change, reason in cases:
+            with self.subTest(reason=reason):
+                events = [self.followup(k, **(change if k == kind else {})) for k in ("SALE", "RECEIPT")]
+                row = self.record(self.make_request(self.T1, events))
+                self.assertEqual(row["values"]["reason"], reason)
+                self.assertEqual(row["trace"]["known_events"], [self.digest(e) for e in events])
+                self.assertEqual(row["trace"]["used_followups"],
+                                 [self.digest(e) for e in events if e["event"] != kind])
+                for key in self.FIELDS[:-1]:
+                    expected = None if key in own[kind] else observed[key]
+                    self.assertEqual(row["values"][key], expected, key)
+        bare = [self.followup(k, base_amount=None, base_measure=None) for k in ("SALE", "RECEIPT")]
+        row = self.record(self.make_request(self.T1, bare))
+        self.assertEqual([row["values"][key] for key in self.FIELDS[5:]],
+                         ["270", "140", None, None, True, "MISSING_COHORT_BASE"])
+        self.assertEqual(row["trace"]["used_followups"], [self.digest(e) for e in bare])
+        small = [self.followup("SALE", amount="30", at_target=None), self.followup("RECEIPT", amount="10")]
+        values = self.record(self.make_request(self.T1, small))["values"]
+        self.assertEqual([values[key] for key in self.FIELDS[5:]], ["30", "10", "1/10", "1/15", None, "OBSERVED"])
+
+    def test_bh15_cli_reads_one_object_and_refuses_malformed_input(self):
+        import subprocess
+        import sys
+        request = self.make_request(self.T0)
+        good = json.dumps(request).encode("utf-8")
+        withdraw = self.make_request(self.T1, [self.followup("SALE", event="WITHDRAW")])
+        malformed = {
+            "duplicate key": good[:-1] + b', "cutoff": "' + self.T0.encode("ascii") + b'"}',
+            "float amount": json.dumps(self.make_request(self.T0, REV24={"amount": 1000.0})).encode("utf-8"),
+            "nan constant": good.replace(b'"1000"', b"NaN", 1),
+            "case code": json.dumps(dict(request, case="C1")).encode("utf-8"),
+            "missing key": json.dumps({k: v for k, v in request.items() if k != "events"}).encode("utf-8"),
+            "not an object": b"[]",
+            "two objects": good + b"\n" + good,
+            "naive cutoff": json.dumps(dict(request, cutoff="2026-04-15T09:00:00")).encode("utf-8"),
+            "unknown event": json.dumps(withdraw).encode("utf-8"),
+        }
+        for name, raw in malformed.items():
+            with self.subTest(name=name):
+                code, out, err = self.run_case(raw=raw)
+                self.assertEqual((code, out), (2, b""))
+                self.assertIn(b"INPUT_REFUSED", err)
+        proc = subprocess.run([sys.executable, "-B", "-m", "decision_support.q10_working_capital", "--public-case"],
+                              input=good + b"\n", cwd=ROOT, capture_output=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+        self.assertEqual(proc.stdout, self.run_case(request)[1])
+        self.assertEqual(proc.stdout.count(b"\n"), 1)
+
+    def test_bh15_fix1_followup_dated_before_the_close_is_known_but_not_used(self):
+        own = {"SALE": ("sold_cost", "sold_fraction", "sale_at_target"),
+               "RECEIPT": ("cash_received", "collected_fraction")}
+        moved = {"available_at": "2025-12-30T09:00:00+07:00", "recorded_at": "2025-12-30T09:00:00+07:00"}
+        observed = self.record(self.make_request(self.T1, [self.followup("SALE"), self.followup("RECEIPT")]))["values"]
+        for index, kind in enumerate(("SALE", "RECEIPT")):
+            with self.subTest(kind=kind):
+                events = [self.followup(k, **(moved if k == kind else {})) for k in ("SALE", "RECEIPT")]
+                code, out, err = self.run_case(self.make_request(self.T1, events))
+                self.assertEqual(code, 0, err.decode("utf-8", "replace"))
+                row, log = json.loads(out), json.loads(err)
+                # The document is known at the cutoff, so its digest stays; it is not used and only its own group goes.
+                self.assertEqual(row["trace"]["known_events"], [self.digest(e) for e in events])
+                self.assertEqual(row["trace"]["used_followups"],
+                                 [self.digest(e) for e in events if e["event"] != kind])
+                self.assertEqual(row["values"]["reason"], "FOLLOWUP_TIME_MISMATCH")
+                for key in self.FIELDS[:-1]:
+                    expected = None if key in own[kind] else observed[key]
+                    self.assertEqual(row["values"][key], expected, key)
+                # The separate log names the rejected document, its kind and the specific reason.
+                self.assertEqual(log["followups"]["rejected"], [
+                    {"kind": kind, "sha256": self.digest(events[index]), "reason": "FOLLOWUP_TIME_MISMATCH"}])
+                self.assertEqual(list(log["followups"]["documents"]), ["RECEIPT" if kind == "SALE" else "SALE"])
+                self.assertEqual(log["main_reason"], "FOLLOWUP_TIME_MISMATCH")
+
+    def test_bh15_fix1_close_boundary_is_compared_as_instants_in_utc_plus_seven(self):
+        first = "2026-01-01T00:00:00+07:00"
+        cases = (
+            ("first instant after the closing day, +07", first, first, True),
+            ("the same instant written in UTC", "2025-12-31T17:00:00Z", "2025-12-31T17:00:00+00:00", True),
+            ("one second earlier, +07", "2025-12-31T23:59:59+07:00", "2025-12-31T23:59:59+07:00", False),
+            ("one second earlier, UTC", "2025-12-31T16:59:59Z", "2025-12-31T16:59:59Z", False),
+            ("available before the close, recorded after", "2025-12-30T09:00:00+07:00", self.T1, False),
+            ("available on the closing day, recorded after", "2025-12-31T09:00:00+07:00", first, False),
+            ("available earlier than recorded, both after", "2026-01-05T09:00:00+07:00", self.T1, True),
+            ("recorded earlier than available, both after", self.T1, "2026-01-05T09:00:00+07:00", False),
+        )
+        for index, kind in enumerate(("SALE", "RECEIPT")):
+            number = "sold_cost" if kind == "SALE" else "cash_received"
+            for name, available, recorded, usable in cases:
+                with self.subTest(kind=kind, name=name):
+                    moved = {"available_at": available, "recorded_at": recorded}
+                    events = [self.followup(k, **(moved if k == kind else {})) for k in ("SALE", "RECEIPT")]
+                    row = self.record(self.make_request(self.T1, events))
+                    target = self.digest(events[index])
+                    self.assertIn(target, row["trace"]["known_events"])
+                    self.assertEqual(target in row["trace"]["used_followups"], usable)
+                    self.assertEqual(row["values"][number] is not None, usable)
+                    self.assertEqual(row["values"]["reason"], "OBSERVED" if usable else "FOLLOWUP_TIME_MISMATCH")
+
+    def test_bh15_fix1_older_causes_keep_priority_and_unknown_documents_leave_no_trace(self):
+        moved = {"available_at": "2025-12-30T09:00:00+07:00", "recorded_at": "2025-12-30T09:00:00+07:00"}
+        # Inside one document the older causes are still examined first.
+        events = [self.followup("SALE", cohort="INV26_NEW", **moved), self.followup("RECEIPT")]
+        self.assertEqual(self.record(self.make_request(self.T1, events))["values"]["reason"], "LOT_MISMATCH")
+        # A cause on a fact still comes before a cause on a document; the independent parts stay.
+        events = [self.followup("SALE", **moved), self.followup("RECEIPT")]
+        values = self.record(self.make_request(self.T1, events, AR25={"scope": "SEPARATE"}))["values"]
+        kept = ("reason", "inventory_vs_revenue", "ar_vs_revenue", "sold_cost", "cash_received")
+        self.assertEqual([values[key] for key in kept], ["AR_SCOPE", "GT", None, None, "140"])
+        # A document not yet recorded at the cutoff is unknown whatever its availability date says: no trace at all.
+        late = self.followup("SALE", available_at="2025-12-30T09:00:00+07:00")
+        silent = self.run_case(self.make_request(self.T0, [late]))
+        self.assertEqual(silent, self.run_case(self.make_request(self.T0)))
+        self.assertNotIn(self.digest(late).encode("ascii"), silent[1] + silent[2])
+
+    def test_bh15_fix1_wording_keeps_price_apart_from_turnover_and_leaves_the_remainder_open(self):
+        def read(request):
+            row = self.record(request)
+            return row["owner_text"], row["next_evidence"], row["values"]
+
+        # Documents used: they confirm only what they measure; the price flag says nothing about turnover speed.
+        owner, evidence, values = read(self.make_request(self.T1, [self.followup("SALE"), self.followup("RECEIPT")]))
+        self.assertEqual([values[key] for key in ("sold_fraction", "collected_fraction", "sale_at_target")],
+                         ["9/10", "14/15", True])
+        for phrase in ("bác giả thuyết", "chưa có chứng từ bán", "chưa thu (", "khả năng thu"):
+            self.assertNotIn(phrase, owner + " " + evidence, phrase)
+        for phrase in ("giá bán", "luân chuyển", "điều kiện cần", "chưa được các chứng từ đang đọc xác nhận",
+                       "1/10 giá vốn", "1/15 số nợ"):
+            self.assertIn(phrase, owner, phrase)
+        for phrase in ("lịch giao", "tuổi hàng", "trả lại", "kỳ hạn", "bù trừ", "dự phòng",
+                       "chưa được các chứng từ đang đọc xác nhận"):
+            self.assertIn(phrase, evidence, phrase)
+        # Both rates fall: LT compares signed rates and is never worded as "slower".
+        falling = self.make_request(self.T0, REV25={"amount": "900"}, INV25={"amount": "180"}, AR25={"amount": "80"})
+        owner, evidence, values = read(falling)
+        self.assertEqual([values[key] for key in ("revenue_growth", "ar_growth", "ar_vs_revenue")],
+                         ["-1/10", "-1/5", "LT"])
+        self.assertNotIn("chậm hơn", owner + " " + evidence)
+        for phrase in ("giảm 20%", "giảm 10%", "tốc độ có dấu"):
+            self.assertIn(phrase, owner, phrase)
+        self.assertIn("tốc độ có dấu", evidence)
+        # A document rejected for its dates lends no number to the explanation, which asks for the real event date.
+        moved = {"available_at": "2025-12-30T09:00:00+07:00", "recorded_at": "2025-12-30T09:00:00+07:00"}
+        owner, evidence, values = read(self.make_request(self.T1, [self.followup("SALE", **moved),
+                                                                    self.followup("RECEIPT")]))
+        self.assertEqual((values["sold_cost"], values["cash_received"]), (None, "140"))
+        self.assertNotIn("270", owner + " " + evidence)
+        self.assertIn("140", owner)
+        self.assertIn("ngày khóa sổ", owner)
+        self.assertIn("ngày bán thực tế", evidence)
+
+
 if __name__ == "__main__":
     unittest.main()
