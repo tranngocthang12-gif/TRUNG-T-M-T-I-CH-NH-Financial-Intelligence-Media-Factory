@@ -1,0 +1,61 @@
+# ADR-0061 — Chứng minh Q07 dùng kết quả phân tích Q08–Q10 khi ra quyết định
+
+- Ngày 26/12/2026. ChatGPT (OpenAI) đề xuất theo [phạm vi #148/8074658242](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-8074658242).
+- Nền `0191f8a224cb9c5b2656196e86f08234801b1417` sau #227. PROPOSED / DESIGN ONLY / NOT IMPLEMENTED / NOT VALIDATED / NO BUILD. Cần CI, L-09 khác nhà cung cấp đúng HEAD và Chủ sở hữu gộp. Gộp chỉ chấp thuận thiết kế.
+
+## 1. Quyết định và giới hạn
+
+Bổ sung tiêu chí nghiệm thu tại nơi dùng cho O3 của [ADR-0044 §2](ADR-0044-mot-issuer-nen-kinh-te-va-bien-luu-giu.md), chu trình [ADR-0055 §6](ADR-0055-hai-ai-danh-muc-gia-lap.md) và đầu ra [ADR-0060 §§1–5](ADR-0060-vn30-ba-ho-so-dai-han.md). Không thay phạm vi hoặc tiêu chí cũ. Để nhận kết nối, phải lần được **một thay đổi có căn cứ → khoản tiền bị ảnh hưởng → giá trị và kỳ vọng hàm ý → khoảng cách tới điều kiện hành động → quyết định có lý do**. Phải chứng minh cả khi hành động không đổi. Không dùng số lượng báo cáo, nhãn trùng nhau hay thứ hạng làm bằng chứng đã nối.
+
+Đọc tĩnh tại nền cho thấy [Q07 lập thẻ](../../decision_support/q0607/paper.py#L379-L388) qua bốn vai dữ kiện tài chính, thị trường và mẫu khai báo. [Bộ quyết định](../../decision_support/decision.py#L113-L216) yêu cầu dòng tiền đại diện rồi tự định giá và suy ngược. [Đường Q08](../../decision_support/q08q10_slice.py#L563-L580) dùng [biến động doanh thu để tính phần vốn lưu động theo kịch bản](../../decision_support/macro_bridge.py#L147-L156). Nếu chỉ thay lịch thu một khoản cũ, giữ doanh thu và tỷ lệ, riêng công thức ấy không truyền được phần chênh. [Thẻ v2 chỉ có phạm vi chẩn đoán](../../state/DECISION_CAPABILITIES.yaml#L42-L45). Các nhận xét này chưa phải phép chạy sản phẩm.
+
+Giữ một đường tính trong kiến trúc hiện hành. Không mở API U riêng, nhập ngược gây vòng phụ thuộc, tạo bộ định giá thứ hai, thêm lựa chọn để người gọi truyền sẵn kết quả hoặc nới quyền thẻ cũ. Giữ hai miền mẫu cũ tách biệt. Chưa có bộ sinh U được nghiệm thu cho đường này. Thiếu tiền đề thì dừng trước tích hợp.
+
+## 2. Trách nhiệm tại một lần quyết định
+
+1. **Q05 và Q06.** Giữ cổng thị trường K5 đúng mục đích, nguồn giá, thanh khoản, danh mục và rủi ro. Cùng thực thể, phạm vi, đơn vị, giả thuyết đã đăng ký, phiên bản chính sách, mốc và lịch sử đủ quyền cho toàn đường. Lúc đủ bộ là lúc thành phần cuối cùng đã biết và được dùng. Hạn dùng không muộn hơn hạn sớm nhất của từng thành phần, kỳ quan sát, giả thuyết, chính sách và quyết định. Kiểm lại tại lúc dùng. Giá có trước không được kéo dài hạn nhờ danh mục đến sau.
+2. **Q08.** Chứng minh quyền lợi O1 và đối soát O2 theo ADR-0044. Tách tiền tự do, tiền bị ràng buộc, phải thu, ứng trước, nghĩa vụ hoàn trả và tài trợ. Giải thích từng thay đổi vốn lưu động từ số dư mở, phát sinh, tất toán, điều chỉnh và số dư đóng. Đối chiếu với dòng tiền và tài sản. Tách đúng phần thời điểm chưa nằm trong biến động theo doanh thu. Không cộng trùng, gán phần thiếu bằng 0, thay doanh thu cho khớp hay giả định CFO + CFI là FCFF chuẩn hóa. Vượt miền hoặc thiếu khả năng tài trợ thì không dùng đường đó để tăng rủi ro.
+3. **Q09.** Trên từng cách đọc dữ kiện, tính lại đường U thuận và ngược theo [ADR-0034 §§2–3](ADR-0034-b1-hop-dong-kinh-te-nhat-quan.md) với cùng nguồn, quyền lợi, kịch bản bắt buộc, dòng tiền, vốn tái đầu tư và giả định tiếp nối. Giữ chứng minh toàn miền, phân nhánh nghiệm và cận sai số. Không chọn nghiệm thuận lợi hoặc trộn nhánh một phía với nhánh có nghiệm. Tách đủ điều kiện toán học khỏi quyền hành động. Khi không biểu diễn được tác động hoặc không chứng minh được trong ngân sách, ghi lý do và treo phần phụ thuộc.
+4. **Q07.** Dùng điểm điều phối của `PaperDesk._card` cho khung gốc và từng khung thay thế. Chọn đường tính theo phiên bản đã khóa trước khi đòi `base_fcff` của đường cũ. Trên đường mới, cả giá trị, kỳ vọng hàm ý, giá trần, chênh lệch sau chi phí và lý do chờ phải xuất phát từ cùng kết quả U được tính ngay trên khung đang xét. Không chỉ thay số trên thẻ sau khi quyết định. Nếu U từ chối, cấm lùi sang DCF cũ. Giữ các cổng luận điểm, bằng chứng, biên an toàn, chi phí, sức mua, vị thế, ngành, lô, thanh khoản và khả năng giao dịch. Giữ quyền giảm rủi ro khi có đủ căn cứ độc lập đúng mục đích.
+5. **Q10.** Theo [ADR-0058](ADR-0058-q10-cau-hoi-va-hau-kiem-q07.md), BH-26 ở cấp NHỚ. Ví dụ, tiền về có thực sự tất toán đúng hóa đơn và còn nghĩa vụ hoàn lại không? Khóa đối tượng, nguồn, kỳ, điều kiện bác và hạn trước quan sát. Câu hỏi chỉ yêu cầu kiểm. Chỉ chứng từ mới qua Q06 mới được đổi căn cứ. Bỏ câu hỏi trong đối chứng cùng thông tin để đo phát hiện thêm, chi phí và lỗi. Không cộng điểm, đổi xác suất hay tự ghi kinh nghiệm.
+
+## 3. Thay đổi nào thực sự làm đổi quyết định?
+
+Phân biệt hai lần quyết định D0, D1 với hai năm báo cáo, hai kỳ dòng tiền và hai tầm nhìn 24, 60 tháng. Giữ nguyên bản D0. Tại D1, đối chiếu lịch thu có chứng cứ mới với lịch cũ trên cùng mốc định giá D1, cùng trạng thái sau D0, giá D1 còn hiệu lực và các nguồn độc lập khác. Tính lại mọi hệ quả phụ thuộc. So sánh lịch cũ chỉ để giải thích nếu còn đủ quyền và phương pháp. Không dùng nó thay dữ kiện đã đính chính. Tách phần do thời gian trôi, giá đổi, trạng thái đổi và chứng cứ mới. Nếu không tách được, nói rõ phần chưa phân định. Không tự đặt lại ngày đến hạn.
+
+**Đẳng thức để bác bỏ cách nối sai.** Xét riêng một khoản phải thu thương mại A dương đã nằm trong vốn lưu động, dự kiến thu cuối kỳ 1. Trước cả hai ngày thu, chứng cứ chỉ chuyển việc thu đủ sang cuối kỳ 2. Xét hai kỳ năm nguyên tính từ cùng gốc định giá, suất W dương, không thay thuế, tổn thất, chi phí, hoạt động, nguồn tài trợ hoặc giá trị tiếp nối. Chỉ áp dụng khi các giả định và thanh khoản trong thời gian chờ được chứng minh.
+
+- Số dư phải thu tăng thêm lần lượt A và 0 tại hai cuối kỳ. Phần chênh biến động vốn lưu động là +A, −A. Chênh FCFF là −A, +A. NOPAT và giá trị cuối mô hình không đổi.
+- Với q = 1/(1+W), chênh giá trị doanh nghiệp tại cùng gốc là A(q²−q) < 0. Không cộng khoản này lần nữa vào tiền dư hoặc cầu giá trị vốn chủ. Tổng tiền hai kỳ bằng nhau vẫn có thể đổi giá trần.
+- Đây là kiểm tra quan hệ, chưa phải mẫu doanh nghiệp, giá thử hoặc thay đổi mô hình U. Nếu đường được duyệt chưa biểu diễn được cơ chế, phải báo giới hạn. Không tự ngoại suy cho giữa kỳ, thu thiếu, đổi rủi ro hoặc phát sinh nợ.
+
+Ghi riêng dư địa giá trần trừ thị giá và dư địa chênh lệch sau chi phí trừ ngưỡng của chính sách. So trên cùng đơn vị, dùng số chính xác hoặc cận đã khai trước. Nếu khoảng sai số hợp lệ có thể đổi phía ngưỡng, kết quả lô hoặc quyền, chưa xác nhận kết luận bị ảnh hưởng. Không ghép các cực trị không thể cùng xảy ra. Không buộc đổi hành động khi một cổng khác còn chặn.
+
+## 4. Không mất căn cứ khi đổi khung hoặc đổi kỳ
+
+- So đúng tập khóa và số phần tử trước khi so trị số. Truy được kịch bản, kỳ hạn, giả thuyết, phương pháp, quyền, phiên bản nguồn và điều kiện đi kèm. Hai khung đảo kết quả 24 và 60 tháng có thể giữ nguyên khoảng nhỏ nhất đến lớn nhất và hành động. [Sáu trường so sánh hiện có](../../decision_support/q0607/paper.py#L332-L362) không đủ chứng minh từng luận điểm mới. Giữ phần vững độc lập, tách phần đổi kết luận. Thứ tự trình bày vô nghĩa không được thay kết quả.
+- Ghi cả căn cứ trực tiếp, dẫn xuất, điều kiện chọn nhánh và dữ kiện đọc thêm ở khung thay thế. Đối chiếu bằng dấu vết đọc độc lập. Giữ nghĩa vụ và cặp gốc cố định. Nếu phát sinh thêm căn cứ, kiểm hết phần liên quan trong ngân sách. Không đọc lại khung gốc để lấp khung khác. Thiếu độ phủ thì chưa xác nhận tăng rủi ro.
+- Với so sánh liên năm, giữ ba cách nhìn. Năm trước tại D0 để phát lại, năm trước đã xét lại tại D1 và năm hiện hành tại D1 để so sánh. Đúng từng cặp tiền cuối kỳ vẫn chưa giải thích được chênh giữa B03.60 đầu kỳ và B01.110 cuối kỳ liền trước. Chỉ nhận tính liên tục khi truy được phạm vi, phiên bản và mọi khoản điều chỉnh. Chưa đủ thì treo nhận xét về biến động liên kỳ.
+- [ADR-0046 §2](ADR-0046-bao-tri-xreport-dung-danh-tinh.md) giữ nguyên. Một quyết định dùng cả B03 của năm khác có thể bị chặn tại [nghĩa vụ chéo tài liệu](../../decision_support/q0607/paper.py#L201-L218). Không bỏ báo cáo, chuyển thành tóm tắt để giấu nguồn hoặc chọn cặp cùng số. Tách riêng việc mở nghĩa vụ B03 nhiều năm và việc thêm đối chiếu đầu kỳ. Mỗi thay đổi hợp đồng cần phân xử kiến trúc trước khi sửa. Hai bản ghi riêng chỉ đủ cho hai quyết định đúng phụ thuộc của chúng.
+- Trước khi xuất, xét lại quyền từng phiên bản và khả năng suy ngược qua tổng, hiệu, hạng hay báo cáo khác. Không truyền PASS hoặc FAIL giữa các ID. Khi chứng từ nối mất quyền, treo kết luận dùng nó, giữ phần độc lập. Phát lại quá khứ không cấp lại quyền xuất hiện tại.
+
+## 5. Nghiệm thu theo thứ tự phụ thuộc
+
+| Phép bác bỏ bắt buộc khi đủ quyền kiểm | Bằng chứng cần thấy |
+|---|---|
+| Một quyết định, đổi duy nhất chứng cứ ngoài bốn vai cũ | Truy từ số dư và dòng tiền tới U và cả hai dư địa Q07. Có đối chứng thay đổi đủ để đổi quyết định khi các cổng cho phép và đối chứng chỉ đổi dư địa khi bị chặn. Ngắt đường U phải làm hỏng phép kiểm tác động. Không chọn lại giá để đạt |
+| Cùng trị khác phiên bản, thiếu một kịch bản, đảo kỳ hạn, thay nguồn ngoài phụ thuộc, phản đề làm phát sinh căn cứ | Nhận đúng thay đổi về quyền, nội dung và tập nguồn. Không chặn oan vì thay đổi ngoài phụ thuộc. Phát hiện sai nơi dùng kể cả khi nhãn cuối giống nhau |
+| Hết hạn giá trước hạn ảnh danh mục, nguồn bị bác, mô hình từ chối, lỗi tính | Giữ lý do riêng, không kéo dài hạn hoặc thay bằng mặc định. Lưu cả lần lỗi và lần từ chối. Thử ca đủ điều kiện để loại cách luôn từ chối |
+| Hai quyết định có sự kiện, giả thuyết con chưa đăng ký hoặc gián đoạn giữa các lần ghi | Cùng một lịch sử và nguồn chuyển trạng thái được nhận. Kiểm liên kết cha con trước khi công nhận kết quả. Phát hiện lần dở, không xóa, đếm đôi hay chọn bản đẹp khi thử lại |
+| Có vị thế nhưng giữ nguyên, đủ điều kiện mua nhưng không khớp, chỉ khớp một phần | Phân biệt lượng đầu kỳ, ý định, lượng đủ điều kiện, lượng khớp giả lập, thanh toán và vị thế còn lại. Không suy lợi nhuận danh mục từ [lượng đủ điều kiện](../../decision_support/q0607/paper.py#L390-L404). Thiếu giá vốn, quyền hoặc chứng cứ giá thoát thì treo kết quả liên quan |
+| Phát lại ở tiến trình mới, thay mã phụ thuộc ngoài gói, đổi nhánh, thu hồi trước xuất | Khóa cả phụ thuộc thực thi, môi trường, chính sách, nguồn, quyền và vị trí từng sổ. Đúng bản thì tái lập được cả lý do từ chối. Khác bản hoặc thiếu chứng cứ phải phát hiện trước công nhận |
+
+Theo [ADR-0059](ADR-0059-q07-giu-lich-su-hai-dau.md), với mỗi quyết định phân biệt bản khóa T0 và bản xét T1, kể cả khi lần xét trùng giờ D1. Cần bằng chứng độc lập từ trước cấp dữ liệu, đủ mọi lượt, hai đầu và giá đúng vai. Chưa có bên giữ độc lập. Không suy từ băm, CI hoặc hai bản tự khớp thành quyền chấm. Tách giá trị phân tích, kết quả kỹ thuật, hiệu quả đầu tư sau chi phí và bằng chứng ngoài mẫu.
+
+## 6. Điểm dừng và hoàn tác
+
+Giữ [P2-A đã đóng trước BUILD](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7621902965) và [không mở API U riêng](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7629609532). Không cấp suất thay thế, dựng doanh nghiệp mới hay chấm lại. P2-B chờ bộ sinh thật được nghiệm thu và đủ điều kiện lưu giữ. P3 chờ cả đường một quyết định được nghiệm thu và nguồn chuyển trạng thái hợp lệ. Chưa suy từ ca một mã thành chu trình hai kỳ hoặc so đủ VN30. Giữ B1–B4, K2, XREPORT #199, 161, năm PR đóng băng, ADR-0050 WAIT_CUSTODIAN / NO_BUILD, G5, REAL/PIT đóng, lịch Q03/Q04 và NL07.
+
+Trước thi công phải có phạm vi hợp lệ riêng trên #148 theo [ADR-0037 §3](ADR-0037-thi-cong-song-song-theo-hop-dong.md), ADR-0044 và ADR-0058–0060. Khóa nền, môi trường, tệp, một người viết mỗi biên, nguồn, mô hình, quyền, đối chứng, đề và kỳ vọng độc lập, ngân sách, hồi quy và hoàn tác. Không tự mở PRECODE, SEAL, BUILD, INTEGRATE, RELEASE hoặc đo hiệu quả. Giữ mọi bản cũ và cách phát lại tương ứng. Không sửa ghim lịch sử. Không chi phí, API trả phí, công bố hay giao dịch.
+
+PR chỉ thêm ADR này, tham chiếu A.1 và dòng chỉ mục. Nếu rút, đảo đúng ba phần thêm bằng PR riêng qua CI, L-09 khác nhà cung cấp đúng HEAD và Chủ sở hữu gộp. Giữ hồ sơ và kết quả cũ.
