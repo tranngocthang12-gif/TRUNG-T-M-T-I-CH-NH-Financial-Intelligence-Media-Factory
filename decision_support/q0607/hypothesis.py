@@ -91,14 +91,39 @@ class HypothesisVersion:
         return sha(asdict(self))
 
 
+def evidence_issue(store, version_id, at, *, verified_at=None):
+    """Use only claims admitted by Q06 for this ID. A gap alone is not a negative verdict."""
+    status = store.status(version_id, at=at)
+    issues = []
+    for state in ("CONFLICTED", "CONTRADICTED"):
+        if state in status.values():
+            issues.append(state + ":" + ",".join(sorted(d for d, s in status.items() if s == state)))
+    if verified_at is not None:
+        then = store.status(version_id, at=verified_at)
+        lost = sorted(d for d, s in then.items() if s.startswith("VERIFIED:")
+                      and status[d] not in {"CONFLICTED", "CONTRADICTED"} and not status[d].startswith("VERIFIED:"))
+        if lost:
+            issues.append("VERIFICATION_LOST:" + ",".join(lost))
+    return "|".join(issues) or None
+
+
 def evaluate_falsifier(f: Falsifier, store: FactStore, at: str):
     """Prediction status as known at `at` (never uses later facts)."""
+    state, vid = assess_prediction(f, store, at)
+    return state, None if state.startswith("UNDETERMINED_EVIDENCE:") else vid
+
+
+def assess_prediction(f, store, at):
+    """Internal resolution for the audit path. Never publish a rejected observation ID."""
     try:
         v = store.as_known_at(f.key, at)
     except AmbiguousFact:
         return "UNDETERMINED_AMBIGUOUS", None
     if v is None:
         return ("CENSORED" if ts(at) >= ts(f.deadline) else "NOT_YET_KNOWN"), None
+    issue = evidence_issue(store, v.version_id, at)
+    if issue:
+        return "UNDETERMINED_EVIDENCE:" + issue, v.version_id
     if f.unit is None:
         return "UNTYPED", v.version_id
     if (v.quantity.unit.dim, v.quantity.unit.currency) != (f.unit.dim, f.unit.currency):
