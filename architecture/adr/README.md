@@ -87,5 +87,6 @@ ADR-0030 chỉ thay phạm vi được liệt kê cho làn `decision_support`; h
 | [ADR-0056](ADR-0056-thoi-diem-q06.md) | Thời điểm Q06 và bằng chứng phát lại tại Q07–Q10 | PROPOSED · DESIGN ONLY · NO BUILD |
 | [ADR-0057](ADR-0057-q06-vong-lap-va-quyen-dinh-chinh.md) | Q06 giữ mâu thuẫn khi các bản lặp tạo vòng. Kiểm quyền loại dữ kiện ở BH-16 | PROPOSED · DESIGN ONLY · NO BUILD |
 | [ADR-0058](ADR-0058-q10-cau-hoi-va-hau-kiem-q07.md) | Q10 đối chiếu câu hỏi với điều kiện đã khóa. Q07 kiểm lịch sử và căn cứ tại giờ hậu kiểm | PROPOSED · DESIGN ONLY · NO BUILD |
+| [ADR-0059](ADR-0059-q07-giu-lich-su-hai-dau.md) | Q07 giữ độc lập lịch sử quyết định T0, hậu kiểm T1 và chứng cứ giá thoát | PROPOSED · DESIGN ONLY · NO BUILD |
 
 B.6 trong [ARCHITECTURE.md](../ARCHITECTURE.md) đã gộp thiết kế tư vấn qua [#197](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/197) (merge `545c3d23`), DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED; không phải ADR mới hay năng lực native. Trạng thái thực thi hiện hành xem A.1.
