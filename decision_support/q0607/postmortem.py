@@ -104,7 +104,15 @@ def _cut(store, at):
     observations = sorted(v.version_id for v in store.known_observations(at))
     events = [sha(asdict(e)) for e in (*store.events, *store.nl09)
               if e.recorded_at is not None and ts(e.recorded_at) <= cut]
-    return end, sha(rows), store.registry_snapshot(at), observations, events
+    # The locked snapshot identifies artifact bytes only. Equal bytes can attest
+    # different claims. Compare all visible bindings in registration order here.
+    artifacts = []
+    for row in store.artifact_registry._known(at):
+        entry = row["entry"]
+        binding = entry["binding"]
+        artifacts.append((row["seq"], row["known_at"], entry["sha256"], entry["size"],
+                          asdict(binding) if binding is not None else None))
+    return end, sha(rows), store.registry_snapshot(at), observations, events, sha(artifacts)
 
 
 def _history(record, ids, store, desk, at):
@@ -157,6 +165,7 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
 
     # 1. data review (as known at review), historical vs counterfactual kept apart
     restated, knowable, ambiguous = [], [], []
+    has_ambiguity = False
     blocked = []
 
     def withhold(role, issue, vid=None):
@@ -176,7 +185,9 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
         try:
             head = store.as_known_at(v.key, review_at)
         except AmbiguousFact:
-            ambiguous.append(vid)
+            has_ambiguity = True
+            if not (initial or issue):
+                ambiguous.append(vid)
             withhold(f"CURRENT_INPUT:{i}", "AMBIGUOUS")
             continue
         if head is None:
@@ -205,8 +216,9 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
     if restated:
         labels.append("RESTATED_AFTER_DECISION")
         evidence["RESTATED_AFTER_DECISION"] = restated
-    if ambiguous:
+    if has_ambiguity:
         labels.append("DATA_AMBIGUOUS_AT_REVIEW")
+    if ambiguous:
         evidence["DATA_AMBIGUOUS_AT_REVIEW"] = ambiguous
     if (knowable or restated) and not blocked and replay is not None:
         alt = replay(review_at)

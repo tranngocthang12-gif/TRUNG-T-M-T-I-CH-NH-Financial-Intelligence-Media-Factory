@@ -2564,5 +2564,95 @@ class Q07ReviewRightsTests(unittest.TestCase):
             self.assertEqual(pm["evidence"]["PREDICTIONS"], {})
             self.assertFalse(pm["grading_eligible"] or pm["consistent_with_predictions"])
 
+
+    def _review_against(self, w, other, at=REVIEW_AT, hook=None):
+        return postmortem(record=w.record, hypothesis=w.h, store=other, review_at=at, outcome=w.outcome,
+                          replay_desk=w.desk, retained_log=w.log, historical_replay=hook)
+
+    def _assert_history_veto(self, pm, reason):
+        self.assertEqual(pm["evidence"]["RECORD_AUTHENTICITY"]["replay"], "VERIFIED")
+        self.assertIn("REVIEW_WITHHELD:" + reason, pm["labels"])
+        self.assertEqual(pm["evidence"]["PREDICTIONS"], {})
+        self.assertFalse(pm["grading_eligible"] or pm["consistent_with_predictions"])
+
+    def test_review_binding_differs_despite_identical_artifact_bytes_and_event(self):
+        w = World()
+        v = w.store.as_known_at(w.h.falsifiers[0].key, REVIEW_AT)
+        binding = bind(v, ("SIGN",), "FAIL")
+        missing, changed = copy.deepcopy(w.store), copy.deepcopy(w.store)
+        for store, b in ((w.store, binding), (missing, None), (changed, replace(binding, outcome="PASS"))):
+            art = store.add_artifact(b"same bytes", recorded_at=REVIEW_AT, binding=b)
+            store.add_event(VerificationEvent(v.version_id, ("SIGN",), "INDEPENDENT_REEXTRACT", "openai",
+                                              art, "FAIL", REVIEW_AT, verifier_id=VERIFIER))
+        self.assertEqual(w.store.status(v.version_id, at=REVIEW_AT)["SIGN"], "CONTRADICTED")
+        direct = self._review_against(w, w.store)
+        self.assertEqual(self._review_against(w, copy.deepcopy(w.store)), direct)
+        self.assertIn("CONTRADICTED:SIGN", str(direct["labels"]))
+        for branch in (missing, changed):
+            self.assertEqual(w.store.log, branch.log)
+            self.assertEqual(w.store.registry_snapshot(REVIEW_AT), branch.registry_snapshot(REVIEW_AT))
+            self.assertTrue(self._review_against(w, branch, self.before)["grading_eligible"])
+            self._assert_history_veto(self._review_against(w, branch), "REVIEW_HISTORY_MISMATCH")
+
+    def test_decision_binding_differs_even_if_later_revocation_equalizes_status(self):
+        w = World()
+        other, versions, _ = fresh_store()
+        at = "2026-04-01T00:00:00+00:00"
+        for name in ("B03_FY25_20", "B03_FY25_30", "B03_FY25_40"):
+            vid = versions[name].version_id
+            art = other.add_artifact(b"synthetic independent re-extraction of " + vid.encode(), recorded_at=at)
+            other.add_event(VerificationEvent(vid, ("LINE_ITEM",), "INDEPENDENT_REEXTRACT", "openai",
+                                               art, "PASS", at, verifier_id=VERIFIER))
+        for row in w.store.log[len(other.log):]:
+            other.append(w.store.versions[row["id"]])
+        for store in (w.store, other):
+            store.trust.revoke(VERIFIER, "SYNTHETIC_WITHDRAWAL", known_at=REVIEW_AT)
+        self.assertEqual(w.store.log, other.log)
+        self.assertNotEqual(w.store.status(vid, at=DECISION_AT), other.status(vid, at=DECISION_AT))
+        self.assertEqual(w.store.status(vid, at=REVIEW_AT), other.status(vid, at=REVIEW_AT))
+        self._assert_history_veto(self._review_against(w, other), "DECISION_HISTORY_MISMATCH")
+
+    def test_artifact_divergence_during_review_vetoes_dependent_results(self):
+        w = World()
+        other = copy.deepcopy(w.store)
+        v = w.versions["B03_FY25_20"]
+
+        def change():
+            w.store.add_artifact(b"later", recorded_at=REVIEW_AT, binding=bind(v))
+            other.add_artifact(b"later", recorded_at=REVIEW_AT)
+            return True
+
+        self._assert_history_veto(self._review_against(w, other, hook=change), "HISTORY_CHANGED_DURING_REVIEW")
+
+    def test_ambiguous_locked_ids_are_disclosed_individually_only_when_permitted(self):
+        def mix(w):
+            at = "2026-08-01T11:05:00+07:00"
+            restatement(w, available=at, recorded=at, tag="UNATTESTED", attest=False)
+            if two_keys:
+                v = w.versions["B03_FY25_30"]
+                w.store.append(replace(v, quantity=replace(v.quantity, value=v.quantity.value / 2),
+                                       source_doc_id="SYNTHETIC_OTHER", relation="UNCLASSIFIED",
+                                       locator=replace(v.locator, doc_sha256=hashlib.sha256(b"OTHER").hexdigest()),
+                                       times=Times(at, at, at, at)))
+
+        for two_keys in (False, True):
+            for conflict in (False, True):
+                w = World(restate=mix)
+                self.admit(w)
+                a, b = w.versions["B03_FY25_20"], w.versions["B03_FY25_30"]
+                if conflict:
+                    self.reject(w, a, result="PASS")
+                self.reject(w, a)
+                key = "DATA_AMBIGUOUS_AT_REVIEW"
+                self.assertIn(a.version_id, w.pm(self.before)["evidence"][key])
+                pm = w.pm()
+                self.assertIn(key, pm["labels"])
+                self.assertIn("CONFLICTED" if conflict else "CONTRADICTED", str(pm["labels"]))
+                self.assertNotIn(a.version_id, json.dumps(pm))
+                self.assertEqual(pm["evidence"].get(key, []), [b.version_id] if two_keys else [])
+                self.assertFalse(pm["grading_eligible"] or pm["consistent_with_predictions"])
+                for fid in ("F_MECH_GP", "F_OUT_NP"):
+                    self.assertEqual(pm["evidence"]["PREDICTIONS"][fid][1], "SUPPORTED")
+
 if __name__ == "__main__":
     unittest.main()
