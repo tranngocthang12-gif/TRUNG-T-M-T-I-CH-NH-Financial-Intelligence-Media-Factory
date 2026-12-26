@@ -90,5 +90,6 @@ ADR-0030 chỉ thay phạm vi được liệt kê cho làn `decision_support`; h
 | [ADR-0059](ADR-0059-q07-giu-lich-su-hai-dau.md) | Q07 giữ độc lập lịch sử quyết định T0, hậu kiểm T1 và chứng cứ giá thoát | PROPOSED · DESIGN ONLY · NO BUILD |
 | [ADR-0060](ADR-0060-vn30-ba-ho-so-dai-han.md) | Giai đoạn 1 phân tích sâu một doanh nghiệp, đối chiếu VN30 và tư vấn riêng ba mã trung và dài hạn | PROPOSED · DESIGN ONLY · NO BUILD |
 | [ADR-0061](ADR-0061-q07-su-dung-phan-tich.md) | Chứng minh Q07 dùng kết quả phân tích Q08–Q10 tại từng quyết định và khi xét lại | PROPOSED · DESIGN ONLY · NO BUILD |
+| [ADR-0062](ADR-0062-q07-kiem-tra-truoc-khi-ghi.md) | Q07 kiểm tra trước khi ghi kết quả của một lượt, giữ từ chối hợp lệ | PROPOSED · DESIGN ONLY · NO BUILD |
 
 B.6 trong [ARCHITECTURE.md](../ARCHITECTURE.md) đã gộp thiết kế tư vấn qua [#197](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/197) (merge `545c3d23`), DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED; không phải ADR mới hay năng lực native. Trạng thái thực thi hiện hành xem A.1.
