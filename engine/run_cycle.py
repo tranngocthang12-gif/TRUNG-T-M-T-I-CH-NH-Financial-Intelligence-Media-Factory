@@ -139,7 +139,7 @@ def cycle(as_of=None, trials=None, write_report=True, use_llm=True, seed=None, l
     # PAPER + ATTRIBUTION
     nav, decision = paper.run(as_of, close, preds_today, registry, udates, events=mk["events"], frozen=skip)
     fwd.run(as_of)                                        # F1b: sổ FWD theo phiên; chưa đăng ký thì không làm gì
-    attr = attribution.run(close, bad)
+    attr = attribution.run()
     n_total = research.total_trials(ledger_df)            # kể cả lần thử đăng ký rồi bỏ dở (L-06)
 
     # ---- v1.0 GĐ1: PREDICTION LEDGER ----

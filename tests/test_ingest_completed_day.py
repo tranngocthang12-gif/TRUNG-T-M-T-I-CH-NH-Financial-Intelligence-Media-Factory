@@ -1,8 +1,9 @@
 """Biên tiếp nhận giá theo NGÀY ĐÃ QUA (#148/7644960737, bảo trì Q05): data.ingest THẬT chỉ ghi dòng của ngày lịch VN
 (UTC+7) đã qua tính theo đồng hồ của lô; dòng của hôm nay (phiên chưa xong) và của ngày tương lai bị bỏ trước khi ghi.
-Ca 6–22 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229, vòng sửa 1–4): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong
+Ca 6–22 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229 và gói hẹp TTC-GD1-Q05-CONG-GIA-HEP-20261229): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong
 kho theo lịch phiên; dòng khối lượng 0 chỉ được ghi khi ngày đó đã có giao dịch được ghi và nguồn đã trả cho mã một phiên muộn hơn
-có giao dịch; mã chưa có dòng nào trong kho đang chạy thì không tự nạp; khóa (ngày, mã) có hai dòng khác nhau, hay dòng có số không hợp lệ, thì không ghi; mỗi lần chặn phải nêu ngày trong `errors`.
+có giao dịch; mã chưa có dòng nào trong kho đang chạy thì không tự nạp; khóa (ngày, mã) có hai dòng khác nhau, hay dòng có số không hợp lệ, thì không ghi;
+bảng có dù chỉ một ô ngày không đọc được thì bị từ chối cả bảng; mỗi lần chặn phải nêu ngày trong `errors`.
 Nguồn giá và sự kiện quyền là hàm giả, đồng hồ lô cố định, kho tạm riêng, dữ liệu bịa; không gọi mạng, không đụng kho thật.
 Chạy: python -m tests.test_ingest_completed_day"""
 import datetime, os, pathlib, random, shutil, sys, tempfile, types, yaml
@@ -403,9 +404,9 @@ def c19():                                             # dữ liệu hỏng củ
               ("open Float64 có NA", bars(px).assign(open=pd.array([pd.NA, 51], dtype="Float64")), "2026-12-11"),
               ("volume toàn None", bars(px).assign(volume=None), "2026-12-11"), ("volume toàn bool", bars(px).assign(volume=True), "2026-12-11"),
               ("close toàn chữ", bars(px).assign(close="x"), "gia dong cua"),
-              ("không có ngày", one.drop(columns="date"), "1970-01-01"),             # chỉ mục 0 từng thành 1970-01-01
-              ("ngày dạng số nguyên", one.assign(date=20261211), "1970-01-01"), ("ngày 1677", one.assign(date=pd.Timestamp("1677-09-22")), "1677-09-22"),
-              ("ngày trống", bars(px).assign(date=[pd.NaT, pd.Timestamp("2026-12-14")]), "không đọc được ngày")]
+              ("không có ngày", one.drop(columns="date"), "1/1 dòng không đọc được ngày"),       # chỉ mục 0 từng thành 1970-01-01
+              ("ngày dạng số nguyên", one.assign(date=20261211), "1/1 dòng không đọc được ngày"), ("ngày 1677", one.assign(date=pd.Timestamp("1677-09-22")), "1677-09-22"),
+              ("ngày trống", bars(px).assign(date=[pd.NaT, pd.Timestamp("2026-12-14")]), "1/2 dòng không đọc được ngày")]
     for name, q, day in cases:
         before = seed("2026-12-10"); feed(px); FEED["yahoo"]["S00"] = q
         r = ingest(at)
@@ -470,30 +471,56 @@ def c21():                                             # C1: kho đang chạy kh
     r = ingest("2026-12-11 02:39:29")                  # kho rỗng mà có lịch: nạp, và không vượt qua phiên bị chặn
     assert dates("S00") == ["2026-12-08"] and blocked(r, "*", "2026-12-09", "2026-12-10") == 1, f"{dates('S00')}, {r['errors']}"
 
-def c22():                                             # C2: ngày hỏng của một mã thành lỗi của đúng mã đó, không làm hỏng cả lô
-    at, sec = "2026-12-15 02:39:29", lambda *d: np.array(d, dtype="datetime64[s]")
-    two = lambda when, close=(None, 61.0), vol=(0, 300): pd.DataFrame({"date": when, "open": 61.0, "high": 61.0, "low": 61.0, "close": list(close), "volume": list(vol)})
+def c22():                                             # một ô ngày không đọc được: từ chối cả bảng của mã đó, không làm chứng, mã khác vẫn ghi
+    at, sec, D, T = "2026-12-15 02:39:29", lambda *d: np.array(d, dtype="datetime64[s]"), "2026-12-11", pd.Timestamp
+    two = lambda when, close=(61.0, 61.0), vol=(300, 300): pd.DataFrame({"date": when, "open": 61.0, "high": 61.0, "low": 61.0, "close": list(close), "volume": list(vol)})
+    objs = lambda *v: pd.Series(v, dtype=object)
+    unread = [("1677 kiểu giây", sec("1677-09-21", D)), ("2262 kiểu giây", sec("2262-04-12", D)), ("năm 9999 kiểu giây", sec("9999-12-31", D)),
+              ("sát biên dưới kiểu ns", [T.min, T(D)]), ("datetime của Python", [datetime.datetime(1600, 1, 1), datetime.datetime(2026, 12, 11)])]
+    unread += [(f"ô {v!r}", objs(v, D)) for v in ("1677-09-21", "x", "", None, "11/12/2026", "2026/12/11", "2026-12", "20261211", 20261211, 2026.0,
+                                                  True, "2026-1-5", "2026-02-30", "2026-12-11x", "2026-12-10T17:00:00Z", "2026-12-11T00:00:00+07:00")]
+    unread += [("lẫn múi giờ, chữ", objs(D, T("2026-12-10 17:00", tz="UTC"))), ("lẫn múi giờ, ngày giờ", objs(T("2026-12-10 17:00", tz="UTC"), T(D))),
+               ("trống, ô kia có múi giờ", objs(pd.NaT, T(D, tz="Asia/Ho_Chi_Minh")))]
     for empty in (False, True):                        # mã đã có dòng trong kho, rồi kho rỗng
-        def start():
+        def start(px=61.0):
             before = seed("2026-12-10")
-            if empty: shutil.rmtree(home / "data"); before = {MONTH: b""}
-            feed({"2026-12-11": 61.0}); return before
-        for name, when in (("1677 kiểu giây", sec("1677-09-21", "2026-12-11")), ("2262 kiểu giây", sec("2262-04-12", "2026-12-11")),
-                           ("năm 9999 kiểu giây", sec("9999-12-31", "2026-12-11")), ("sát biên dưới kiểu ns", [pd.Timestamp.min, pd.Timestamp("2026-12-11")]),
-                           ("datetime của Python", [datetime.datetime(1600, 1, 1), datetime.datetime(2026, 12, 11)]),
-                           ("chuỗi 1677", ["1677-09-21", "2026-12-11"]), ("chữ", ["x", "2026-12-11"]), ("trống", [None, "2026-12-11"])):
-            for close in ((None, 61.0), (61.0, 61.0)):
-                start(); FEED["yahoo"]["S00"] = two(when, close)
-                r = ingest(at); tag = f"{name}, {'kho rỗng' if empty else 'mã cũ'}, close {close}"
-                assert all(dates(t) == ["2026-12-11"] for t in TICKERS), f"{tag}: {[dates(t) for t in TICKERS]}, {r['errors']}"
-                assert blocked(r, "S00", "1 dòng không đọc được ngày") == 1 == len(r["errors"]), f"{tag}: {r['errors']}"
-                assert data.load_store()["date"].dtype == "datetime64[ns]", tag
-        for name, q in (("ngày hỏng và cả bảng thiếu close", two(sec("1677-09-21", "2026-12-11"), (None, None))),
-                        ("mọi ngày đều hỏng", two(sec("1677-09-21", "2262-04-12"), (61.0, 61.0))), ("mọi ngày là chữ", two(["x", "y"], (61.0, 61.0)))):
-            start(); FEED["yahoo"]["S00"] = q; FEED["vnstock"]["S00"] = bars({"2026-12-11": 65.0})
-            r = ingest(at)                             # vẫn báo lỗi, vẫn hỏi nguồn dự phòng
-            assert all(dates(t) == ["2026-12-11"] for t in TICKERS) and r["rows_by_source"] == {"yahoo": 2, "vnstock": 1}, f"{name}: {r}"
-            assert blocked(r, "S00", "không đọc được ngày") == 1 == len(r["errors"]), f"{name}: {r['errors']}"
+            if empty: shutil.rmtree(home / "data"); before = {}
+            feed({D: px, "2026-12-14": 64.0}); return before
+        for name, when in unread:
+            for flip in (1, -1):                       # ô hỏng đứng trước, rồi đứng sau
+                for close in ((61.0, 61.0), (None, 61.0)[::flip], (None, None)):
+                    start(); FEED["yahoo"]["S00"] = two(when, close[::flip]).iloc[::flip]
+                    r = ingest(at); tag = f"{name}, {'kho rỗng' if empty else 'mã cũ'}, close {close}, chiều {flip}"
+                    assert [dates(t) for t in TICKERS] == [[], [D, "2026-12-14"], [D, "2026-12-14"]], f"{tag}: {[dates(t) for t in TICKERS]}"
+                    n = 1 if not name.startswith("lẫn") else None
+                    assert blocked(r, "S00", f"{n}/2 dòng" if n else "/2 dòng", "không đọc được ngày") == 1 == len(r["errors"]), f"{tag}: {r['errors']}"
+                    assert [e["source"] for e in r["errors"]] == ["yahoo"] and [c[0] for c in CALLS if c[1] == "S00"] == ["yahoo", "vnstock"], f"{tag}: {CALLS}"
+                    assert r["tickers_no_new_data"] == ["S00"], f"{tag}: {r}"
+            before = start(stop()); FEED["yahoo"]["S00"] = two(when)            # dòng tốt của bảng bị từ chối không làm chứng cho 11/12 của mã khác
+            for t in ("S01", "S02"): FEED["yahoo"][t] = bars({D: stop(), "2026-12-14": stop()})
+            try: ingest(at)
+            except RuntimeError: assert empty, name
+            assert disk() == before, f"{name}: bảng bị từ chối vẫn làm chứng"
+            start(); FEED["yahoo"]["S00"] = two(when); FEED["vnstock"]["S00"] = bars({D: 65.0, "2026-12-14": 66.0})
+            r = ingest(at)                             # nguồn kế tiếp đọc được: ghi theo nguồn đó, lỗi của nguồn trước vẫn nêu
+            assert dates("S00") == [D, "2026-12-14"] and r["rows_by_source"] == {"yahoo": 4, "vnstock": 2} and len(r["errors"]) == 1, f"{name}: {r}"
+        # phản ví dụ L2 của bản chấm 8192989949: cùng phiên viết hai cách, giá khác nhau; cả hai thứ tự, kể cả một dòng thiếu giá đóng cửa
+        for second in (D + "T00:00:00", D + " 15:00", T(D), datetime.date(2026, 12, 11), T(D, tz="Asia/Ho_Chi_Minh"), D + "T00:00:00+07:00", "11/12/2026"):
+            for closes in ((54.0, 53.0), (54.0, None), (None, 53.0)):
+                for flip in (1, -1):
+                    before = start(); FEED["yahoo"]["S00"] = two(objs(D, second), closes, (300, 400)).iloc[::flip]
+                    for t in ("S01", "S02"): FEED["yahoo"][t] = bars({D: stop(), "2026-12-14": 64.0})
+                    try: r = ingest(at)
+                    except RuntimeError: r = None
+                    tag = f"{second!r}, close {closes}, chiều {flip}, kho rỗng {empty}"
+                    assert dates("S00") == [] and D not in dates("S01") + dates("S02"), f"{tag}: {[dates(t) for t in TICKERS]}"
+                    assert empty or disk() == before and blocked(r, "S00") == 1, f"{tag}: {r}"
+        for v in (D, D + "T00:00:00", D + " 15:00", D + "T09", D + "T14:45:00.123456", T(D), T(D + " 15:00"), datetime.date(2026, 12, 11), datetime.datetime(2026, 12, 11, 15),
+                  np.datetime64(D), T(D, tz="Asia/Ho_Chi_Minh")):               # đọc được: ghi đúng ngày, kho giữ kiểu ns
+            start(); FEED["yahoo"]["S00"] = two(objs(v, "2026-12-14" if getattr(v, "tzinfo", None) is None else T("2026-12-14", tz="Asia/Ho_Chi_Minh")))
+            r = ingest(at)
+            assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"{v!r}: {dates('S00')}, {r['errors']}"
+            assert data.load_store()["date"].dtype == "datetime64[ns]", repr(v)
 
 failed = []
 try:
@@ -518,7 +545,7 @@ try:
                      ("19 dữ liệu hỏng của một mã: mã đó chờ và báo lỗi, mã khác vẫn được ghi", c19),
                      ("20 dòng thiếu giá đóng cửa vẫn làm khóa trùng; cả bảng thiếu thì hỏi nguồn dự phòng", c20),
                      ("21 mã chưa có dòng nào trong kho đang chạy: không hỏi nguồn, không làm chứng, một lỗi; kho rỗng nạp như cũ", c21),
-                     ("22 ngày hỏng hay ngoài miền của một mã: lỗi của đúng mã đó, mã khác vẫn ghi, vẫn hỏi nguồn dự phòng", c22)):
+                     ("22 một ô ngày không đọc được: từ chối cả bảng của mã đó, không làm chứng, vẫn hỏi nguồn dự phòng, mã khác vẫn ghi", c22)):
         try:
             fn(); print(f"OK {name}")
         except AssertionError as e:

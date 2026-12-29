@@ -8,6 +8,7 @@ import datetime as dt
 import hashlib
 import json
 import pathlib
+import re
 import numpy as np, pandas as pd
 from . import config
 from .config import CFG, path
@@ -74,13 +75,18 @@ def _number(x):
     except OverflowError:
         return np.nan
 
+_ISO_DAY = re.compile(r"\d{4}-\d\d-\d\d([T ]\d\d(:\d\d(:\d\d(\.\d+)?)?)?)?", re.ASCII)
+_DAY_TYPES = (dt.date, np.datetime64)           # ô ngày giờ thật; datetime và pd.Timestamp là lớp con của dt.date
+
 def _days(x):
-    """Cot ngay → 0 gio cua ngay do, kieu datetime64[ns]. O khong doc duoc hay ngoai mien ns (1677, 2262) → NaT; ingest bao loi.
-    Quy ve giay truoc khi cat gio: cat gio ngay tren kieu ns o sat bien thi so tran am tham sang dau kia."""
-    try:
-        d = pd.to_datetime(x, errors="coerce").dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
-    except (AttributeError, TypeError, ValueError) as e:
-        raise RuntimeError(f"cột ngày không đọc được: {str(e)[:200]}") from e
+    """Cột ngày → 0 giờ của ngày đó, kiểu datetime64[ns]; ô không đọc được → NaT. Ô chữ chỉ nhận YYYY-MM-DD, có hay không kèm giờ;
+    kèm múi giờ, dạng khác, số trần: không đoán. Cột lẫn ô có và không có múi giờ, ngày ngoài miền ns (1677, 2262): không đọc được.
+    Quy về giây trước khi cắt giờ: cắt giờ ngay trên kiểu ns ở sát biên thì số tràn âm thầm sang đầu kia."""
+    if x.dtype.kind != "M":
+        seen = [bool(_ISO_DAY.fullmatch(v)) if isinstance(v, str) else isinstance(v, _DAY_TYPES) and v == v for v in x]
+        zoned = {getattr(v, "tzinfo", None) is not None for v, ok in zip(x, seen) if ok}
+        x = pd.to_datetime(x.astype(object).where(np.array(seen) & (len(zoned) < 2)), format="ISO8601", errors="coerce")
+    d = x.dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
     return d.where((d >= pd.Timestamp("1677-09-22")) & (d <= pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
 
 def _norm(q, t):
@@ -99,17 +105,17 @@ def _norm(q, t):
     if not all(c in q.columns for c in need):
         raise RuntimeError(f"thieu cot, nhan duoc {list(q.columns)}")
     q = q[need].copy()
-    q["date"] = _days(q["date"])                # truoc moi nhanh bo bang: ngay hong phai thanh loi, khong bi bo im lang
-    lost, empty = int(q["date"].isna().sum()), q["close"].isna().all()
-    if lost and (empty or lost == len(q)):      # khong con dong nao dung duoc: bao loi, hoi nguon ke tiep
-        raise RuntimeError(f"{lost} dòng không đọc được ngày; {'cả bảng thiếu giá đóng cửa' if empty else 'không còn dòng nào có ngày'}")
-    if empty:                                   # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
+    q["date"] = _days(q["date"])
+    lost = int(q["date"].isna().sum())
+    if lost:                                    # dong khong ro ngay co the mau thuan voi chinh phien sap ghi: bo ca bang, hoi nguon sau
+        raise RuntimeError(f"{lost}/{len(q)} dòng không đọc được ngày; từ chối cả bảng, chưa ghi dòng nào")
+    if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
         return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
     for c in need[1:]:                          # cot so thuan cua numpy giu nguyen kieu; kieu khac: tung o
         if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iuf"):
             q[c] = [_number(x) for x in q[c]]
     if q["close"].isna().all():
-        raise RuntimeError("khong co gia dong cua nao la so" + (f"; {lost} dòng không đọc được ngày" if lost else ""))
+        raise RuntimeError("khong co gia dong cua nao la so")
     q["ticker"] = t
     return q
 
@@ -232,6 +238,7 @@ def ingest(end=None):
     Ghi ro nguon cua tung dong. Tra ve nhat ky DAY DU: loi tung ma, tung nguon (khong chi in ra log).
     Chi nhan dong cua ngay lich VN (UTC+7) DA QUA tinh theo dong ho cua lo (`now`): dong cua hom nay (phien chua xong) va
     cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon.
+    Bang co du chi mot o ngay khong doc duoc: tu choi ca bang (_norm), mot loi, hoi nguon ke tiep.
     Truoc khi ghi con hai cong cua _accept_sessions: dong khoi luong 0 chua ro, va phien khong noi lien; ngay bi chan nam trong
     `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`. Ma chua co dong nao trong kho dang chay: khong hoi
     gia, khong hoi su kien quyen, mot loi neu ma (_new_tickers)."""
@@ -259,8 +266,6 @@ def ingest(end=None):
             except Exception as e:
                 errors.append({"ticker": t, "source": name, "error": str(e)[:300]})
         if q is not None:                        # sau khi da chon nguon: loc o day khong keo theo nguon du phong
-            if q["date"].isna().any():
-                errors.append({"ticker": t, "source": used, "error": f"{q['date'].isna().sum()} dòng không đọc được ngày; không ghi"})
             q = q[q["date"] < vn_today]
         if q is None or not len(q):
             no_new.append(t)

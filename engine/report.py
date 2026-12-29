@@ -128,10 +128,6 @@ def write(as_of, regime_now, trials, bandit, reg, nav, decision, attr, alerts, t
     L += ["## Meta-learning: hiệu quả phương pháp nghiên cứu", "", "| Phương pháp | Số thử | Sống sót | Kỳ vọng hậu nghiệm |",
           "|---|---|---|---|"]
     L += [f"| {m} | {v['trials']} | {v['survivors']} | {v['a']/(v['a']+v['b']):.2f} |" for m, v in bandit.items()]
-    if attr and "skill_assessment" in attr:
-        L += ["", "## Attribution", f"- Số liệu chốt đến phiên {attr['period']['end']}", f"- Lợi nhuận thực: {attr['actual_return']:.2%} | Chỉ số: "
-              f"{attr['counterfactuals']['index']:.2%} | Không làm gì: 0%",
-              f"- Beta: {attr['components']['market_beta']:.2f} | Alpha năm hóa: "
-              f"{attr['components']['residual_alpha_ann']:.2%} (t={attr['components']['alpha_t']:.2f})",
-              f"- Chi phí đã trả: {attr['costs_paid']:,.0f} VND", f"- Đánh giá: **{attr['skill_assessment']}**"]
+    if attr:
+        L += ["", f"Phân rã lợi nhuận: tạm ngừng. {attr['reason']}"]
     path(f"reports/cycle_{as_of}.md").write_text("\n".join(L) + "\n", encoding="utf-8")
