@@ -313,6 +313,24 @@ def c17():                                             # hai dòng khác nhau ch
     r = ingest(at)                                     # trùng y hệt: giữ một dòng, số dòng báo cáo đúng số dòng vào kho
     assert added(before) == lines(at, ("2026-12-11", 61.0)) and r["new_rows"] == 3 and r["errors"] == [], f"kết quả {r}"
 
+    big = 2 ** 53                                      # từ 2^53 float64 ghép hai số nguyên khác nhau thành một: chặn, không coi là trùng y hệt
+    for a, b in ((big, big + 1), (big - 1, big - 2), (big, 300), (300, big + 1)):
+        for kind in ("int64", "Int64", "float64", object):
+            for col in ("volume", "close"):            # cùng phiên, hai dòng chỉ khác một cột; S00 đi cùng cột float64 của mã khác, rồi đứng một mình
+                q = two({"2026-12-11": 61.0}, {"2026-12-11": 61.0}, {"2026-12-14": 55.0}); q[col] = pd.array([a, b, 100], dtype=kind)
+                for alone in (False, True):
+                    before = seed("2026-12-10"); FEED["yahoo"]["S00"] = q
+                    if not alone: FEED["yahoo"].update({t: bars({"2026-12-11": stop(), "2026-12-14": 55.0}) for t in ("S01", "S02")})
+                    r = ingest(at); tag = f"{col} {a}, {b} kiểu {kind}, đứng một mình {alone}"
+                    assert disk() == before and r["new_rows"] == 0, f"{tag}: {added(before)}"
+                    whys = [w for w in ("giá hoặc khối lượng không hợp lệ", "hai dòng khác nhau") if blocked(r, "S00", "2026-12-11", w, "tới 2026-12-14") == 1]
+                    assert len(whys) == 1 == len(r["errors"]) - (not alone) and (max(a, b) >= big or "khác nhau" in whys[0]), f"{tag}: {r['errors']}"
+    for day in ((61.0, big), (float(big), 300)):       # một dòng, từ 2^53: không ghi
+        before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": day}); r = ingest(at)
+        assert disk() == before and blocked(r, "S00", "2026-12-11", "không hợp lệ") == 1, f"{day}: {r['errors']}"
+    before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": (61.0, big - 1)}); r = ingest(at)      # dưới 2^53: ghi đúng số
+    assert r["errors"] == [] and [x.split(",")[6] for x in added(before)] == [f"{big - 1}.0"], f"{added(before)}, {r}"
+
 NEW = "mã mới cần lệnh nạp riêng"
 
 def c18(seeds=range(50)):                              # nguồn hỏng ngẫu nhiên nhiều đêm liền: năm tính chất luôn đúng

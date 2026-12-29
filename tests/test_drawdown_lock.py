@@ -920,6 +920,45 @@ def test_engine_state_numbers_are_strict_json():
     assert got == {"a": [None, None, 1.5], "b": {"c": None, "d": "x", "e": None, "f": 3}, "g": [True, None]}
 
 
+_NO_NEW_SESSION = """
+import json, sys
+from unittest import mock
+import pandas as pd
+from engine import config, data, risk_gate, run_cycle
+D = risk_gate._future_sessions(pd.Timestamp("2026-10-01"), pd.Timestamp("2026-12-15"), risk_gate.load_calendar(config.ROOT))
+data.save_store(pd.DataFrame([{"date": d, "ticker": t, "open": 1e4, "high": 1e4, "low": 1e4, "close": 1e4, "volume": 1e6, "observed_at": "2026-12-16",
+                               "source": "gia"} for d in D for t in data.ingest_tickers()], columns=data.COLS))
+config.save_json("state/ENGINE_STATE.json", {"as_of": str(D[-1].date())})
+p = config.path("reports/attribution_latest.json")
+asked = []
+def nothing(*a):
+    asked.append(a)
+out = []
+with mock.patch.dict(data.FETCHERS, yahoo=nothing, vnstock=nothing), mock.patch.object(data, "fetch_yahoo_actions", lambda: []), \\
+     mock.patch.object(run_cycle, "refresh_scorecard_report", lambda *a, **k: 0), \\
+     mock.patch.object(run_cycle, "cycle", side_effect=AssertionError("không có phiên mới: không chạy vòng")):
+    for source in ("store", "live"):
+        p.write_text(json.dumps({"counterfactuals": {"index": -0.112}, "components": {"alpha_t": 2.7}}), encoding="utf-8")
+        for _ in range(2):
+            with mock.patch.object(sys, "argv", ["run_cycle", "--source", source, "--mode", "auto", "--no-llm"]):
+                run_cycle.main()
+            out.append([source, len(asked), p.read_bytes().decode("utf-8")])
+print("KET_QUA" + json.dumps(out))
+"""
+
+
+def test_a_run_without_a_new_session_also_replaces_the_old_attribution(tmp_path):
+    (tmp_path / "data").mkdir()
+    shutil.copy(REPO / "config.yaml", tmp_path / "config.yaml")
+    shutil.copy(REPO / "data" / "trading_calendar.csv", tmp_path / "data" / "trading_calendar.csv")
+    p = subprocess.run([sys.executable, "-c", _NO_NEW_SESSION], cwd=REPO, env={**os.environ, "TTC_HOME": str(tmp_path), "PYTHONIOENCODING": "utf-8"},
+                       capture_output=True, text=True, encoding="utf-8")
+    assert p.returncode == 0, p.stderr[-3000:]
+    out = json.loads(p.stdout.split("KET_QUA")[1])
+    assert [x[0] for x in out] == ["store", "store", "live", "live"] and out[1][1] == 0 < out[2][1]        # live: có hỏi nguồn, nguồn trả rỗng
+    assert len({x[2] for x in out}) == 1 and json.loads(out[0][2]) == PAUSED
+
+
 def test_attribution_is_paused_and_reads_neither_the_book_nor_prices(env):
     out = env / "reports" / "attribution_latest.json"
     (env / "paper").mkdir(exist_ok=True)

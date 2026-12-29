@@ -161,13 +161,15 @@ def _unannounced_days():
     t = pd.read_csv(p, dtype=str, keep_default_na=False) if p.is_file() else pd.DataFrame()
     return set(pd.to_datetime(t.loc[t["source_id"] == UNANNOUNCED, "date"])) if "source_id" in t.columns else set()
 
+EXACT = 2 ** 53     # từ đây float64 không giữ đúng số nguyên: hai số khác nhau có thể thành một, khóa trùng mâu thuẫn không còn thấy được
+
 def _accept_sessions(new, store):
     """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau
     hỏi lại được. Nên thiếu bằng chứng thì dừng ở đó.
     1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
        giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn có khối lượng > 0. Có giao dịch: một dòng khối lượng > 0 đã
        nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
-       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không hữu hạn hay ≤ 0, khối lượng không hữu hạn hay < 0, ngày trước
+       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 2^53), khối lượng không nằm trong [0, 2^53), ngày trước
        data.start: không ghi, không làm bằng chứng.
     2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi
        ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của chính
@@ -183,7 +185,7 @@ def _accept_sessions(new, store):
     new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
     px, v, bad = new[["open", "high", "low", "close"]], new["volume"], {}          # bad: (mã, ngày) không dùng được → lý do
     early = new["date"] < pd.Timestamp(CFG["data"]["start"])
-    for mask, text in ((~(np.isfinite(px) & (px > 0)).all(axis=1) | ~np.isfinite(v) | (v < 0), "giá hoặc khối lượng không hợp lệ"),
+    for mask, text in ((~((px > 0) & (px < EXACT)).all(axis=1) | ~((v >= 0) & (v < EXACT)), "giá hoặc khối lượng không hợp lệ"),
                        (new.duplicated(["ticker", "date"], keep=False), "nguồn trả hai dòng khác nhau"),
                        (early, "ngày trước data.start")):
         bad.update(dict.fromkeys(zip(new.loc[mask, "ticker"], new.loc[mask, "date"]), text))
