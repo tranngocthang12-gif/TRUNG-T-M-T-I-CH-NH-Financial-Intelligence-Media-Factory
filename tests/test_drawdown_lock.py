@@ -808,9 +808,9 @@ XD = pd.bdate_range(end="2026-12-16", periods=30)
 E10, E11, E14, E15, E16 = (str(x.date()) for x in XD[-5:])
 
 
-def _bsr(env, bsr=None, vol=5e6, day_vol=None, a=None, table_a=None, held=None, upto=E16):
+def _bsr(env, bsr=None, vol=5e6, day_vol=None, a=None, table_a=None, held=None, upto=E16, extra=()):
     """Chạy sổ các phiên 11/12 → `upto`. bsr, a: giá đóng cửa gốc ghi đè theo ngày (None: kho thiếu dòng); day_vol: khối lượng BSR theo ngày;
-    table_a: giá A trong bảng (mặc định bằng giá gốc). → {ngày: trạng thái sổ sau phiên}"""
+    table_a: giá A trong bảng (mặc định bằng giá gốc); extra: (ngày, mã, giá đóng cửa) thêm vào kho. → {ngày: trạng thái sổ sau phiên}"""
     raw = pd.DataFrame({"BSR": 22_050.0, "A": 10_000.0}, index=XD)
     for t, px in (("BSR", {E11: 21_700.0, E14: 20_950.0, E15: 21_100.0, E16: 21_100.0, **(bsr or {})}), ("A", a or {})):
         for d, p in px.items():
@@ -818,6 +818,9 @@ def _bsr(env, bsr=None, vol=5e6, day_vol=None, a=None, table_a=None, held=None, 
     data.save_store(pd.DataFrame([{"date": d, "ticker": t, "open": p, "high": p, "low": p, "close": p, "observed_at": "2026-12-20", "source": "fixture",
                                    "volume": (day_vol or {}).get(str(d.date()), vol) if t == "BSR" else 1e8}
                                   for d in XD for t, p in raw.loc[d].items() if pd.notna(p)], columns=data.COLS), root=env)
+    if extra:
+        data.save_store(pd.DataFrame([{"date": d, "ticker": t, "open": 1e4, "high": 1e4, "low": 1e4, "close": p, "volume": 5e6,
+                                       "observed_at": "2026-12-20", "source": "fixture"} for d, t, p in extra], columns=data.COLS), root=env)
     held = held or {"BSR": 6_000}
     _state(env, E10, positions=held, cash=719e6 - 1e4 * held.get("A", 0))
     close, out = raw.ffill(limit=5), {}
@@ -880,6 +883,39 @@ def test_the_raw_floor_check_compares_with_the_last_priced_session(env):
     out = _bsr(env, bsr={E14: None, E15: 20_200.0}, upto=E15)    # 14/12 kho thiếu dòng: 15/12 so với 11/12
     assert _rows(env, "trades.csv", "date", "side") == [[E14, "UNFILLED_NO_PRICE"], [E15, "UNFILLED_LIMIT_DOWN"]]
     assert out[E15]["positions"] == {"BSR": 6_000} and out[E15]["cash"] == 719e6
+
+
+@pytest.mark.parametrize("bsr, day_vol, side", [                 # dòng khối lượng 0 có thể là dòng giữ chỗ: không làm phiên tham chiếu
+    ({E10: 21_700.0, E11: 22_500.0}, {E11: 0.0}, "SELL"),        # −3,46% so với 10/12; −6,89% so với dòng khối lượng 0
+    ({E14: 20_550.0}, {E11: 0.0}, "UNFILLED_LIMIT_DOWN"),        # −6,80% so với 10/12; −5,30% so với dòng khối lượng 0
+])
+def test_the_raw_floor_check_ignores_a_session_without_volume(env, bsr, day_vol, side):
+    out = _bsr(env, bsr=bsr, day_vol=day_vol, a={d: 9_500.0 for d in (E11, E14, E15, E16)}, held={"BSR": 6_000, "A": 50_000}, upto=E14)[E14]
+    assert dict(_rows(env, "trades.csv", "asset", "side")) == {"BSR": side, "A": "SELL"}
+    assert out["positions"] == ({} if side == "SELL" else {"BSR": 6_000})
+
+
+def test_the_raw_floor_check_ignores_a_day_that_is_not_a_session(env):
+    (env / "data").mkdir()
+    shutil.copy(REPO / "data" / "trading_calendar.csv", env / "data" / "trading_calendar.csv")
+    out = _bsr(env, extra=[("2026-12-13", "BSR", 22_600.0)], upto=E14)[E14]      # Chủ nhật: 20.950 là −7,30% so với dòng này, −3,46% so với 11/12
+    assert _rows(env, "trades.csv", "date", "side") == [[E14, "SELL"]] and out["risk_lock"]["liquidation"] == "DONE"
+
+
+def test_a_holding_unknown_to_the_store_does_not_stop_the_others(env):
+    raw = _prices()
+    home = _home(env, raw)
+    lock = {"since": D[24], "detected_on": D[24], "drawdown": 0.16, "peak": 1e9, "nav": 8.4e8, "threshold": 0.15, "max_exit_days": 3,
+            "exit_sessions": 0, "liquidation": "PENDING"}
+    _state(home, D[25], positions={"A": SH0, "Q": 100}, pending=[], risk_lock=lock)              # kho không có dòng nào của Q
+    _, st = _run(home, 26, raw)
+    assert dict(_rows(home, "trades.csv", "asset", "side")) == {"A": "SELL", "Q": "UNFILLED_NO_PRICE"} and st["positions"] == {"Q": 100}
+
+
+@pytest.mark.parametrize("day", ["2026-12-02", E14])
+def test_a_text_price_of_another_ticker_does_not_stop_the_liquidation(env, day):
+    out = _bsr(env, extra=[(day, "ZZZ", "X")], upto=E14)[E14]                    # một ô chữ làm pandas đọc cả cột của tháng thành chữ
+    assert _rows(env, "trades.csv", "date", "side", "price") == [[E14, "SELL", "20929.05"]] and out["last_date"] == E14
 
 
 @pytest.mark.parametrize("a, table_a, side, held_after", [
@@ -1027,6 +1063,7 @@ def nothing(*a):
     asked.append(a)
 out = []
 with mock.patch.dict(data.FETCHERS, yahoo=nothing, vnstock=nothing), mock.patch.object(data, "fetch_yahoo_actions", lambda: []), \\
+     mock.patch.object(pd.Timestamp, "now", classmethod(lambda cls, tz=None: cls("2026-12-15T18:30", tz="UTC").tz_convert(tz))), \\
      mock.patch.object(run_cycle, "refresh_scorecard_report", lambda *a, **k: 0), \\
      mock.patch.object(run_cycle, "cycle", side_effect=AssertionError("không có phiên mới: không chạy vòng")):
     for source in ("store", "live"):
