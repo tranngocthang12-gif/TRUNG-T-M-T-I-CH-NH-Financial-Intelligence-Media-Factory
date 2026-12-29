@@ -348,5 +348,167 @@ class ReviewRightsSliceTests(unittest.TestCase):
         self.assertEqual(inner["evidence"]["PREDICTIONS"]["F_OUT_NP"][1], "SUPPORTED")
         self.assertEqual(inner["causal_attribution"], "NOT_IDENTIFIED")
 
+
+class L0_KiemTraTruocKhiGhi(unittest.TestCase):
+    """ADR-0062 §§2–3, gói L0 của ADR-0064: lượt bị từ chối bằng ngoại lệ không để lại dấu ở sổ nào.
+
+    Mức tăng luôn viết theo thứ tự V3 / Slice / khóa. Ca công khai, không phải đề kín."""
+
+    TANG = {"P1": (1, 1, 1), "N08": (1, 1, 0), "N01": (0, 1, 0)}      # khi không có bit lỗi nào
+
+    @classmethod
+    def setUpClass(cls):
+        cls.w = World(decide=False)
+        cls.n01 = World(decide=False, entry_kw={"drop": [F.ENTRY_SESSIONS[2]]})
+
+    def lat_cat(self, *, dang_ky=True, dem=None, w=None):
+        w = w or self.w
+
+        def ev(*a, **k):
+            dem.append("evaluator")
+            return evaluate_case(*a, **k)
+
+        sl = S.Slice(store=w.store, template=TEMPLATE, policy=POLICY, evaluate_case=evaluate_case if dem is None else ev,
+                     enabled=F.FULL, policy_pin=POLICY_PIN)
+        if dang_ky:
+            sl.register_hypothesis(w.h)
+        return sl
+
+    def goi(self, sl, duong="P1", *, d=False, khoa_la=None, h=None):
+        nguon = self.n01 if duong == "N01" else self.w
+        bundle, decl = dict(nguon.bundle), copy.deepcopy(nguon.decl)
+        if khoa_la is not None:
+            bundle["catalog_versions"] = {**bundle["catalog_versions"], khoa_la: b""}
+        if d:
+            decl["price"]["value"] = float("nan")
+        args = dict(self.w.args, fy=("2024-01-01", "2024-12-31") if duong == "N08" else F.FY)
+        return sl.decide(k5_bundle=bundle, declaration=decl, mapping=nguon.mapping, hypothesis=h or self.w.h, **args)
+
+    @staticmethod
+    def so(sl):
+        """Nguyên trạng ba sổ: danh sách, đầu chuỗi, sổ đăng ký và bản đồ khóa, kể cả thứ tự."""
+        lg = sl.ledger
+        return {"v3": list(sl.v3_log.entries), "v3_chain": sl.v3_log.chain,
+                "slice": list(sl.slice_log.entries), "slice_chain": sl.slice_log.chain,
+                "dang_ky": list(lg.versions.items()), "khoa": [(k, list(v)) for k, v in lg.locked.items()],
+                "con": [(k, list(v)) for k, v in lg.children.items()]}
+
+    def nem_va_giu_so(self, sl, loai, thong_bao, *a, **k):
+        truoc = self.so(sl)
+        with self.assertRaisesRegex(loai, thong_bao) as cm:
+            self.goi(sl, *a, **k)
+        self.assertIs(type(cm.exception), loai)
+        self.assertEqual(self.so(sl), truoc)
+
+    def test_L0_01_A_thieu_dang_ky_khong_ghi_va_khong_muon_dau_cua_luot_khac(self):
+        w = World()
+        w.slice = self.lat_cat(dang_ky=False, w=w)
+        self.nem_va_giu_so(w.slice, ValueError, "^unknown hypothesis$")
+        # Cặp do Slice trước đó, có đăng ký, trả về không được chấm nhờ dấu của lượt đã ném lỗi ở Slice này.
+        pm = w.pm()
+        self.assertEqual(pm["slice_authenticity"]["retained_lock"], "LOCK_NOT_IN_RETAINED_LOG")
+        self.assertFalse(pm["grading_eligible"])
+
+    def test_L0_02_A_roi_dang_ky_chay_lai_chi_co_mot_dau(self):
+        sl = self.lat_cat(dang_ky=False)
+        self.nem_va_giu_so(sl, ValueError, "^unknown hypothesis$")
+        sl.register_hypothesis(self.w.h)
+        rec, v3rec = self.goi(sl)
+        sau = self.so(sl)
+        self.assertEqual((sau["v3"], sau["slice"]), ([v3rec["lock_sha256"]], [rec["lock_sha256"]]))
+        self.assertEqual(sau["khoa"], [(self.w.h.id, [v3rec["lock_sha256"]])])
+
+    def test_L0_03_B_khoa_danh_muc_lan_kieu_khong_ghi(self):
+        for duong in ("P1", "N08", "N01"):
+            with self.subTest(duong=duong):
+                self.nem_va_giu_so(self.lat_cat(), TypeError, "not supported between", duong, khoa_la=1)
+
+    def test_L0_04_khoa_surrogate_hong_luc_ma_hoa_toan_ban_khong_ghi(self):
+        self.nem_va_giu_so(self.lat_cat(), UnicodeEncodeError, "surrogates not allowed", khoa_la="\ud800")
+
+    def mot_hang(self, sl, dem, duong, d, b, h):
+        """Chạy một trong 24 tổ hợp trên `sl`, so cách kết thúc, đường đi và cả ba sổ. Trả 'TRA' hoặc 'NEM'."""
+        from unittest import mock
+        from decision_support.q0607.paper import chain_of
+        truoc, loi, tra = self.so(sl), None, None
+        dem.clear()
+        with mock.patch.object(S, "run_k5", wraps=S.run_k5) as k5, \
+                mock.patch.object(sl.desk, "decide", wraps=sl.desk.decide) as ban:
+            try:
+                tra = self.goi(sl, duong, d=d, khoa_la=1 if b else None)
+            except Exception as exc:              # noqa: BLE001 - loại lỗi được so ngay dưới
+                loi = exc
+        sau, vao_v3 = self.so(sl), not d and duong != "N01"
+        self.assertEqual((k5.call_count, ban.call_count), (int(not d), int(vao_v3)))
+        self.assertEqual(bool(dem), vao_v3 and duong == "P1")
+        nem = None if d else TypeError if b else ValueError if h and duong == "P1" else None
+        self.assertIs(type(loi), type(None) if nem is None else nem)
+        if nem is not None or d:
+            self.assertEqual(sau, truoc)
+            if d:
+                self.assertEqual((tra[0]["status"], tra[0]["appended"], tra[1]), ("INPUT_NOT_CANONICAL", False, None))
+            return "TRA" if d else "NEM"
+        rec, v3rec = tra
+        v3, lat, khoa = self.TANG[duong]
+        self.assertEqual(v3rec is not None, bool(v3))
+        self.assertEqual(sau["v3"], truoc["v3"] + ([v3rec["lock_sha256"]] if v3 else []))
+        self.assertEqual(sau["slice"], truoc["slice"] + [rec["lock_sha256"]] * lat)
+        self.assertEqual((sau["v3_chain"], sau["slice_chain"]), (chain_of(sau["v3"]), chain_of(sau["slice"])))
+        self.assertEqual((sau["dang_ky"], sau["con"]), (truoc["dang_ky"], truoc["con"]))
+        cu = dict(truoc["khoa"])
+        if khoa:
+            cu[self.w.h.id] = cu.get(self.w.h.id, []) + [v3rec["lock_sha256"]]
+        self.assertEqual(sau["khoa"], list(cu.items()))
+        self.assertEqual(rec["status"], "PAPER_QUALIFIED_SYNTHETIC_ONLY" if khoa else "NOT_QUALIFIED")
+        return "TRA"
+
+    def test_L0_05_du_24_to_hop_tren_so_trong_va_so_co_tien_to(self):
+        from dataclasses import replace
+        khac = replace(self.w.h, mechanism="Giả thuyết khác, chỉ để tạo tiền tố (synthetic)")
+        for tien_to in (False, True):
+            ket = []
+            for h in (False, True):
+                dem = []
+                chung = self.lat_cat(dang_ky=not h, dem=dem)
+                if tien_to:                       # tiền tố do lượt gọi công khai tạo, gồm dấu trùng với hàng sẽ chạy
+                    chung.register_hypothesis(khac)
+                    self.goi(chung, h=khac)
+                    for duong in ("N08", "N01") if h else ("P1", "N08", "N01"):
+                        self.goi(chung, duong)
+                for duong, d, b in ((x, d, b) for x in ("P1", "N08", "N01") for d in (False, True) for b in (False, True)):
+                    with self.subTest(tien_to=tien_to, duong=duong, D=d, B=b, H=h):
+                        ket.append("LECH")
+                        sl = chung if tien_to else self.lat_cat(dang_ky=not h, dem=dem)
+                        ket[-1] = self.mot_hang(sl, dem, duong, d, b, h)
+            with self.subTest(tien_to=tien_to, tong=True):
+                self.assertEqual((ket.count("TRA"), ket.count("NEM")), (17, 7))
+
+    def test_L0_06_gia_thuyet_thieu_don_vi_van_do_V3_tu_choi(self):
+        from dataclasses import replace
+        f0, *con_lai = self.w.h.falsifiers
+        h = replace(self.w.h, falsifiers=(replace(f0, unit=None), *con_lai))
+        sl = self.lat_cat(dang_ky=False)
+        sl.register_hypothesis(h)
+        rec, v3rec = self.goi(sl, h=h)
+        self.assertEqual(rec["status_reasons"], ["V3_NOT_QUALIFIED"])
+        self.assertIn("HYPOTHESIS_DEPENDENCY:FALSIFIER_UNTYPED:" + f0.id, v3rec["q06_gate"]["reasons"])
+        self.assertEqual((len(sl.v3_log.entries), len(sl.slice_log.entries), sl.ledger.locked), (1, 1, {}))
+
+    def test_L0_07_ban_quyet_dinh_giu_co_log_va_phat_lai_hau_kiem_khong_ghi(self):
+        w = World()
+        ctx = w.v3rec["decision_context"]
+        kw = dict(entity=ctx["entity"], market=Market(**ctx["market"]), decision_at=ctx["decision_at"],
+                  valid_until=ctx["valid_until"], fy=tuple(ctx["fy"]), scope=ctx["scope"], hypothesis=w.h,
+                  code_identity=ctx["code_identity"])
+        truoc = self.so(w.slice)
+        self.assertEqual(w.slice.desk.decide(**kw, log=False), w.v3rec)
+        self.assertEqual(w.slice.desk.replay_from_record(w.v3rec, w.h)[0], "VERIFIED")
+        self.assertTrue(w.pm()["grading_eligible"])
+        self.assertEqual(self.so(w.slice), truoc)
+        ban = self.lat_cat().desk
+        self.assertEqual(ban.decide(**kw), w.v3rec)                    # gọi thẳng, mặc định vẫn ghi đúng một dấu
+        self.assertEqual(ban.record_log.entries, [w.v3rec["lock_sha256"]])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

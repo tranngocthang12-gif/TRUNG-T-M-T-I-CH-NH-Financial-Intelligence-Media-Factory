@@ -478,9 +478,10 @@ class Slice:
         reasons, v3, v3rec = [], None, None
         if gate["status"] != GATE_OK:
             reasons.append("MARKET_GATE_BLOCKED")        # không gọi evaluator, không khóa V3
-        else:
+        else:                                            # ADR-0062 §2: chỉ tính, chưa nối sổ (log=False)
             v3rec = self.desk.decide(entity=entity, market=market, decision_at=decision_at, valid_until=valid_until,
-                                     fy=tuple(fy), scope=scope, hypothesis=hypothesis, code_identity=self.code_identity())
+                                     fy=tuple(fy), scope=scope, hypothesis=hypothesis, code_identity=self.code_identity(),
+                                     log=False)
             if v3rec["decision_context"]["market"] != asdict(market):
                 reasons.append("V3_MARKET_NOT_LOCKED_AS_GATED")
             v3 = {"lock_sha256": v3rec["lock_sha256"], "intent": v3rec["intent"], "qualified": v3rec["qualified"],
@@ -498,9 +499,12 @@ class Slice:
                "market_gate": gate, "v3": v3, "status": NOT_QUALIFIED if reasons else QUALIFIED,
                "status_reasons": sorted(set(reasons)), "limits": dict(LIMITS)}
         rec["lock_sha256"] = jsha(rec)
-        self.slice_log.append(rec)
+        # Bản Slice đã dựng xong. Bước khóa còn có thể từ chối nên đứng trước hai lần nối sổ; lỗi tới đây chưa ghi gì.
         if rec["status"] == QUALIFIED:
             self.ledger.lock(hypothesis.id, v3rec["lock_sha256"])
+        if v3rec is not None:
+            self.desk.record_log.append(v3rec)
+        self.slice_log.append(rec)
         return rec, v3rec
 
     def postmortem(self, *, slice_record, v3_record, hypothesis, review_at, retained_k5_bundle, declaration, mapping,
