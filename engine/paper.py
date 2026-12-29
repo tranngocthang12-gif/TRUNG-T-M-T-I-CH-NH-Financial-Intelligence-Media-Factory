@@ -4,7 +4,8 @@ cổ tức cổ phiếu/chia tách → nhân số cổ phiếu; cổ tức tiề
 Phiên khóa biên độ (ADR-0008): mã đóng cửa sát giá trần thì lệnh mua KHÔNG khớp, sát giá sàn thì lệnh bán KHÔNG khớp;
 lệnh đó giữ lại và thử lại phiên sau. "Sát" = biến động phiên ≥ LOCK_SHARE × biên độ của mã hôm đó (adjust.limits).
 Phiên mã không có giá (kho không có dòng giá gốc với khối lượng > 0; ADR-0016, QĐ-11a mục 1): không mua, không bán mã đó, ghi
-UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Định giá sổ vẫn dùng giá điền tiếp.
+UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá điền tiếp thì
+phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt mục tiêu mới, giữ lệnh chờ.
 
 Cổng rủi ro trước khi mua (R1a, QĐ-5 của ADR-0016; engine/risk_gate.py), gọi ở hai thời điểm:
   - lúc ra quyết định, với các vị thế sẽ còn giữ sau kỳ (mã đang giữ thuộc mục tiêu): FAIL thì mục tiêu là TOÀN BỘ vị thế đang
@@ -239,6 +240,7 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
     start = {"date": st.get("last_date"), "positions": dict(st["positions"]), "cash": st["cash"]}
     dd = _dd_state(st, P)
     apply_corporate_actions(st, events, as_of, d)
+    unpriced = sorted(t for t in st["positions"] if pd.isna(px.get(t)))        # không định giá được; cũng không khớp được
     st["last_date"] = d
     # R1b: đo sụt giảm mọi phiên chưa đo tới as_of, TRƯỚC khi khớp lệnh; khóa ở phiên đầu tiên chạm ngưỡng
     breach, unverified = _measure_drawdown(dd, start, events, as_of, lim)
@@ -275,7 +277,7 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
         traded = False
         up, down = locked(close, as_of)
         blocked = []
-        stale = _no_price(as_of, [*st["positions"], *target])
+        stale = _no_price(as_of, [*st["positions"], *target]) | set(unpriced)
         sells = [t for t in st["positions"] if t not in target]
         liq = bool(st.get("risk_lock")) and bool(sells)        # R1b: thanh lý khi khóa, theo giới hạn thanh khoản (O-R)
         if liq:
@@ -330,8 +332,8 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
             st["costs_paid"] += cost; traded = True
             _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t, "side": "SELL", "quantity": sh,
                                          "price": round(p, 2), "fees": round(cost, 0)})
-        nav = st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
-        buys = [t for t in target if t not in st["positions"] and pd.notna(px.get(t))]
+        nav = np.nan if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
+        buys = [t for t in target if t not in st["positions"] and pd.notna(px.get(t)) and not unpriced]
         per = nav / max(1, len(target)) * 0.995
         refused = set()
         if buys and st.get("risk_lock"):    # R1b: khóa sụt giảm còn: không mua mã nào, không cần xét cổng R1a
@@ -371,20 +373,26 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
                                                       + "; ".join(notes)})
         # Còn lệnh chưa khớp vì khóa biên độ hay phiên không có giá → thử lại phiên sau, với các mã của mục tiêu mà cổng chưa
         # từ chối ở phiên này.
-        st["pending"] = [t for t in target if t not in refused] if blocked else None
+        st["pending"] = [t for t in target if t not in refused] if blocked or unpriced else None
         st["last_rebalance"] = d
         st["n_rebalance"] += int(traded)
     lock = st.get("risk_lock")
     if lock and lock.get("liquidation") == "PENDING" and not st["positions"]:
         lock["liquidation"], lock["liquidated_on"] = "DONE", d
     # 2) Định giá cuối phiên
-    nav = st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
-    _append("paper/nav.csv", {"date": d, "nav": round(nav, 0), "cash": round(st["cash"], 0),
-                              "n_positions": len(st["positions"])})
+    nav = np.nan if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
+    if not unpriced:
+        _append("paper/nav.csv", {"date": d, "nav": round(nav, 0), "cash": round(st["cash"], 0),
+                                  "n_positions": len(st["positions"])})
     # 3) Quyết định cho phiên sau
     pos = udates.get_loc(pd.Timestamp(as_of))
     due = st["last_rebalance"] is None or pos - udates.get_loc(pd.Timestamp(st["last_rebalance"])) >= P["rebalance_days"]
     decision = None
+    if unpriced:
+        decision = {"date": d, "action": "NAV_UNPRICED", "targets": "",
+                    "models": f"mã đang giữ không có giá để định giá: {', '.join(unpriced)} — không ghi NAV, không mua, không đặt "
+                              f"mục tiêu mới, giữ lệnh chờ"}
+        _append("paper/decisions.csv", decision)
     if unverified is not None:          # R1b: mỗi lần chạy không đo được ghi một quyết định
         decision = {"date": d, "action": "DRAWDOWN_UNVERIFIED", "targets": "",
                     "models": f"phiên {unverified[0]}: {unverified[1]} — không mở vị thế mới, không ép bán; lần chạy sau đo "
@@ -413,7 +421,7 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
         _append("paper/decisions.csv", decision)
     elif lock:
         pass                            # khóa: không chấm mô hình; mục tiêu rỗng đã đặt ở trên
-    elif due:
+    elif due and not unpriced:          # không có NAV thì chưa quyết định được: kỳ vẫn đến hạn ở phiên sau
         active = [k for k, v in reg.items() if v["state"] == "ACTIVE"]
         p = preds_today[preds_today.model_id.isin(active)] if len(preds_today) else preds_today
         if len(active) and len(p):

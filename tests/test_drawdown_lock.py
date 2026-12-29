@@ -736,3 +736,65 @@ def test_liquidation_waits_when_the_session_has_no_volume(env):
     assert "khối lượng lớn hơn 0" in decs[decs.action == "LIQUIDATION_PENDING"].models.item()
     _, st = _run(home, 27, raw)
     assert _csv(home, "trades.csv").side.tolist()[-1] == "SELL"
+
+
+# ---------- 10. mã đang giữ không định giá được (TTC-GD1-Q05 vòng sửa 2, C3) ----------
+
+def _gap_book(env, tickers=("A", "B"), **state):
+    """Kho thiếu giá A từ D[20]; bảng close điền tiếp tối đa 5 phiên như load_market, nên từ D[25] A không có giá."""
+    raw = _prices(tickers=tickers)
+    home = _home(env, raw, skip={(d, "A") for d in D[20:28]})
+    close = raw.copy()
+    close.loc[IDX[25]:IDX[27], "A"] = np.nan
+    _state(home, D[24], **state)
+    return home, close
+
+
+def test_a_session_that_cannot_be_valued_writes_no_nav_and_keeps_the_orders(env):
+    home, close = _gap_book(env, tickers=SIX, pending=["B", "C", "D", "E", "F"])
+    for i in (25, 26, 27):
+        dec, st = _run(home, i, close)
+        assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == ["B", "C", "D", "E", "F"]
+    assert _csv(home, "nav.csv").empty and set(_csv(home, "trades.csv").side) == {"UNFILLED_NO_PRICE"}
+    decs = _csv(home, "decisions.csv")
+    rows = decs[decs.action == "NAV_UNPRICED"]
+    assert rows.date.tolist() == D[25:28] and rows.models.str.contains(r"\bA\b").all()
+    assert set(decs.action) == {"NAV_UNPRICED", "DRAWDOWN_UNVERIFIED"}
+    _, st = _run(home, 28, close)                                # A có giá lại: định giá được, lệnh bán chờ khớp một lần
+    nav, trd = _csv(home, "nav.csv"), _csv(home, "trades.csv")
+    assert nav.date.tolist() == [D[28]] and nav.nav.notna().all()
+    assert trd[trd.side == "SELL"][["date", "asset"]].values.tolist() == [[D[28], "A"]] and "A" not in st["positions"]
+
+
+def test_buy_orders_survive_when_the_unpriced_holding_is_itself_a_target(env):
+    home, close = _gap_book(env, tickers=SIX, pending=list(SIX))         # A đang giữ và vẫn thuộc mục tiêu: không có lệnh bán chờ
+    _, st = _run(home, 25, close)
+    assert st["pending"] == list(SIX) and st["positions"] == {"A": SH0} and _csv(home, "trades.csv").empty
+
+
+def test_no_new_target_is_set_while_a_holding_has_no_price(env):
+    home, close = _gap_book(env, last_rebalance=None)            # đến kỳ tái cơ cấu đúng phiên không định giá được
+    reg = {"m": {"state": "ACTIVE", "backtest": {"ic_t": 4.0}}}
+    preds = pd.DataFrame({"date": D[25], "model_id": "m", "ticker": ["A", "B"], "score": [0.1, 0.9]})
+    _, st = _run(home, 25, close, reg=reg, preds=preds)
+    assert st["pending"] is None and st["last_rebalance"] is None        # kỳ vẫn đến hạn: quyết định lại khi định giá được
+    assert not set(_csv(home, "decisions.csv").action) & {"REBALANCE", "RISK_GATE_FAIL", "NO_ACTION_CASH"}
+
+
+def test_liquidation_and_frozen_sessions_also_write_no_empty_nav(env):
+    home, close = _gap_book(env)
+    _, st = _run(home, 25, close, frozen=True)
+    lock = {"since": D[24], "detected_on": D[24], "drawdown": 0.16, "peak": 1e9, "nav": 8.4e8, "threshold": 0.15,
+            "max_exit_days": 3, "exit_sessions": 0, "liquidation": "PENDING"}
+    _state(home, D[25], pending=[], risk_lock=lock)
+    _, st = _run(home, 26, close)
+    assert _csv(home, "nav.csv").empty and _csv(home, "decisions.csv").action.tolist().count("NAV_UNPRICED") == 2
+    assert st["positions"] == {"A": SH0} and st["pending"] == [] and st["risk_lock"]["liquidation"] == "PENDING"
+
+
+def test_a_holding_missing_from_the_price_table_does_not_stop_the_run(env):
+    home, close = _gap_book(env, pending=[])
+    _, st = _run(home, 28, close.drop(columns="A"))              # mã rời config.universe khi còn giữ: kho có giá, bảng thì không
+    assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == [] and _csv(home, "nav.csv").empty
+    assert _csv(home, "trades.csv").side.tolist() == ["UNFILLED_NO_PRICE"]
+    assert "NAV_UNPRICED" in _csv(home, "decisions.csv").action.tolist()
