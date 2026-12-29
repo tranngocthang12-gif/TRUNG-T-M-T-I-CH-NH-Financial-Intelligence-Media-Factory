@@ -74,6 +74,15 @@ def _number(x):
     except OverflowError:
         return np.nan
 
+def _days(x):
+    """Cot ngay → 0 gio cua ngay do, kieu datetime64[ns]. O khong doc duoc hay ngoai mien ns (1677, 2262) → NaT; ingest bao loi.
+    Quy ve giay truoc khi cat gio: cat gio ngay tren kieu ns o sat bien thi so tran am tham sang dau kia."""
+    try:
+        d = pd.to_datetime(x, errors="coerce").dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
+    except (AttributeError, TypeError, ValueError) as e:
+        raise RuntimeError(f"cột ngày không đọc được: {str(e)[:200]}") from e
+    return d.where((d >= pd.Timestamp("1677-09-22")) & (d <= pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
+
 def _norm(q, t):
     """Chuan hoa bang gia tu moi nguon ve cot date/open/high/low/close/volume."""
     if q is None or len(q) == 0:
@@ -90,14 +99,17 @@ def _norm(q, t):
     if not all(c in q.columns for c in need):
         raise RuntimeError(f"thieu cot, nhan duoc {list(q.columns)}")
     q = q[need].copy()
-    if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
+    q["date"] = _days(q["date"])                # truoc moi nhanh bo bang: ngay hong phai thanh loi, khong bi bo im lang
+    lost, empty = int(q["date"].isna().sum()), q["close"].isna().all()
+    if lost and (empty or lost == len(q)):      # khong con dong nao dung duoc: bao loi, hoi nguon ke tiep
+        raise RuntimeError(f"{lost} dòng không đọc được ngày; {'cả bảng thiếu giá đóng cửa' if empty else 'không còn dòng nào có ngày'}")
+    if empty:                                   # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
         return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
-    q["date"] = pd.to_datetime(q["date"]).dt.tz_localize(None).dt.normalize()
     for c in need[1:]:                          # cot so thuan cua numpy giu nguyen kieu; kieu khac: tung o
         if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iuf"):
             q[c] = [_number(x) for x in q[c]]
     if q["close"].isna().all():
-        raise RuntimeError("khong co gia dong cua nao la so")
+        raise RuntimeError("khong co gia dong cua nao la so" + (f"; {lost} dòng không đọc được ngày" if lost else ""))
     q["ticker"] = t
     return q
 
@@ -127,6 +139,15 @@ def ingest_tickers():
             out.append(t)
     return out
 
+def _new_tickers(store):
+    """Mã được tải mà kho (không rỗng) chưa có dòng nào. Robot không tự nạp: nối lịch sử của mã mới vào kho đang chạy cần lệnh nạp
+    riêng. Kho rỗng: không mã nào là mã mới."""
+    have = set(store["ticker"])
+    return [t for t in ingest_tickers() if t not in have] if have else []
+
+def _new_ticker_error(t):
+    return {"ticker": t, "source": "kho", "error": f"{t}: mã mới cần lệnh nạp riêng; kho chưa có dòng nào của mã, không hỏi nguồn, chưa ghi"}
+
 def _unannounced_days():
     """Các ngày data/trading_calendar.csv ghi source_id = CHUA_CO_THONG_BAO. Không có tệp hay cột nguồn: rỗng."""
     from . import risk_gate                     # risk_gate không import data: import tại chỗ, không tạo vòng
@@ -143,12 +164,16 @@ def _accept_sessions(new, store):
        lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không hữu hạn hay ≤ 0, khối lượng không hữu hạn hay < 0, ngày trước
        data.start: không ghi, không làm bằng chứng.
     2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi
-       ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của mã
-       trong kho. Mã chưa có dòng nào: mốc là ngày muộn hơn giữa ngày cuối của cả kho và ngày liền trước dòng đầu tiên nguồn trả
-       (kể cả dòng hỏng, trừ ngày trước data.start), nên phiên trước ngày niêm yết và lịch sử cũ khuyết phiên không làm mã đứng.
-       Kho rỗng: thay ngày cuối của kho bằng ngày trước ngày đầu của lịch; không có tệp lịch thì không đòi nối liền.
+       ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của chính
+       mã trong kho. Kho đã có dữ liệu mà mã chưa có dòng nào: loại mã đó trước khi xét, không làm bằng chứng cho mã khác
+       (_new_tickers). Kho rỗng: mốc là ngày muộn hơn giữa ngày trước ngày đầu của lịch và ngày liền trước dòng đầu tiên nguồn trả
+       (kể cả dòng hỏng, trừ ngày trước data.start); không có tệp lịch thì không đòi nối liền.
     Xét từng ngày theo thứ tự tăng: bằng chứng của một ngày chỉ phụ thuộc các ngày trước nó. Mỗi lần chặn là một lỗi nêu ngày."""
     from . import risk_gate
+    known = new["ticker"].isin(set(store["ticker"])) | (len(store) == 0)
+    errors, new = [_new_ticker_error(t) for t in new.loc[~known, "ticker"].unique()], new[known]
+    if new.empty:
+        return new, errors
     new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
     px, v, bad = new[["open", "high", "low", "close"]], new["volume"], {}          # bad: (mã, ngày) không dùng được → lý do
     early = new["date"] < pd.Timestamp(CFG["data"]["start"])
@@ -160,7 +185,7 @@ def _accept_sessions(new, store):
     last = store.groupby("ticker")["date"].max().to_dict()
     traded = set(store.loc[store["volume"] > 0, "date"])
     cal, day = risk_gate.load_calendar(config.ROOT), pd.Timedelta(days=1)
-    whole = store["date"].max() if len(store) else pd.Timestamp(min(cal)) - day if cal else pd.Timestamp.max
+    whole = pd.Timestamp(min(cal)) - day if cal else pd.Timestamp.max              # chỉ dùng khi kho rỗng
     first = (new[~early].groupby("ticker")["date"].min() - day).to_dict()
     mark = {t: last[t] if t in last else max(whole, first.get(t, whole)) for t in vol}
     sessions = set(risk_gate._future_sessions(min([*first.values(), *mark.values()]), new["date"].max(), cal)) if first else set()
@@ -191,7 +216,7 @@ def _accept_sessions(new, store):
             text = bad.get((t, d)) or "khối lượng 0, " + ("chưa có mã nào giao dịch" if d not in traded else
                                                           "nguồn chưa trả phiên muộn hơn có giao dịch của mã")
             why.setdefault((d, text + "; chưa ghi"), []).append(t)
-    unannounced, errors = _unannounced_days() if why else set(), []
+    unannounced = _unannounced_days() if why else set()
     for (d, text), ts in sorted(why.items()):
         later = sorted({x for t in ts if held.get(t) == d for x in vol[t] if x > d})
         if later:
@@ -208,14 +233,18 @@ def ingest(end=None):
     Chi nhan dong cua ngay lich VN (UTC+7) DA QUA tinh theo dong ho cua lo (`now`): dong cua hom nay (phien chua xong) va
     cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon.
     Truoc khi ghi con hai cong cua _accept_sessions: dong khoi luong 0 chua ro, va phien khong noi lien; ngay bi chan nam trong
-    `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`."""
+    `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`. Ma chua co dong nao trong kho dang chay: khong hoi
+    gia, khong hoi su kien quyen, mot loi neu ma (_new_tickers)."""
     store = load_store()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
     vn_today = (now + pd.Timedelta(hours=7)).normalize()
     end = (end or dt.date.today()).isoformat()
     sources = list(CFG["data"]["sources"])
-    frames, errors, no_new = [], [], []
+    fresh = _new_tickers(store)
+    frames, errors, no_new = [], [_new_ticker_error(t) for t in fresh], list(fresh)
     for t in ingest_tickers():
+        if t in fresh:
+            continue
         last = store.loc[store.ticker == t, "date"].max() if len(store) else pd.NaT
         start = (last + pd.Timedelta(days=1)).date().isoformat() if pd.notna(last) else CFG["data"]["start"]
         if start > end:
@@ -258,14 +287,17 @@ def ingest(end=None):
 ingest_vnstock = ingest          # ten cu, giu de tuong thich
 
 def fetch_yahoo_actions():
-    """Tai lai TOAN BO lich su co tuc tien / chia tach tu Yahoo (du lieu dan xuat, ghi de moi lan, ghi ngay tai)."""
+    """Tai lai TOAN BO lich su co tuc tien / chia tach tu Yahoo (du lieu dan xuat, ghi de moi lan, ghi ngay tai).
+    Khong hoi ma moi chua duoc nap (_new_tickers): ingest da bao loi cua ma do."""
     try:
         import yfinance as yf
     except Exception as e:
         return [{"ticker": "*", "source": "yahoo_actions", "error": f"khong co yfinance ({e})"}]
     now = pd.Timestamp.now(tz="UTC").tz_localize(None).isoformat()
-    rows, errors = [], []
+    rows, errors, fresh = [], [], _new_tickers(load_store())
     for t in ingest_tickers():
+        if t in fresh:
+            continue
         try:
             a = yf.Ticker(f"{t}.VN").actions
         except Exception as e:
