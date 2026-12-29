@@ -798,3 +798,48 @@ def test_a_holding_missing_from_the_price_table_does_not_stop_the_run(env):
     assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == [] and _csv(home, "nav.csv").empty
     assert _csv(home, "trades.csv").side.tolist() == ["UNFILLED_NO_PRICE"]
     assert "NAV_UNPRICED" in _csv(home, "decisions.csv").action.tolist()
+
+
+def _store_unreadable_in(monkeypatch, *callers):
+    """Đọc kho ném lỗi khi nơi gọi có tên trong `callers`; không nêu tên nào thì mọi lần đọc đều lỗi."""
+    real = data.load_store
+
+    def load_store(root=None):
+        if not callers or sys._getframe(1).f_code.co_name in callers:
+            raise OSError("đọc kho hỏng")
+        return real(root)
+    monkeypatch.setattr(data, "load_store", load_store)
+
+
+@pytest.mark.parametrize("callers", [("_no_price",), ()])
+def test_an_unreadable_store_finishes_the_session_without_a_fill(env, monkeypatch, callers):
+    raw = _prices()
+    home = _home(env, raw)
+    _state(home, D[25], pending=[])
+    with monkeypatch.context() as m:
+        _store_unreadable_in(m, *callers)
+        _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[["asset", "side", "quantity"]].values.tolist() == [["A", "UNFILLED_NO_PRICE", "0"]]
+    assert st["last_date"] == D[26] and st["pending"] == [] and st["positions"] == {"A": SH0} and st["cash"] == CASH0
+    _, st = _run(home, 27, raw)                                  # đọc được lại: khớp một lần, mỗi phiên đo đúng một dòng
+    assert _csv(home, "trades.csv").side.tolist() == ["UNFILLED_NO_PRICE", "SELL"] and st["positions"] == {}
+    assert _csv(home, "drawdown.csv").date.tolist() == [D[26], D[27]]
+
+
+def test_a_buy_that_passed_the_gate_waits_when_the_store_cannot_be_read(env, monkeypatch):
+    raw = _prices(tickers=SIX)
+    home = _home(env, raw)
+    _state(home, D[25], positions={}, cash=1_000_000_000.0, pending=list(SIX))
+    with monkeypatch.context() as m:
+        _store_unreadable_in(m, "_no_price")
+        _, st = _run(home, 26, raw)
+    assert set(_csv(home, "trades.csv").side) == {"UNFILLED_NO_PRICE"} and st["pending"] == list(SIX) and st["positions"] == {}
+
+
+def test_a_price_needs_a_finite_positive_close_and_volume(env):
+    rows = {"A": (10_000.0, 5.0), "B": (0.0, 5.0), "C": (np.inf, 5.0), "D": (np.nan, 5.0), "E": (10_000.0, 0.0), "F": (10_000.0, np.inf)}
+    data.save_store(pd.DataFrame([{"date": D[0], "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": v,
+                                   "observed_at": "2026-04-20", "source": "fixture"} for t, (p, v) in rows.items()],
+                                 columns=data.COLS), root=env)
+    assert paper._no_price(D[0], [*rows, "G"]) == set("BCDEFG")

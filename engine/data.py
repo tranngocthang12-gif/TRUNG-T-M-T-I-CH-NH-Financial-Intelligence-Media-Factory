@@ -84,6 +84,7 @@ def _norm(q, t):
         raise RuntimeError(f"thieu cot, nhan duoc {list(q.columns)}")
     q = q[need].dropna(subset=["close"])
     q["date"] = pd.to_datetime(q["date"]).dt.tz_localize(None).dt.normalize()
+    q[need[1:]] = q[need[1:]].apply(pd.to_numeric, errors="coerce")      # khong phai so thanh NaN; _accept_sessions chan
     q["ticker"] = t
     return q
 
@@ -126,15 +127,19 @@ def _accept_sessions(new, store):
     1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
        giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn có khối lượng > 0. Có giao dịch: một dòng khối lượng > 0 đã
        nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
-       lại. Hai dòng khác nhau cho cùng (ngày, mã): không ghi dòng nào.
+       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không hữu hạn hay ≤ 0, khối lượng không hữu hạn hay < 0, ngày trước
+       data.start: không ghi, không làm bằng chứng.
     2. Mã đã có dòng trong kho chỉ được ghi các phiên nối liền sau ngày cuối của mã, theo risk_gate.load_calendar. Phiên D chưa
        ghi được thì không ghi ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ.
     Xét từng ngày theo thứ tự tăng: bằng chứng của một ngày chỉ phụ thuộc các ngày trước nó. Mỗi lần chặn là một lỗi nêu ngày."""
     from . import risk_gate
     new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
-    twice = new.duplicated(["ticker", "date"], keep=False)
-    clash = set(zip(new.loc[twice, "ticker"], new.loc[twice, "date"]))
-    vol = {t: dict(zip(q["date"], q["volume"].mask(twice, 0))) for t, q in new.groupby("ticker", sort=False)}
+    px, v, bad = new[["open", "high", "low", "close"]], new["volume"], {}          # bad: (mã, ngày) không dùng được → lý do
+    for mask, text in ((new.duplicated(["ticker", "date"], keep=False), "nguồn trả hai dòng khác nhau"),
+                       (~(np.isfinite(px) & (px > 0)).all(axis=1) | ~np.isfinite(v) | (v < 0), "giá hoặc khối lượng không hợp lệ"),
+                       (new["date"] < pd.Timestamp(CFG["data"]["start"]), "ngày trước data.start")):
+        bad.update(dict.fromkeys(zip(new.loc[mask, "ticker"], new.loc[mask, "date"]), text))
+    vol = {t: {d: 0 if (t, d) in bad else x for d, x in zip(q["date"], q["volume"])} for t, q in new.groupby("ticker", sort=False)}
     last = store.groupby("ticker")["date"].max().to_dict()
     traded = set(store.loc[store["volume"] > 0, "date"])
     before = min([last[t] for t in vol if t in last] + [new["date"].min() - pd.Timedelta(days=1)])
@@ -158,13 +163,13 @@ def _accept_sessions(new, store):
         if any(vol[t][d] > 0 and d > last.get(t, pd.Timestamp.min) for t in here):
             traded.add(d)
         for t in here:
-            if (t, d) not in clash and (vol[t][d] > 0 or (d in traded and d < newest[t])):
+            if (t, d) not in bad and (vol[t][d] > 0 or (d in traded and d < newest[t])):
                 continue
             drop.add((t, d))
             if d > last.get(t, pd.Timestamp.max):
                 held[t] = d
-            text = ("nguồn trả hai dòng khác nhau" if (t, d) in clash else "khối lượng 0, chưa có mã nào giao dịch"
-                    if d not in traded else "khối lượng 0, nguồn chưa trả phiên muộn hơn có giao dịch của mã")
+            text = bad.get((t, d)) or "khối lượng 0, " + ("chưa có mã nào giao dịch" if d not in traded else
+                                                          "nguồn chưa trả phiên muộn hơn có giao dịch của mã")
             why.setdefault((d, text + "; chưa ghi"), []).append(t)
     unannounced, errors = _unannounced_days() if why else set(), []
     for (d, text), ts in sorted(why.items()):
@@ -205,6 +210,8 @@ def ingest(end=None):
             except Exception as e:
                 errors.append({"ticker": t, "source": name, "error": str(e)[:300]})
         if q is not None:                        # sau khi da chon nguon: loc o day khong keo theo nguon du phong
+            if q["date"].isna().any():
+                errors.append({"ticker": t, "source": used, "error": f"{q['date'].isna().sum()} dòng không đọc được ngày; không ghi"})
             q = q[q["date"] < vn_today]
         if q is None or not len(q):
             no_new.append(t)

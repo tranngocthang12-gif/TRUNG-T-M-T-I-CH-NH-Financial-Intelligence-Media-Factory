@@ -3,9 +3,11 @@ Giá dùng là GIÁ ĐIỀU CHỈNH neo tại as_of (= giá gốc ngày as_of). 
 cổ tức cổ phiếu/chia tách → nhân số cổ phiếu; cổ tức tiền → cộng tiền (sau thuế).
 Phiên khóa biên độ (ADR-0008): mã đóng cửa sát giá trần thì lệnh mua KHÔNG khớp, sát giá sàn thì lệnh bán KHÔNG khớp;
 lệnh đó giữ lại và thử lại phiên sau. "Sát" = biến động phiên ≥ LOCK_SHARE × biên độ của mã hôm đó (adjust.limits).
-Phiên mã không có giá (kho không có dòng giá gốc với khối lượng > 0; ADR-0016, QĐ-11a mục 1): không mua, không bán mã đó, ghi
-UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá điền tiếp thì
-phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt mục tiêu mới, giữ lệnh chờ.
+Phiên mã không có giá (kho không có dòng giá đóng cửa gốc > 0 với khối lượng > 0, hoặc kho đọc lỗi; ADR-0016, QĐ-11a mục 1):
+không mua, không bán mã đó. Lệnh bán ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Lệnh mua xét cổng rủi ro R1a (dưới đây)
+trước: cổng từ chối, kể cả vì phiên đó thiếu dữ liệu thanh khoản, thì ghi UNFILLED_RISK_GATE và lệnh bị bỏ tới kỳ cân lại sau; cổng
+cho qua thì ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá
+điền tiếp thì phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt mục tiêu mới, giữ lệnh chờ.
 
 Cổng rủi ro trước khi mua (R1a, QĐ-5 của ADR-0016; engine/risk_gate.py), gọi ở hai thời điểm:
   - lúc ra quyết định, với các vị thế sẽ còn giữ sau kỳ (mã đang giữ thuộc mục tiêu): FAIL thì mục tiêu là TOÀN BỘ vị thế đang
@@ -214,10 +216,15 @@ def _liquidity(as_of, tickers, lim):
     return price, adv, why
 
 def _no_price(as_of, tickers):
-    """Các mã không có giá ở phiên as_of: kho không có dòng giá gốc với khối lượng > 0 (ADR-0016, QĐ-11a mục 1). Bảng close của
-    load_market điền tiếp giá cũ, nên có giá trong bảng không có nghĩa là phiên đó khớp được."""
-    s = data.load_store(root=ROOT)
-    return set(tickers) - set(s.loc[(s["date"] == pd.Timestamp(as_of)) & (s["volume"] > 0), "ticker"])
+    """Các mã không có giá ở phiên as_of: kho không có dòng giá đóng cửa gốc và khối lượng đều hữu hạn > 0 (ADR-0016, QĐ-11a mục
+    1). Bảng close của load_market điền tiếp giá cũ, nên có giá trong bảng không có nghĩa là phiên đó khớp được."""
+    try:
+        s = data.load_store(root=ROOT)
+        s = s[s["date"] == pd.Timestamp(as_of)]
+        v = s[["close", "volume"]].astype(float)
+        return set(tickers) - set(s.loc[(np.isfinite(v) & (v > 0)).all(axis=1), "ticker"])
+    except Exception:                                   # noqa: BLE001 — kho đọc lỗi: không mã nào khớp được phiên này
+        return set(tickers)
 
 def _exit_days(lim, lock):
     """max_exit_days đang dùng: của config nếu giới hạn hợp lệ, không thì giá trị ghi lúc khóa (có thể None)."""

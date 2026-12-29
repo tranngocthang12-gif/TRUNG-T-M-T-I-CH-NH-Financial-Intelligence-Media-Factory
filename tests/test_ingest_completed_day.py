@@ -1,8 +1,8 @@
 """Biên tiếp nhận giá theo NGÀY ĐÃ QUA (#148/7644960737, bảo trì Q05): data.ingest THẬT chỉ ghi dòng của ngày lịch VN
 (UTC+7) đã qua tính theo đồng hồ của lô; dòng của hôm nay (phiên chưa xong) và của ngày tương lai bị bỏ trước khi ghi.
-Ca 6–18 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229, vòng sửa 1 và 2): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong
+Ca 6–19 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229, vòng sửa 1 và 2): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong
 kho theo lịch phiên; dòng khối lượng 0 chỉ được ghi khi ngày đó đã có giao dịch được ghi và nguồn đã trả cho mã một phiên muộn hơn
-có giao dịch; khóa (ngày, mã) có hai dòng khác nhau thì không ghi; mỗi lần chặn phải nêu ngày trong `errors`.
+có giao dịch; khóa (ngày, mã) có hai dòng khác nhau, hay dòng có số không hợp lệ, thì không ghi; mỗi lần chặn phải nêu ngày trong `errors`.
 Nguồn giá và sự kiện quyền là hàm giả, đồng hồ lô cố định, kho tạm riêng, dữ liệu bịa; không gọi mạng, không đụng kho thật.
 Chạy: python -m tests.test_ingest_completed_day"""
 import datetime, os, pathlib, random, shutil, tempfile, types, yaml
@@ -364,6 +364,27 @@ def c18(seeds=range(50)):                              # nguồn hỏng ngẫu n
             got = store.loc[store["ticker"] == t, "date"].max()
             assert got == want, f"hạt {sd}: nguồn đã trả đúng mà {t} dừng ở {got.date()}, đáng lẽ {want.date()}"
 
+def c19():                                             # dữ liệu hỏng của một mã: mã đó chờ và báo lỗi, mã khác vẫn được ghi
+    at, inf, px = "2026-12-15 02:39:29", float("inf"), {"2026-12-11": 61.0, "2026-12-14": 64.0}
+    rest = [x for x in lines(at, *px.items()) if ",S00," not in x]
+    def undated():
+        return bars({"2026-12-11": 61.0}).drop(columns="date")            # không có ngày: chỉ mục 0 từng thành 1970-01-01
+    def broken(col, value):
+        q = bars(px); q[col] = q[col].astype(object); q.loc[0, col] = value
+        return q
+    cases = [(f"{c}={v}", broken(c, v), "2026-12-11") for c, v in (
+        ("volume", None), ("volume", "x"), ("volume", -1), ("volume", inf), ("close", 0), ("close", inf), ("close", "x"), ("open", -5),
+        ("low", float("nan")), ("high", None))]
+    cases += [("volume toàn None", bars(px).assign(volume=None), "2026-12-11"), ("không có ngày", undated(), "1970-01-01"),
+              ("ngày trống", broken("date", None).assign(date=lambda q: pd.to_datetime(q["date"])), "không đọc được ngày")]
+    for name, q, day in cases:
+        before = seed("2026-12-10"); feed(px); FEED["yahoo"]["S00"] = q
+        r = ingest(at)
+        assert added(before) == rest and r["new_rows"] == len(rest) and r["tickers_no_new_data"] == ["S00"], f"{name}: {added(before)}, {r}"
+        assert blocked(r, "S00", day) == 1 and {e["ticker"] for e in r["errors"]} == {"S00"}, f"{name}: lỗi {r['errors']}"
+        mid = disk(); feed(px); r = ingest(at)         # nguồn trả đúng: mã đó được ghi đủ
+        assert len(added(mid)) == 2 and r["errors"] == [], f"{name}: {added(mid)}, {r['errors']}"
+
 failed = []
 try:
     for name, fn in (("1 lô 02:39:29Z 12/12: nhận 11/12, bỏ 12/12 và ngày tương lai", c1),
@@ -383,7 +404,8 @@ try:
                      ("15 nguồn cập nhật dở dang (như 23/11/2026): chỉ ghi mã có số thật, lượt sau ghi nốt", c15),
                      ("16 dòng ngày nghỉ của mã này không chặn phiên của mã khác", c16),
                      ("17 hai dòng khác nhau cho cùng (ngày, mã): không ghi, không làm bằng chứng", c17),
-                     ("18 nguồn hỏng ngẫu nhiên nhiều đêm: năm tính chất của hai cổng", c18)):
+                     ("18 nguồn hỏng ngẫu nhiên nhiều đêm: năm tính chất của hai cổng", c18),
+                     ("19 dữ liệu hỏng của một mã: mã đó chờ và báo lỗi, mã khác vẫn được ghi", c19)):
         try:
             fn(); print(f"OK {name}")
         except AssertionError as e:
