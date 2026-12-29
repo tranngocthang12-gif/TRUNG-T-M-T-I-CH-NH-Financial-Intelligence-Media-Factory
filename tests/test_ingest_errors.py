@@ -36,7 +36,7 @@ assert ing["rows_by_source"] == {"yahoo": 28} and set(ing["tickers_no_new_data"]
 print(f"OK 1: ingest ghi đủ {len(ing['errors'])} lỗi theo từng mã/nguồn; 28 mã lấy từ yahoo, 2 mã không có dữ liệu mới")
 
 # Chạy vòng học qua main() đúng như GitHub Actions
-data.ingest = lambda end=None: ing
+real_ingest, data.ingest = data.ingest, lambda end=None: ing
 sys.argv = ["run_cycle", "--source", "live", "--trials", "0", "--no-llm"]
 run_cycle.main()
 st = json.loads((home / "state/ENGINE_STATE.json").read_text(encoding="utf-8"))
@@ -267,3 +267,100 @@ for name, fn in (("M01 toàn mục an toàn: byte, thứ tự, khóa, ID, RAW v�
 if NEWS.exists(): NEWS.unlink()
 facts.pd = pd
 assert not failed, f"biên tiếp nhận RSS: không đạt {failed}"
+
+# ======================================================================================================================
+# Ba lỗi cùng đường nạp giá (TTC-Q05-PR-B-NAP-GIA-20261230, C06a–C06c): data.ingest THẬT, nguồn giá giả, đồng hồ cố định,
+# kho tạm hai mã có dòng tới 28/12/2026, lượt chạy lúc 03:17 ngày 30/12 giờ Việt Nam. Không mạng, không đụng kho thật.
+from unittest import mock
+MONTH, NOW = home / cfg["data"]["store_dir"] / "2026-12.csv", pd.Timestamp("2026-12-29 20:17:00")
+PAIR, TABLES = ["S00", "S01"], {}
+
+def bars(when, close, **extra):                              # bảng một nguồn trả: cột ngày `time`, bốn giá bằng nhau
+    n = len(when)
+    return pd.DataFrame({"time": when, "open": close, "high": close, "low": close, "close": close, "volume": [1e5] * n, **extra})
+
+def yahoo_table(when, close, *symbols):                      # đúng dạng yfinance trả: cột hai tầng (Price, Ticker), ngày ở chỉ mục
+    one = bars(when, close).rename(columns=str.capitalize).set_index("Time").rename_axis("Date")
+    return pd.concat({s: one for s in symbols}, axis=1, names=["Ticker", "Price"]).swaplevel(axis=1).sort_index(axis=1)
+
+def seed_prices():
+    shutil.rmtree(home / "data", ignore_errors=True); TABLES.clear()
+    rows = pd.concat([bars(pd.to_datetime(["2026-12-25", "2026-12-28"]), [50.0, 51.0]).rename(columns={"time": "date"}).assign(
+        ticker=t, observed_at=pd.Timestamp("2026-12-28 20:17:00"), source="seed") for t in PAIR])
+    assert data.save_store(rows) == 4
+    return MONTH.read_bytes()
+
+def run_ingest(tables, sources=("yahoo",)):                  # tables: {(nguồn, mã): bảng}
+    TABLES.update(tables)
+    fetch = {n: (lambda t, s, e, n=n: TABLES.get((n, t))) for n in ("yahoo", "vnstock")}
+    with mock.patch.dict(data.CFG, universe=PAIR, data={**data.CFG["data"], "sources": list(sources)}), \
+         mock.patch.dict(data.FETCHERS, fetch), mock.patch.object(data, "fetch_yahoo_actions", lambda: []), \
+         mock.patch.object(pd.Timestamp, "now", classmethod(lambda cls, tz=None: NOW.tz_localize(tz))):
+        return real_ingest(end=NOW.date())
+
+def wrote(before):                                           # dòng nối thêm; byte cũ phải là tiền tố nguyên vẹn (ADR-0006)
+    now = MONTH.read_bytes()
+    assert now.startswith(before), "byte cũ của tệp tháng bị đổi"
+    return [",".join(x.split(",")[i] for i in (0, 1, 5, 8)) for x in now[len(before):].decode().split("\n") if x]
+
+DAY = pd.to_datetime(["2026-12-29"])
+
+def p01():                                                   # C06a: 17:00Z là 00:00 ngày hôm sau ở Việt Nam
+    utc = pd.to_datetime(["2026-12-28T17:00Z", "2026-12-29T17:00Z"])           # phiên 29/12, và phiên 30/12 chưa xong
+    for name, when in (("datetime UTC", utc), ("chuỗi ISO có Z", ["2026-12-28T17:00:00Z", "2026-12-29T17:00:00Z"]),
+                       ("giờ New York", utc.tz_convert("America/New_York")), ("giờ Việt Nam", utc.tz_convert("Asia/Ho_Chi_Minh"))):
+        before = seed_prices()
+        r = run_ingest({("yahoo", t): bars(when, [61.0, 62.0]) for t in PAIR})
+        got = wrote(before)
+        assert got == ["2026-12-29,S00,61.0,yahoo", "2026-12-29,S01,61.0,yahoo"] and r["errors"] == [], f"{name}: {got} {r['errors']}"
+
+def p02():                                                   # không có múi giờ: giữ cách cũ, lấy phần ngày trực tiếp
+    for when in (DAY, ["2026-12-29"], pd.to_datetime(["2026-12-29 17:00"]), [NOW.date()]):
+        got = data._norm(bars(when, [61.0]), "S00")["date"]
+        assert got.dt.tz is None and list(got) == list(DAY), f"{when} → {list(got)}"
+
+def p03():                                                   # C06b: bảng ghi mã khác mã đã hỏi, hay ghi lẫn mã khác, thì từ chối
+    good = yahoo_table(DAY, [71.0], "S01.VN")
+    for name, wrong in (("cột hai tầng", yahoo_table(DAY, [61.0], "S01.VN")), ("hai mã trong một bảng", yahoo_table(DAY, [61.0], "S00.VN", "S01.VN")),
+                        ("cột ticker", bars(DAY, [61.0], ticker="S01")), ("cột Symbol", bars(DAY, [61.0], Symbol="S01.VN")),
+                        ("mã trống", bars(DAY, [61.0], ticker=[None])), ("mã ở chỉ mục", bars(DAY, [61.0], ticker="S01").set_index(["time", "ticker"])),
+                        ("lẫn dòng của mã khác", bars(DAY.append(DAY), [61.0, 62.0], ticker=["S00", "S01"]))):
+        before = seed_prices()
+        r = run_ingest({("yahoo", "S00"): wrong, ("yahoo", "S01"): good})
+        assert wrote(before) == ["2026-12-29,S01,71.0,yahoo"], f"{name}: {wrote(before)}"
+        assert [(e["ticker"], e["source"]) for e in r["errors"]] == [("S00", "yahoo")] and r["tickers_no_new_data"] == ["S00"], f"{name}: {r}"
+        assert "mã khác" in r["errors"][0]["error"] and ("trống" if name == "mã trống" else "S01") in r["errors"][0]["error"], f"{name}: {r['errors']}"
+    before = seed_prices()                                   # nguồn đầu trả nhầm mã: hỏi nguồn kế tiếp, vẫn giữ lỗi
+    r = run_ingest({("yahoo", "S00"): yahoo_table(DAY, [61.0], "S01.VN"), ("vnstock", "S00"): bars(DAY, [65.0]), ("yahoo", "S01"): good},
+                   ("yahoo", "vnstock"))
+    assert wrote(before) == ["2026-12-29,S00,65.0,vnstock", "2026-12-29,S01,71.0,yahoo"] and len(r["errors"]) == 1, f"{r['errors']}"
+
+def p04():                                                   # bảng ghi đúng mã, hoặc không ghi mã nào: nhận như cũ
+    for table in (yahoo_table(DAY, [61.0], "S00.VN"), bars(DAY, [61.0]), bars(DAY, [61.0], ticker="S00"), bars(DAY, [61.0], symbol=" s00.vn ")):
+        before = seed_prices()
+        r = run_ingest({("yahoo", "S00"): table})
+        assert wrote(before) == ["2026-12-29,S00,61.0,yahoo"] and r["errors"] == [], f"{list(table.columns)}: {r['errors']}"
+
+def p05():                                                   # C06c: tệp tháng thiếu ký tự xuống dòng cuối
+    tables = {("yahoo", t): bars(DAY, [61.0]) for t in PAIR}
+    whole = seed_prices(); run_ingest(tables); want = MONTH.read_bytes()
+    assert want.startswith(whole) and want.count(b"\n") == whole.count(b"\n") + 2, "tệp đủ xuống dòng: không thêm dòng trống"
+    cut = seed_prices()[:-1]; MONTH.write_bytes(cut)
+    assert not cut.endswith(b"\n") and len(data.load_store()) == 4
+    run_ingest(tables)
+    assert MONTH.read_bytes() == want, "phải thêm đúng một ký tự xuống dòng rồi nối, không đổi byte cũ"
+    s = data.load_store()
+    assert len(s) == 6 and s["close"].tolist() == [50.0, 50.0, 51.0, 51.0, 61.0, 61.0]
+    run_ingest(tables)
+    assert MONTH.read_bytes() == want, "lượt lặp không được thêm byte"
+
+for name, fn in (("P01 (C06a) mốc giờ có múi giờ: đổi sang giờ Việt Nam rồi mới lấy ngày", p01),
+                 ("P02 mốc giờ không có múi giờ: giữ cách cũ", p02),
+                 ("P03 (C06b) bảng mang mã khác mã đã hỏi: không ghi, báo lỗi mã, hỏi nguồn kế tiếp", p03),
+                 ("P04 bảng ghi đúng mã hoặc không ghi mã: nhận như cũ", p04),
+                 ("P05 (C06c) tệp tháng thiếu xuống dòng cuối: thêm xuống dòng rồi nối, byte cũ nguyên vẹn", p05)):
+    try:
+        fn(); print(f"OK {name}")
+    except Exception as e:
+        failed.append(name[:3]); print(f"FAIL {name} — {type(e).__name__}: {str(e)[:260]}")
+assert not failed, f"đường nạp giá: không đạt {failed}"

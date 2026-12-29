@@ -57,6 +57,9 @@ def save_store(df, root=None):
     new = new.sort_values(["observed_at", "date", "ticker"], kind="stable")
     for month, g in new.groupby(new["date"].dt.strftime("%Y-%m"), sort=True):
         f = d / f"{month}.csv"
+        if f.exists() and not f.read_bytes().endswith(b"\n"):       # thieu xuong dong cuoi: them truoc, khong thi dong moi dinh vao dong cu
+            with open(f, "ab") as h:
+                h.write(b"\n")
         g.to_csv(f, mode="a", header=not f.exists(), index=False)
     return len(new)
 
@@ -75,24 +78,34 @@ def _number(x):
         return np.nan
 
 def _norm(q, t):
-    """Chuan hoa bang gia tu moi nguon ve cot date/open/high/low/close/volume."""
+    """Chuan hoa bang gia tu moi nguon ve cot date/open/high/low/close/volume.
+    Bang tu ghi ma (tang cot thu hai cua Yahoo, cot ticker/symbol) thi moi ma phai la `t`; khong thi tu choi ca bang.
+    Moc gio co mui gio: doi sang gio Viet Nam roi moi lay ngay. Khong co mui gio: lay ngay nhu nguon ghi."""
     if q is None or len(q) == 0:
         return None
-    q = q.copy()
+    q, named = q.copy(), []
     if isinstance(q.columns, pd.MultiIndex):
+        named = [c[1] for c in q.columns if str(c[0]).lower() in ("open", "high", "low", "close", "volume")]
         q.columns = q.columns.get_level_values(0)
     q = q.reset_index() if not any(str(c).lower() in ("time", "date", "tradingdate") for c in q.columns) else q
     q.columns = [str(c).lower() for c in q.columns]
     for k in ("time", "tradingdate", "index"):
         if k in q.columns and "date" not in q.columns:
             q = q.rename(columns={k: "date"})
+    for k in ("ticker", "symbol"):
+        if k in q.columns:
+            named += list(q[k].to_numpy().ravel())
+    other = {("" if pd.isna(x) else str(x).strip().upper()) or "trống" for x in named} - {t, f"{t}.VN"}
+    if other:
+        raise RuntimeError(f"bảng ghi mã khác mã đã hỏi {t}: {', '.join(sorted(other)[:5])}; không ghi")
     need = ["date", "open", "high", "low", "close", "volume"]
     if not all(c in q.columns for c in need):
         raise RuntimeError(f"thieu cot, nhan duoc {list(q.columns)}")
     q = q[need].copy()
     if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
         return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
-    q["date"] = pd.to_datetime(q["date"]).dt.tz_localize(None).dt.normalize()
+    d = pd.to_datetime(q["date"])
+    q["date"] = (d if d.dt.tz is None else d.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)).dt.normalize()
     for c in need[1:]:                          # cot so thuan cua numpy giu nguyen kieu; kieu khac: tung o
         if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iuf"):
             q[c] = [_number(x) for x in q[c]]
