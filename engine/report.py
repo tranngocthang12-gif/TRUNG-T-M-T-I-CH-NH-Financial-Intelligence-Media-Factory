@@ -1,4 +1,5 @@
 """Báo cáo chu kỳ dạng markdown + ENGINE_STATE cho AI/Owner đọc."""
+import math
 import pandas as pd
 from .config import CFG, ROOT, save_json, path
 from .research import nav_drawdown
@@ -19,6 +20,25 @@ def paper_drawdown():
         return nav_drawdown(pd.read_csv(p)["nav"].astype(float).tolist())
     except Exception:  # noqa: BLE001
         return None
+
+def nav_missing(as_of):
+    """Phiên sổ giấy không định giá được → {lý do của quyết định NAV_UNPRICED, ngày NAV chốt gần nhất}; không phải thì None."""
+    try:
+        dec = pd.read_csv(ROOT / "paper" / "decisions.csv", dtype=str)
+        why = dec.loc[(dec["date"] == as_of) & (dec["action"] == "NAV_UNPRICED"), "models"]
+        p = ROOT / "paper" / "nav.csv"
+        days = pd.read_csv(p, dtype=str).dropna(subset=["nav"])["date"] if p.exists() else []
+    except (OSError, KeyError, ValueError):
+        return None
+    return {"reason": str(why.iloc[-1]), "last_nav_date": max(days) if len(days) else None} if len(why) else None
+
+def _strict(x):
+    """Số không hữu hạn → None, để JSON đọc được bằng bộ đọc nghiêm ngặt."""
+    if isinstance(x, dict):
+        return {k: _strict(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_strict(v) for v in x]
+    return None if isinstance(x, float) and not math.isfinite(x) else x
 
 def _quality_lines(q):
     if not q:
@@ -70,11 +90,16 @@ def write(as_of, regime_now, trials, bandit, reg, nav, decision, attr, alerts, t
              "data_ingest": ingest, "news_errors": news_errors or [],
              "bandit": {m: {"trials": v["trials"], "survivors": v["survivors"],
                             "posterior_mean": round(v["a"] / (v["a"] + v["b"]), 3)} for m, v in bandit.items()}}
-    save_json("state/ENGINE_STATE.json", state)
+    gap = nav_missing(as_of) if nav is None else None
+    if gap:
+        state["paper_nav_missing"] = gap
+    save_json("state/ENGINE_STATE.json", _strict(state))
     L = [f"# Báo cáo chu kỳ {as_of}", "", f"- Regime hiện tại: **{regime_now}**",
          f"- Tổng số thử nghiệm từ trước tới nay: {n_total} → ngưỡng t hiện hành: **{thr:.2f}**",
          f"- Mô hình: " + ", ".join(f"{k} {v}" for k, v in act.items()),
-         f"- NAV giao dịch giấy: {nav:,.0f} VND" if nav else "- Chưa có giao dịch giấy"]
+         f"- NAV giao dịch giấy: {nav:,.0f} VND" if nav else
+         f"- NAV giao dịch giấy: không có ở phiên này ({gap['reason']}); NAV chốt gần nhất: {gap['last_nav_date'] or 'chưa có'}"
+         if gap else "- Chưa có giao dịch giấy"]
     dd = paper_drawdown()
     if dd is not None:
         L.append(f"- Sụt giảm lớn nhất của NAV giấy (từ đỉnh): {dd:.2%}")
@@ -104,7 +129,7 @@ def write(as_of, regime_now, trials, bandit, reg, nav, decision, attr, alerts, t
           "|---|---|---|---|"]
     L += [f"| {m} | {v['trials']} | {v['survivors']} | {v['a']/(v['a']+v['b']):.2f} |" for m, v in bandit.items()]
     if attr and "skill_assessment" in attr:
-        L += ["", "## Attribution", f"- Lợi nhuận thực: {attr['actual_return']:.2%} | Chỉ số: "
+        L += ["", "## Attribution", f"- Số liệu chốt đến phiên {attr['period']['end']}", f"- Lợi nhuận thực: {attr['actual_return']:.2%} | Chỉ số: "
               f"{attr['counterfactuals']['index']:.2%} | Không làm gì: 0%",
               f"- Beta: {attr['components']['market_beta']:.2f} | Alpha năm hóa: "
               f"{attr['components']['residual_alpha_ann']:.2%} (t={attr['components']['alpha_t']:.2f})",

@@ -8,7 +8,9 @@ Fixture: kho giá và sổ giấy trong thư mục tạm (config.ROOT, paper.ROO
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -19,7 +21,7 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from engine import adjust, config, data, paper, risk_gate as rg  # noqa: E402
+from engine import adjust, attribution, config, data, paper, report, risk_gate as rg  # noqa: E402
 
 IDX = pd.bdate_range("2026-03-02", periods=30)
 D = [str(x.date()) for x in IDX]
@@ -673,3 +675,337 @@ def test_book_without_positions_keeps_its_outputs_byte_for_byte(tmp_path, monkey
     assert st_new == st_old and dd["checked_through"] == D[29] and dd["peak"] == 1_000_000_000.0
     rows = pd.read_csv(tmp_path / "r1b" / "paper" / "drawdown.csv", dtype=str)
     assert rows.date.tolist() == D[20:30] and set(rows.drawdown) == {"0.0"}
+
+
+# ---------- 9. phiên khớp mã không có giá (TTC-GD1-Q05 vòng sửa 1, B01): không khớp bằng giá điền tiếp ----------
+# «Có giá» theo ADR-0016 QĐ-11a mục 1: có dòng giá gốc với khối lượng > 0. Bảng close truyền vào vẫn có giá A ở D[26] (ffill).
+
+SIX = tuple("ABCDEF")
+
+
+def _unpriced_home(env, kind, **prices):
+    raw = _prices(**prices)
+    p = float(raw.at[IDX[26], "A"])
+    home = _home(env, raw, skip={(D[26], "A")})
+    if kind == "volume_0":
+        data.save_store(pd.DataFrame([{"date": D[26], "ticker": "A", "open": p, "high": p, "low": p, "close": p,
+                                       "volume": 0.0, "observed_at": "2026-04-20", "source": "fixture"}], columns=data.COLS),
+                        root=home)
+    return home, raw
+
+
+@pytest.mark.parametrize("kind", ["thieu_dong", "volume_0"])
+def test_a_normal_sell_waits_for_a_traded_price(env, kind):
+    home, raw = _unpriced_home(env, kind)
+    _state(home, D[25], pending=[])
+    _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[["date", "asset", "side", "quantity", "fees"]].values.tolist() == [[D[26], "A", "UNFILLED_NO_PRICE", "0", "0"]]
+    assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == [] and st["n_rebalance"] == 0
+    _, st = _run(home, 27, raw)                                  # phiên sau A có giá: lệnh chờ khớp đúng một lần
+    trd = _csv(home, "trades.csv")
+    assert trd[trd.side == "SELL"][["date", "quantity"]].values.tolist() == [[D[27], str(SH0)]] and st["positions"] == {}
+
+
+def test_a_buy_waits_when_the_session_has_no_volume(env):
+    home, raw = _unpriced_home(env, "volume_0", tickers=SIX)
+    _state(home, D[25], positions={}, cash=1_000_000_000.0, pending=list(SIX))
+    _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[trd.side == "UNFILLED_NO_PRICE"].asset.tolist() == ["A"] and trd[trd.side == "BUY"].asset.tolist() == list("BCDEF")
+    assert st["pending"] == list(SIX) and "A" not in st["positions"]
+    _, st = _run(home, 27, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[trd.date == D[27]][["asset", "side"]].values.tolist() == [["A", "BUY"]] and st["pending"] is None
+
+
+def test_a_buy_without_a_store_row_is_stopped_by_the_liquidity_gate(env):
+    home, raw = _unpriced_home(env, "thieu_dong", tickers=SIX)
+    _state(home, D[25], positions={}, cash=1_000_000_000.0, pending=list(SIX))
+    _, st = _run(home, 26, raw)                                  # cổng R1a (thanh khoản 20 phiên) chặn sẵn, không cần luật mới
+    assert set(_csv(home, "trades.csv").side) == {"UNFILLED_RISK_GATE"} and st["positions"] == {}
+
+
+def test_liquidation_waits_when_the_session_has_no_volume(env):
+    home, raw = _unpriced_home(env, "volume_0", drop_at=23, recover=8_000.0)
+    _state(home, D[20])
+    _run(home, 25, raw)                                          # sụt giảm ≥ 15%: khóa, đặt lệnh thanh lý
+    _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[["asset", "side"]].values.tolist() == [["A", "UNFILLED_NO_PRICE"]]
+    assert st["positions"] == {"A": SH0} and st["risk_lock"]["liquidation"] == "PENDING"
+    decs = _csv(home, "decisions.csv")
+    assert "khối lượng lớn hơn 0" in decs[decs.action == "LIQUIDATION_PENDING"].models.item()
+    _, st = _run(home, 27, raw)
+    assert _csv(home, "trades.csv").side.tolist()[-1] == "SELL"
+
+
+# ---------- 10. mã đang giữ không định giá được (TTC-GD1-Q05 vòng sửa 2, C3) ----------
+
+def _gap_book(env, tickers=("A", "B"), **state):
+    """Kho thiếu giá A từ D[20]; bảng close điền tiếp tối đa 5 phiên như load_market, nên từ D[25] A không có giá."""
+    raw = _prices(tickers=tickers)
+    home = _home(env, raw, skip={(d, "A") for d in D[20:28]})
+    close = raw.copy()
+    close.loc[IDX[25]:IDX[27], "A"] = np.nan
+    _state(home, D[24], **state)
+    return home, close
+
+
+def test_a_session_that_cannot_be_valued_writes_no_nav_and_keeps_the_orders(env):
+    home, close = _gap_book(env, tickers=SIX, pending=["B", "C", "D", "E", "F"])
+    for i in (25, 26, 27):
+        dec, st = _run(home, i, close)
+        assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == ["B", "C", "D", "E", "F"]
+    assert _csv(home, "nav.csv").empty and set(_csv(home, "trades.csv").side) == {"UNFILLED_NO_PRICE"}
+    decs = _csv(home, "decisions.csv")
+    rows = decs[decs.action == "NAV_UNPRICED"]
+    assert rows.date.tolist() == D[25:28] and rows.models.str.contains(r"\bA\b").all()
+    assert set(decs.action) == {"NAV_UNPRICED", "DRAWDOWN_UNVERIFIED"}
+    _, st = _run(home, 28, close)                                # A có giá lại: định giá được, lệnh bán chờ khớp một lần
+    nav, trd = _csv(home, "nav.csv"), _csv(home, "trades.csv")
+    assert nav.date.tolist() == [D[28]] and nav.nav.notna().all()
+    assert trd[trd.side == "SELL"][["date", "asset"]].values.tolist() == [[D[28], "A"]] and "A" not in st["positions"]
+
+
+def test_buy_orders_survive_when_the_unpriced_holding_is_itself_a_target(env):
+    home, close = _gap_book(env, tickers=SIX, pending=list(SIX))         # A đang giữ và vẫn thuộc mục tiêu: không có lệnh bán chờ
+    _, st = _run(home, 25, close)
+    assert st["pending"] == list(SIX) and st["positions"] == {"A": SH0} and _csv(home, "trades.csv").empty
+
+
+def test_no_new_target_is_set_while_a_holding_has_no_price(env):
+    home, close = _gap_book(env, last_rebalance=None)            # đến kỳ tái cơ cấu đúng phiên không định giá được
+    reg = {"m": {"state": "ACTIVE", "backtest": {"ic_t": 4.0}}}
+    preds = pd.DataFrame({"date": D[25], "model_id": "m", "ticker": ["A", "B"], "score": [0.1, 0.9]})
+    _, st = _run(home, 25, close, reg=reg, preds=preds)
+    assert st["pending"] is None and st["last_rebalance"] is None        # kỳ vẫn đến hạn: quyết định lại khi định giá được
+    assert not set(_csv(home, "decisions.csv").action) & {"REBALANCE", "RISK_GATE_FAIL", "NO_ACTION_CASH"}
+
+
+def test_liquidation_and_frozen_sessions_also_write_no_empty_nav(env):
+    home, close = _gap_book(env)
+    _, st = _run(home, 25, close, frozen=True)
+    lock = {"since": D[24], "detected_on": D[24], "drawdown": 0.16, "peak": 1e9, "nav": 8.4e8, "threshold": 0.15,
+            "max_exit_days": 3, "exit_sessions": 0, "liquidation": "PENDING"}
+    _state(home, D[25], pending=[], risk_lock=lock)
+    _, st = _run(home, 26, close)
+    assert _csv(home, "nav.csv").empty and _csv(home, "decisions.csv").action.tolist().count("NAV_UNPRICED") == 2
+    assert st["positions"] == {"A": SH0} and st["pending"] == [] and st["risk_lock"]["liquidation"] == "PENDING"
+
+
+def test_a_holding_missing_from_the_price_table_does_not_stop_the_run(env):
+    home, close = _gap_book(env, pending=[])
+    _, st = _run(home, 28, close.drop(columns="A"))              # mã rời config.universe khi còn giữ: kho có giá, bảng thì không
+    assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == [] and _csv(home, "nav.csv").empty
+    assert _csv(home, "trades.csv").side.tolist() == ["UNFILLED_NO_PRICE"]
+    assert "NAV_UNPRICED" in _csv(home, "decisions.csv").action.tolist()
+
+
+def _store_unreadable_in(monkeypatch, *callers):
+    """Đọc kho ném lỗi khi nơi gọi có tên trong `callers`; không nêu tên nào thì mọi lần đọc đều lỗi."""
+    real = data.load_store
+
+    def load_store(root=None):
+        if not callers or sys._getframe(1).f_code.co_name in callers:
+            raise OSError("đọc kho hỏng")
+        return real(root)
+    monkeypatch.setattr(data, "load_store", load_store)
+
+
+@pytest.mark.parametrize("callers", [("_no_price",), ()])
+def test_an_unreadable_store_finishes_the_session_without_a_fill(env, monkeypatch, callers):
+    raw = _prices()
+    home = _home(env, raw)
+    _state(home, D[25], pending=[])
+    with monkeypatch.context() as m:
+        _store_unreadable_in(m, *callers)
+        _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[["asset", "side", "quantity"]].values.tolist() == [["A", "UNFILLED_NO_PRICE", "0"]]
+    assert st["last_date"] == D[26] and st["pending"] == [] and st["positions"] == {"A": SH0} and st["cash"] == CASH0
+    _, st = _run(home, 27, raw)                                  # đọc được lại: khớp một lần, mỗi phiên đo đúng một dòng
+    assert _csv(home, "trades.csv").side.tolist() == ["UNFILLED_NO_PRICE", "SELL"] and st["positions"] == {}
+    assert _csv(home, "drawdown.csv").date.tolist() == [D[26], D[27]]
+
+
+def test_a_buy_that_passed_the_gate_waits_when_the_store_cannot_be_read(env, monkeypatch):
+    raw = _prices(tickers=SIX)
+    home = _home(env, raw)
+    _state(home, D[25], positions={}, cash=1_000_000_000.0, pending=list(SIX))
+    with monkeypatch.context() as m:
+        _store_unreadable_in(m, "_no_price")
+        _, st = _run(home, 26, raw)
+    assert set(_csv(home, "trades.csv").side) == {"UNFILLED_NO_PRICE"} and st["pending"] == list(SIX) and st["positions"] == {}
+
+
+def test_a_price_needs_a_finite_positive_close_and_volume(env):
+    rows = {"A": (10_000.0, 5.0), "B": (0.0, 5.0), "C": (np.inf, 5.0), "D": (np.nan, 5.0), "E": (10_000.0, 0.0), "F": (10_000.0, np.inf)}
+    data.save_store(pd.DataFrame([{"date": D[0], "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": v,
+                                   "observed_at": "2026-04-20", "source": "fixture"} for t, (p, v) in rows.items()],
+                                 columns=data.COLS), root=env)
+    assert paper._no_price(D[0], [*rows, "G"]) == set("BCDEFG")
+
+
+# ---------- 11. phiên không có NAV đi qua cả lượt chạy (TTC-GD1-Q05 vòng sửa 3, P4) ----------
+
+_CYCLE = """
+import json, sys
+from unittest import mock
+import pandas as pd
+from engine import attribution, config, data, risk_gate, run_cycle
+cal = risk_gate.load_calendar(config.ROOT)
+D = risk_gate._future_sessions(pd.Timestamp("2025-03-01"), pd.Timestamp("2026-04-08"), cal)[-277:]
+gap = {d for d in D if pd.Timestamp("2026-03-31") <= d <= pd.Timestamp("2026-04-07")}
+rows = [{"date": d, "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": 1e7, "observed_at": "2026-04-09", "source": "gia"}
+        for d in D for t in ("ACB", "BCM") for p in [10_500.0 if t == "BCM" and d >= pd.Timestamp("2026-04-07") else 10_000.0]
+        if not (t == "ACB" and d in gap)]
+data.save_store(pd.DataFrame(rows, columns=data.COLS))
+S = [str(d.date()) for d in D]
+last = S[-1 - len(gap) - 1]
+book = {"positions": {"ACB": 90_000}, "cash": 1e8}
+config.save_json("paper/state.json", {**book, "pending": [], "last_rebalance": last, "costs_paid": 0.0, "n_rebalance": 1, "last_date": last,
+                 "dd": {"peak": 1e9, "peak_date": last, "checked_through": last, "runs": [{"date": last, **book}]}})
+at = S.index(last) + 1
+pd.DataFrame({"date": S[at - 20:at], "nav": 1e9, "cash": 1e8, "n_positions": 1}).to_csv(config.path("paper/nav.csv"), index=False)
+out = []
+def bad(x):
+    raise ValueError(x)
+for d in S[at:]:
+    r = run_cycle.cycle(d, mode="ops", use_llm=False)
+    if r["nav"] is None:                       # dòng in cuối của main() chịu được phiên không có NAV
+        argv = ["run_cycle", "--source", "kho-san-co", "--as-of", d, "--mode", "ops", "--no-llm"]          # không tải giá, không gọi mạng
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(run_cycle, "cycle", lambda *a, **k: r), \\
+             mock.patch.object(run_cycle, "select_mode", lambda *a, **k: ("ops", 0)), \\
+             mock.patch.object(data, "ingest", side_effect=AssertionError("không được tải giá")):
+            run_cycle.main()
+    st = json.loads((config.ROOT / "state/ENGINE_STATE.json").read_text(encoding="utf-8"), parse_constant=bad)
+    a = json.loads((config.ROOT / "reports/attribution_latest.json").read_text(encoding="utf-8"), parse_constant=bad)
+    out.append({"date": d, "nav": r["nav"], "state": st["paper_nav"], "missing": st.get("paper_nav_missing"), "skip": r["quality"]["skip"],
+                "index": a["counterfactuals"]["index"], "end": a["period"]["end"],
+                "report": (config.ROOT / f"reports/cycle_{d}.md").read_text(encoding="utf-8")})
+print("KET_QUA" + json.dumps(out))
+"""
+
+
+def test_a_session_without_nav_goes_through_the_whole_cycle(tmp_path):
+    (tmp_path / "data").mkdir()
+    shutil.copy(REPO / "config.yaml", tmp_path / "config.yaml")
+    shutil.copy(REPO / "data" / "trading_calendar.csv", tmp_path / "data" / "trading_calendar.csv")
+    p = subprocess.run([sys.executable, "-c", _CYCLE], cwd=REPO, env={**os.environ, "TTC_HOME": str(tmp_path), "PYTHONIOENCODING": "utf-8"},
+                       capture_output=True, text=True, encoding="utf-8")
+    assert p.returncode == 0, p.stderr[-3000:]
+    out = json.loads(p.stdout.split("KET_QUA")[1])
+    assert "NAV: không định giá được" in p.stdout
+    assert [x["date"] for x in out] == ["2026-03-31", "2026-04-01", "2026-04-02", "2026-04-03", "2026-04-06", "2026-04-07", "2026-04-08"]
+    *priced, gap, after = out
+    assert all(x["nav"] == x["state"] == 1e9 and x["missing"] is None and not x["skip"] for x in priced)
+    assert gap["nav"] is None and gap["state"] is None and "ACB" in gap["missing"]["reason"]
+    assert gap["missing"]["last_nav_date"] == gap["end"] == "2026-04-06"
+    assert " nan" not in gap["report"].lower() and "Chưa có giao dịch giấy" not in gap["report"]
+    assert "NAV chốt gần nhất: 2026-04-06" in gap["report"] and "Số liệu chốt đến phiên 2026-04-06" in gap["report"]
+    assert after["nav"] == after["state"] == 996_852_250 and after["missing"] is None and after["end"] == "2026-04-08"
+    assert abs(after["index"] - 0.05) < 1e-9                     # chỉ số tăng 5% đúng phiên không có NAV
+
+
+def test_engine_state_numbers_are_strict_json():
+    got = report._strict({"a": [np.nan, np.inf, 1.5], "b": {"c": np.float64("nan"), "d": "x", "e": None, "f": 3}, "g": (True, -np.inf)})
+    assert got == {"a": [None, None, 1.5], "b": {"c": None, "d": "x", "e": None, "f": 3}, "g": [True, None]}
+
+
+def test_attribution_is_unchanged_when_every_session_has_a_nav(env, monkeypatch):
+    rng = np.random.default_rng(7)
+    close = pd.DataFrame(10_000 * np.cumprod(1 + rng.normal(0, 0.01, (30, 3)), axis=0), index=IDX, columns=list("ABC"))
+    nav = pd.Series(1e9 * np.cumprod(1 + rng.normal(0, 0.01, 30)), index=IDX)
+    monkeypatch.setattr(attribution, "ROOT", env)
+    (env / "paper").mkdir(exist_ok=True)
+
+    def run(days):
+        pd.DataFrame({"date": days.strftime("%Y-%m-%d"), "nav": nav[days].values}).to_csv(env / "paper" / "nav.csv", index=False)
+        return attribution.run(close)
+    r, m = nav.pct_change().dropna(), close.pct_change().mean(axis=1).iloc[1:]
+    beta = np.cov(r, m)[0, 1] / m.var()
+    full = run(IDX)
+    assert full["counterfactuals"]["index"] == pytest.approx((1 + m).prod() - 1, rel=1e-9)
+    assert full["components"]["market_beta"] == pytest.approx(beta, rel=1e-9)
+    assert full["components"]["beta_return"] == pytest.approx((1 + beta * m).prod() - 1, rel=1e-9)
+    part = run(IDX.delete([5, 6, 20]))                           # thiếu NAV vài phiên: lợi suất chỉ số cả kỳ không đổi
+    assert part["counterfactuals"]["index"] == pytest.approx(full["counterfactuals"]["index"], rel=1e-9)
+    assert part["period"]["n_days"] == 26
+
+
+def _attribution(env, monkeypatch, close, nav, bad=None, rebalances=12):
+    """attribution.run THẬT trên sổ tạm; đọc lại JSON bằng bộ đọc nghiêm ngặt và đòi trùng kết quả trả về."""
+    monkeypatch.setattr(attribution, "ROOT", env)
+    (env / "paper").mkdir(exist_ok=True)
+    pd.DataFrame({"date": nav.index.strftime("%Y-%m-%d"), "nav": nav.values}).to_csv(env / "paper" / "nav.csv", index=False)
+    config.save_json("paper/state.json", {"n_rebalance": rebalances, "costs_paid": 0.0})
+    rep = attribution.run(close, bad)
+
+    def refuse(x):
+        raise ValueError(x)
+    assert json.loads((env / "reports" / "attribution_latest.json").read_text(encoding="utf-8"), parse_constant=refuse) == rep
+    return rep
+
+
+def test_consecutive_nav_gives_exactly_the_numbers_of_the_plain_formula(env, monkeypatch):
+    rng = np.random.default_rng(11)
+    days = pd.bdate_range("2025-01-01", periods=300)
+    for _ in range(20):                                                  # không sai số: so bằng ==, không approx
+        close = pd.DataFrame(10_000 * np.cumprod(1 + rng.normal(0, 0.01, (300, 5)), axis=0), index=days)
+        nav = pd.Series(1e9 * np.cumprod(1 + rng.normal(0, 0.01, 40)), index=days[-40:])
+        got = _attribution(env, monkeypatch, close, nav)
+        read = pd.read_csv(env / "paper" / "nav.csv", parse_dates=["date"]).set_index("date")["nav"]
+        r = read.pct_change().dropna()
+        m = attribution.market_returns(close).reindex(r.index).fillna(0)
+        beta = float(np.cov(r, m)[0, 1] / m.var())
+        resid = r - beta * m
+        assert got["counterfactuals"]["index"] == float((1 + m).prod() - 1)
+        assert got["components"] == {"market_beta": beta, "beta_return": float((1 + beta * m).prod() - 1),
+                                     "residual_alpha_ann": float(resid.mean() * 252),
+                                     "alpha_t": float(resid.mean() / resid.std() * np.sqrt(len(resid)))}
+
+
+def test_flat_market_gives_beta_zero_and_no_false_alpha(env, monkeypatch):
+    """Phản ví dụ C3 của bản chấm 8188024162: 30 lợi suất thị trường bằng nhau, tích toàn lịch sử tạo phương sai giả."""
+    days = pd.bdate_range("2025-01-01", periods=277)
+    close = pd.DataFrame({f"T{i:02d}": [(10_650.0, 10_500.0)[i % 2]] * 246 + [(10_000.0, 10_650.0)[(k + i) % 2] for k in range(31)]
+                          for i in range(30)}, index=days)
+    nav = pd.Series(1e8 * np.cumprod(1 + np.random.default_rng(3).normal(0, 0.003, 31)), index=days[-31:])
+    r = nav.pct_change().dropna()
+    for used in (nav, nav.drop(nav.index[[7, 8, 20]])):                  # NAV liền phiên, rồi thiếu NAV ba phiên
+        got = _attribution(env, monkeypatch, close, used)
+        if len(used) == len(nav):
+            assert got["components"]["market_beta"] == got["components"]["beta_return"] == 0.0
+            assert got["components"]["alpha_t"] == pytest.approx(r.mean() / r.std() * np.sqrt(30), rel=1e-9)
+            assert got["skill_assessment"] == "CHƯA PHÂN BIỆT ĐƯỢC VỚI MAY MẮN"
+        assert abs(got["components"]["market_beta"]) < 100
+
+
+def test_a_price_level_flagged_bad_does_not_move_beta(env, monkeypatch):
+    days = pd.bdate_range("2025-01-01", periods=30)
+    x = np.random.default_rng(5).normal(0, 1e-6, 30)                     # thị trường gần như đứng nhưng lợi suất vẫn đo được
+    close = pd.DataFrame({"A": 100 * np.cumprod(1 + x), "B": 100 * np.cumprod(1 + x), "C": 100.0}, index=days)
+    bad = pd.DataFrame(False, index=days, columns=close.columns).assign(C=True)
+    nav = pd.Series(1e9 * np.cumprod(1 + 2 * x), index=days)
+    for level in (100.0, 1e15):
+        got = _attribution(env, monkeypatch, close.assign(C=level), nav, bad)
+        assert got["components"]["market_beta"] == pytest.approx(2, rel=1e-3), level
+
+
+@pytest.mark.parametrize("nav, actual", [([100.0] * 18 + [0.0, 0.0], -1.0), ([100.0] * 9 + [0.0] + [100.0] * 10, 0.0), ([0.0] + [100.0] * 19, None)])
+def test_zero_nav_keeps_the_time_axis_and_drops_the_statistics(env, monkeypatch, nav, actual):
+    days = pd.bdate_range("2025-01-01", periods=20)
+    close = pd.DataFrame({"A": [100.0] * 19 + [105.0], "B": [100.0] * 19 + [105.0]}, index=days)
+    got = _attribution(env, monkeypatch, close, pd.Series(nav, index=days))
+    assert got["period"] == {"start": str(days[0].date()), "end": str(days[-1].date()), "n_days": 19}
+    assert got["actual_return"] == actual and got["counterfactuals"]["index"] == pytest.approx(0.05)
+    assert set(got["components"].values()) == {None} and "skill_assessment" not in got
+
+
+def test_unusable_market_return_leaves_the_portfolio_return(env, monkeypatch):
+    days = pd.bdate_range("2025-01-01", periods=20)
+    close = pd.DataFrame({"A": [100.0] * 9 + [0.0] + [100.0] * 10}, index=days)           # chia cho giá 0: lợi suất vô hạn
+    got = _attribution(env, monkeypatch, close, pd.Series(np.linspace(100, 119, 20), index=days))
+    assert got["actual_return"] == pytest.approx(0.19) and got["counterfactuals"]["index"] is None
+    assert set(got["components"].values()) == {None} and "skill_assessment" not in got
