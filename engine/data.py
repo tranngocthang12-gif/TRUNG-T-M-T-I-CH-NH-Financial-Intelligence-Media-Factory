@@ -9,6 +9,7 @@ import hashlib
 import json
 import pathlib
 import re
+from decimal import Decimal
 import numpy as np, pandas as pd
 from . import config
 from .config import CFG, path
@@ -69,10 +70,10 @@ def append_rows(store, new):
     return allr.sort_values("observed_at").drop_duplicates(["date", "ticker"], keep="first")
 
 def _number(x):
-    """Mot o gia hay khoi luong -> float. bool, None, pd.NA, chu, so phuc, danh sach, so tran -> NaN (_accept_sessions chan)."""
+    """Mot o gia hay khoi luong -> float; nhan ca Decimal. bool, None, pd.NA, chu, so phuc, danh sach, so tran -> NaN (_accept_sessions chan)."""
     try:
-        return float(x) if isinstance(x, (int, float, np.integer, np.floating)) and not isinstance(x, bool) else np.nan
-    except OverflowError:
+        return float(x) if isinstance(x, (int, float, Decimal, np.integer, np.floating)) and not isinstance(x, bool) else np.nan
+    except (OverflowError, ValueError):         # ValueError: Decimal("sNaN")
         return np.nan
 
 _ISO_DAY = re.compile(r"\d{4}-\d\d-\d\d([T ]\d\d(:\d\d(:\d\d(\.\d+)?)?)?)?", re.ASCII)
@@ -83,7 +84,7 @@ def _days(x):
     kèm múi giờ, dạng khác, số trần: không đoán. Cột lẫn ô có và không có múi giờ, ngày ngoài 1677-09-22..2262-04-10 (miền ns, bỏ ngày cuối
     không trọn): không đọc được.
     Quy về giây trước khi cắt giờ: cắt giờ ngay trên kiểu ns ở sát biên thì số tràn âm thầm sang đầu kia."""
-    if x.dtype.kind != "M":
+    if not (isinstance(x.dtype, (np.dtype, pd.DatetimeTZDtype)) and x.dtype.kind == "M"):      # cột ngày của Arrow cũng khai kind M: xét từng ô
         seen = [bool(_ISO_DAY.fullmatch(v)) if isinstance(v, str) else isinstance(v, _DAY_TYPE) and v == v for v in x]
         zoned = {getattr(v, "tzinfo", None) is not None for v, ok in zip(x, seen) if ok}
         x = pd.to_datetime(x.astype(object).where(np.array(seen) & (len(zoned) < 2)), format="ISO8601", errors="coerce")
@@ -116,8 +117,8 @@ def _norm(q, t):
         raise RuntimeError(f"{lost}/{len(q)} dòng không đọc được ngày; từ chối cả bảng, chưa ghi dòng nào")
     if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
         return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
-    for c in need[1:]:                          # cot so thuan cua numpy giu nguyen kieu; kieu khac: tung o
-        if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iuf"):
+    for c in need[1:]:                          # cot so nguyen cua numpy giu kieu; con lai tung o ve float64 (float32 lam lech nguong va chu trong CSV)
+        if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iu"):
             q[c] = [_number(x) for x in q[c]]
     if q["close"].isna().all():
         raise RuntimeError("khong co gia dong cua nao la so")

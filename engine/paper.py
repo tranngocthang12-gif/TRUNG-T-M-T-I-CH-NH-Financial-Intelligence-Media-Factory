@@ -192,7 +192,7 @@ def _liquidity(as_of, tickers, lim, unpriced=()):
     """Đầu vào cho lệnh thanh lý khi khóa (O-R) → ({mã: giá đóng cửa gốc phiên as_of}, {mã: giá trị giao dịch bình quân},
     {mã: (mã lệnh không khớp, lý do)}). Giá và khối lượng GỐC của kho; giá trị giao dịch bình quân theo risk_gate.adv_values
     trên trục phiên HOSE (như cổng R1a). Mã có trong mục lý do thì phiên này không bán. `unpriced`: các mã bảng close không còn
-    giá, nên khóa sàn của chúng xét ở đây, theo giá gốc."""
+    giá, nên khóa sàn của chúng xét ở đây, theo giá gốc so với phiên có giá liền trước (có giá: như _no_price)."""
     t0, why = pd.Timestamp(as_of), {}
     bad = risk_gate.limits_problem(lim)
     if bad:
@@ -205,6 +205,11 @@ def _liquidity(as_of, tickers, lim, unpriced=()):
         vol = s.pivot(index="date", columns="ticker", values="volume").sort_index()
         axis = risk_gate.session_axis(raw.index, cal, until=t0)
         adv, prob = risk_gate.adv_values(raw, vol, axis, list(tickers), int(lim["adv_sessions"]))
+        floor = set()
+        for t in set(unpriced) & set(raw.columns):          # chỉ so các phiên có giá: trên trục phiên, giá và khối lượng hữu hạn > 0
+            q = pd.DataFrame({t: raw[t], "volume": vol[t]}).apply(pd.to_numeric, errors="coerce").reindex(axis)
+            if locked(q.loc[(np.isfinite(q) & (q > 0)).all(axis=1), [t]], t0)[1]:
+                floor.add(t)
     except Exception as e:                              # noqa: BLE001 — lịch hỏng, kho đọc lỗi: không bán phiên này
         return {}, {}, {t: ("UNFILLED_LIQUIDITY", f"{type(e).__name__}: {e}") for t in tickers}
     price = {}
@@ -212,7 +217,7 @@ def _liquidity(as_of, tickers, lim, unpriced=()):
         p = raw.at[t0, t] if t in raw.columns and t0 in raw.index else np.nan
         if not (pd.notna(p) and np.isfinite(float(p)) and float(p) > 0):
             why[t] = ("UNFILLED_NO_PRICE", f"thiếu giá đóng cửa gốc phiên {t0.date()}")
-        elif t in unpriced and locked(raw[[t]].dropna(), t0)[1]:
+        elif t in floor:
             why[t] = ("UNFILLED_LIMIT_DOWN", "khóa sàn theo giá đóng cửa gốc")
         elif t in prob:
             why[t] = ("UNFILLED_LIQUIDITY", f"không đo được giá trị giao dịch bình quân {int(lim['adv_sessions'])} phiên: "
@@ -227,7 +232,7 @@ def _no_price(as_of, tickers):
     try:
         s = data.load_store(root=ROOT)
         s = s[s["date"] == pd.Timestamp(as_of)]
-        v = s[["close", "volume"]].astype(float)
+        v = s[["close", "volume"]].apply(pd.to_numeric, errors="coerce")       # ô chữ của một mã không làm mã khác mất giá
         return set(tickers) - set(s.loc[(np.isfinite(v) & (v > 0)).all(axis=1), "ticker"])
     except Exception:                                   # noqa: BLE001 — kho đọc lỗi: không mã nào khớp được phiên này
         return set(tickers)
