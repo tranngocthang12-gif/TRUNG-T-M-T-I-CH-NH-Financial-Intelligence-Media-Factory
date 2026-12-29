@@ -113,11 +113,58 @@ def ingest_tickers():
             out.append(t)
     return out
 
+def _placeholder(q):
+    """Dòng giữ chỗ: khối lượng 0 và O=H=L=C (nguồn lặp giá phiên trước khi chưa có số của phiên)."""
+    return (q["volume"] == 0) & (q["open"] == q["high"]) & (q["high"] == q["low"]) & (q["low"] == q["close"])
+
+def _ingest_calendar(traded):
+    """Lịch phiên cho cổng nối liền của ingest(): risk_gate.load_calendar, trong đó ngày CHUA_CO_THONG_BAO chỉ là phiên khi
+    đã thấy một mã có giao dịch ở ngày đó (QĐ-11a, như fwd.py). Không có tệp lịch: None, _future_sessions đếm thứ Hai–thứ Sáu."""
+    from . import risk_gate                     # risk_gate không import data: import tại chỗ, không tạo vòng
+    cal = risk_gate.load_calendar(config.ROOT)
+    if cal:
+        t = pd.read_csv(config.ROOT.joinpath(*risk_gate.CALENDAR), dtype=str, keep_default_na=False)
+        if "source_id" in t.columns:
+            cal.update({d: 0 for d in t.loc[t["source_id"] == UNANNOUNCED, "date"] if pd.Timestamp(d) not in traded})
+    return cal
+
+def _accept_sessions(new, store):
+    """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè, nên một dòng sai vào kho thì không tự sửa được.
+    1. Ngày mà mọi mã nhận được đều là dòng giữ chỗ, và kho cũng chưa thấy mã nào giao dịch ngày đó: không ghi cho mã nào.
+    2. Mỗi mã đã có dòng trong kho chỉ được ghi các phiên nối liền sau ngày cuối của mã đó: thiếu phiên D thì không ghi ngày
+       nào sau D, để lượt sau hỏi lại từ D. Dòng ở ngày không phải phiên không được ghi.
+    Mọi ngày bị chặn đều có trong lỗi."""
+    from . import risk_gate
+    errors, src = [], new.groupby("date")["source"].agg(lambda x: "+".join(sorted(set(x))))
+    traded = set(new.loc[~_placeholder(new), "date"]) | set(store.loc[~_placeholder(store), "date"])
+    for d, n in new.loc[~new["date"].isin(traded)].groupby("date").size().items():
+        errors.append({"ticker": "*", "source": src[d], "error": f"{d.date()}: {n}/{n} mã nhận được là dòng giữ chỗ (khối "
+                       "lượng 0, O=H=L=C); không ghi ngày này cho mã nào"})
+    new = new[new["date"].isin(traded)]
+    cal, last, keep = _ingest_calendar(traded), store.groupby("ticker")["date"].max(), []
+    for t, q in new.groupby("ticker", sort=False):
+        have = q.loc[q["date"] > last[t], "date"] if t in last.index else q["date"].iloc[:0]
+        if len(have):
+            need = risk_gate._future_sessions(last[t], have.max(), cal)
+            miss = next((d for d in need if d not in set(have)), None)
+            late = sorted(d for d in have if miss is not None and d > miss)
+            off = sorted(d for d in have if d not in need and d not in late)
+            if late:
+                errors.append({"ticker": t, "source": src[late[0]], "error": f"thiếu phiên {miss.date()}: chưa ghi {len(late)} "
+                               f"ngày sau đó ({late[0].date()} tới {late[-1].date()}); lượt sau hỏi lại từ ngày thiếu"})
+            for d in off:
+                errors.append({"ticker": t, "source": src[d], "error": f"{d.date()}: lịch phiên ghi không phải phiên; không ghi"})
+            q = q[~q["date"].isin(late + off)]
+        keep.append(q)
+    return (pd.concat(keep, ignore_index=True) if keep else new), errors
+
 def ingest(end=None):
     """Tai gia theo thu tu nguon trong config (data.sources); nguon sau chi dung khi nguon truoc loi.
     Ghi ro nguon cua tung dong. Tra ve nhat ky DAY DU: loi tung ma, tung nguon (khong chi in ra log).
     Chi nhan dong cua ngay lich VN (UTC+7) DA QUA tinh theo dong ho cua lo (`now`): dong cua hom nay (phien chua xong) va
-    cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon."""
+    cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon.
+    Truoc khi ghi con hai cong cua _accept_sessions: ngay toan dong giu cho, va phien khong noi lien; ngay bi chan nam trong
+    `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`."""
     store = load_store()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
     vn_today = (now + pd.Timedelta(hours=7)).normalize()
@@ -146,6 +193,11 @@ def ingest(end=None):
         q["observed_at"], q["source"] = now, used
         frames.append(q)
     new = pd.concat(frames, ignore_index=True) if frames else None
+    if new is not None:
+        got = list(new["ticker"].unique())
+        new, blocked = _accept_sessions(new, store)
+        errors += blocked
+        no_new += [t for t in got if t not in set(new["ticker"])]
     store = append_rows(store, new)
     errors += fetch_yahoo_actions()
     if store.empty:
