@@ -321,9 +321,12 @@ def p02():                                                   # không có múi g
 
 def p03():                                                   # C06b: bảng ghi mã khác mã đã hỏi, hay ghi lẫn mã khác, thì từ chối
     good = yahoo_table(DAY, [71.0], "S01.VN")
+    adj = pd.concat([yahoo_table(DAY, [61.0], "S00.VN"), pd.DataFrame({("Adj Close", "S01.VN"): [61.0]}, index=DAY)], axis=1)
     for name, wrong in (("cột hai tầng", yahoo_table(DAY, [61.0], "S01.VN")), ("hai mã trong một bảng", yahoo_table(DAY, [61.0], "S00.VN", "S01.VN")),
                         ("cột ticker", bars(DAY, [61.0], ticker="S01")), ("cột Symbol", bars(DAY, [61.0], Symbol="S01.VN")),
                         ("mã trống", bars(DAY, [61.0], ticker=[None])), ("mã ở chỉ mục", bars(DAY, [61.0], ticker="S01").set_index(["time", "ticker"])),
+                        ("mã ở tên chỉ mục, bảng có cột ngày", bars(DAY, [61.0]).set_axis(pd.Index(["S01"], name="symbol"))),
+                        ("tên cột có khoảng trắng", bars(DAY, [61.0], **{" Symbol ": "S01"})), ("tầng mã của Adj Close", adj),
                         ("lẫn dòng của mã khác", bars(DAY.append(DAY), [61.0, 62.0], ticker=["S00", "S01"]))):
         before = seed_prices()
         r = run_ingest({("yahoo", "S00"): wrong, ("yahoo", "S01"): good})
@@ -340,6 +343,34 @@ def p04():                                                   # bảng ghi đúng
         before = seed_prices()
         r = run_ingest({("yahoo", "S00"): table})
         assert wrote(before) == ["2026-12-29,S00,61.0,yahoo"] and r["errors"] == [], f"{list(table.columns)}: {r['errors']}"
+
+def p06():                                                   # C06c: dòng cuối ghi dở thì dừng, không nối, không hợp thức hóa
+    row = b"2026-12-28,S01,51.0,51.0,51.0,51.0,100000.0,2026-12-28 20:17:00,seed"
+    tables = {("yahoo", t): bars(DAY, [61.0]) for t in PAIR}
+    january = pd.DataFrame([{"date": pd.Timestamp("2027-01-05"), "ticker": "S00", "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0,
+                             "volume": 1.0, "observed_at": pd.Timestamp("2027-01-06"), "source": "seed"}])
+    for tail in (b"2026-12-28,S01,51", b"2026-12-28,S01,51\n", row.rsplit(b",", 1)[0], row.rsplit(b",", 1)[0] + b",", row + row):
+        whole = seed_prices(); assert whole.endswith(row + b"\n")
+        torn = whole[:-len(row) - 1] + tail; MONTH.write_bytes(torn)
+        for what, act in (("ingest", lambda: run_ingest(tables)), ("ghi tháng khác", lambda: data.save_store(january))):
+            try: act(); err = "không báo lỗi"
+            except Exception as e: err = str(e)
+            assert MONTH.name in err and sorted(p.name for p in MONTH.parent.iterdir()) == [MONTH.name], f"{tail[-30:]} {what}: {err}"
+            assert MONTH.read_bytes() == torn, f"{tail[-30:]} {what}: tệp dở bị đổi byte"
+
+def p07():                                                   # dạng bảng khác mà vẫn đúng mã; cột ngày lẫn múi giờ thì nói rõ lý do
+    flat = bars(DAY, [61.0]); flat.columns = pd.MultiIndex.from_arrays([flat.columns])
+    dated = yahoo_table(DAY, [61.0], "S00.VN").reset_index()                     # cột ngày có nhãn mã trống
+    unnamed = dated.copy(); unnamed.columns = pd.MultiIndex.from_tuples([(a, b or None) for a, b in dated.columns])
+    for name, table, t in (("cột một tầng kiểu MultiIndex", flat, "S00"), ("mã hỏi viết thường", yahoo_table(DAY, [61.0], "S00.VN"), "s00"),
+                           ("cột ngày nhãn trống", dated, "S00"), ("cột ngày nhãn None", unnamed, "S00")):
+        got = data._norm(table, t)
+        assert got["ticker"].tolist() == [t] and list(got["date"]) == list(DAY), name
+    for when in (["2026-12-28T17:00:00Z", "2026-12-29T00:00:00"], ["2026-12-28T17:00:00Z", "2026-12-30T00:00:00+07:00"],
+                 [pd.Timestamp("2026-12-28T17:00Z"), pd.Timestamp("2026-12-29")]):
+        before = seed_prices()
+        r = run_ingest({("yahoo", "S00"): bars(when, [61.0, 62.0])})
+        assert wrote(before) == [] and len(r["errors"]) == 1 and "múi giờ" in r["errors"][0]["error"], f"{when}: {r['errors']}"
 
 def p05():                                                   # C06c: tệp tháng thiếu ký tự xuống dòng cuối
     tables = {("yahoo", t): bars(DAY, [61.0]) for t in PAIR}
@@ -358,7 +389,9 @@ for name, fn in (("P01 (C06a) mốc giờ có múi giờ: đổi sang giờ Vi�
                  ("P02 mốc giờ không có múi giờ: giữ cách cũ", p02),
                  ("P03 (C06b) bảng mang mã khác mã đã hỏi: không ghi, báo lỗi mã, hỏi nguồn kế tiếp", p03),
                  ("P04 bảng ghi đúng mã hoặc không ghi mã: nhận như cũ", p04),
-                 ("P05 (C06c) tệp tháng thiếu xuống dòng cuối: thêm xuống dòng rồi nối, byte cũ nguyên vẹn", p05)):
+                 ("P05 (C06c) tệp tháng thiếu xuống dòng cuối: thêm xuống dòng rồi nối, byte cũ nguyên vẹn", p05),
+                 ("P06 (C06c) tệp tháng có dòng cuối ghi dở: dừng, nêu tên tệp, không đổi byte nào", p06),
+                 ("P07 dạng bảng khác mà đúng mã thì nhận; cột ngày lẫn múi giờ thì từ chối và nói rõ lý do", p07)):
     try:
         fn(); print(f"OK {name}")
     except Exception as e:

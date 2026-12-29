@@ -37,6 +37,13 @@ def load_store(root=None):
     s = s.sort_values("observed_at", kind="stable").drop_duplicates(["date", "ticker"], keep="first")
     return s.sort_values(["date", "ticker"], kind="stable").reset_index(drop=True)
 
+def _check_tails(root=None):
+    """Dong cuoi moi tep thang phai du truong. Dong ghi do ma noi tiep se thanh dong that, chiem khoa (ngay, ma) mai: dung, giu nguyen byte."""
+    for f in sorted((_root(root) / CFG["data"]["store_dir"]).glob("*.csv")):
+        x = f.read_bytes().rstrip(b"\r\n").rsplit(b"\n", 1)[-1].split(b",")
+        if len(x) != len(COLS) or not x[-1].strip():
+            raise RuntimeError(f"tệp kho giá {f.name}: dòng cuối ghi dở ({len(x)}/{len(COLS)} trường); không ghi gì, cần người kiểm tệp")
+
 def save_store(df, root=None):
     """Ghi TANG DAN (ADR-0006): chi them dong (date, ticker) chua co trong kho, noi vao cuoi tep thang cua ngay giao dich.
     Dong da co thi GIU NGUYEN ban cu (diem-thoi-gian: ban quan sat dau tien) — truyen vao gia da sua cung khong ghi de.
@@ -44,6 +51,7 @@ def save_store(df, root=None):
     if df is None or len(df) == 0:
         return 0
     r = _root(root)
+    _check_tails(r)
     have = load_store(r)
     keys = set(zip(have["date"], have["ticker"])) if len(have) else set()
     df = df[COLS].copy()
@@ -77,35 +85,46 @@ def _number(x):
     except OverflowError:
         return np.nan
 
+def _own_labels(q):
+    """Moi ma ma bang tu ghi: cac tang sau cua ten cot, cot va tang chi muc ten ticker/symbol. Nhan trong cua cot ngay, cot ma: bo qua."""
+    key = lambda x: "" if pd.isna(x) else str(x).strip().lower()
+    cols = [c if isinstance(c, tuple) else (c,) for c in q.columns]
+    out = [x for c in cols for x in c[1:] if key(x) or key(c[0]) not in ("time", "date", "tradingdate", "ticker", "symbol")]
+    for i, c in enumerate(cols):
+        if key(c[0]) in ("ticker", "symbol"):
+            out += list(q.iloc[:, i])
+    for i, n in enumerate(q.index.names):
+        if key(n) in ("ticker", "symbol"):
+            out += list(q.index.get_level_values(i))
+    return {key(x).upper() or "trống" for x in out}
+
 def _norm(q, t):
     """Chuan hoa bang gia tu moi nguon ve cot date/open/high/low/close/volume.
-    Bang tu ghi ma (tang cot thu hai cua Yahoo, cot ticker/symbol) thi moi ma phai la `t`; khong thi tu choi ca bang.
+    Bang tu ghi ma (_own_labels) thi moi ma phai la `t`, co the them duoi .VN; khong thi tu choi ca bang.
     Moc gio co mui gio: doi sang gio Viet Nam roi moi lay ngay. Khong co mui gio: lay ngay nhu nguon ghi."""
     if q is None or len(q) == 0:
         return None
-    q, named = q.copy(), []
+    q, other = q.copy(), _own_labels(q) - {t.upper(), f"{t.upper()}.VN"}
+    if other:
+        raise RuntimeError(f"bảng ghi mã khác mã đã hỏi {t}: {', '.join(sorted(other)[:5])}; không ghi")
     if isinstance(q.columns, pd.MultiIndex):
-        named = [c[1] for c in q.columns if str(c[0]).lower() in ("open", "high", "low", "close", "volume")]
         q.columns = q.columns.get_level_values(0)
     q = q.reset_index() if not any(str(c).lower() in ("time", "date", "tradingdate") for c in q.columns) else q
     q.columns = [str(c).lower() for c in q.columns]
     for k in ("time", "tradingdate", "index"):
         if k in q.columns and "date" not in q.columns:
             q = q.rename(columns={k: "date"})
-    for k in ("ticker", "symbol"):
-        if k in q.columns:
-            named += list(q[k].to_numpy().ravel())
-    other = {("" if pd.isna(x) else str(x).strip().upper()) or "trống" for x in named} - {t, f"{t}.VN"}
-    if other:
-        raise RuntimeError(f"bảng ghi mã khác mã đã hỏi {t}: {', '.join(sorted(other)[:5])}; không ghi")
     need = ["date", "open", "high", "low", "close", "volume"]
     if not all(c in q.columns for c in need):
         raise RuntimeError(f"thieu cot, nhan duoc {list(q.columns)}")
     q = q[need].copy()
     if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
         return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
-    d = pd.to_datetime(q["date"])
-    q["date"] = (d if d.dt.tz is None else d.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)).dt.normalize()
+    try:
+        d = pd.to_datetime(q["date"]); tz = d.dt.tz
+    except (AttributeError, TypeError, ValueError) as e:
+        raise RuntimeError(f"cột ngày lẫn mốc có và không có múi giờ, lẫn nhiều múi giờ, hoặc có ô không phải ngày: {str(e)[:120]}") from e
+    q["date"] = (d if tz is None else d.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)).dt.normalize()
     for c in need[1:]:                          # cot so thuan cua numpy giu nguyen kieu; kieu khac: tung o
         if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iuf"):
             q[c] = [_number(x) for x in q[c]]
@@ -222,6 +241,7 @@ def ingest(end=None):
     cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon.
     Truoc khi ghi con hai cong cua _accept_sessions: dong khoi luong 0 chua ro, va phien khong noi lien; ngay bi chan nam trong
     `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`."""
+    _check_tails()
     store = load_store()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
     vn_today = (now + pd.Timedelta(hours=7)).normalize()
