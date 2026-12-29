@@ -802,6 +802,98 @@ def test_a_holding_missing_from_the_price_table_does_not_stop_the_run(env):
     assert "NAV_UNPRICED" in _csv(home, "decisions.csv").action.tolist()
 
 
+# Mã rời bảng giá khi sổ đang thanh lý (bản chấm vòng 1 của gói hẹp, C1): bán theo giá gốc của kho. Ca BSR: giá thật 10–15/12/2026,
+# giữ 6.000 cổ phần và 719 triệu, khóa ngày 11/12, từ 14/12 bảng giá không còn BSR; A là mã khác, còn trong bảng.
+XD = pd.bdate_range(end="2026-12-16", periods=30)
+E10, E11, E14, E15, E16 = (str(x.date()) for x in XD[-5:])
+
+
+def _bsr(env, bsr=None, vol=5e6, day_vol=None, a=None, table_a=None, held=None, upto=E16):
+    """Chạy sổ các phiên 11/12 → `upto`. bsr, a: giá đóng cửa gốc ghi đè theo ngày (None: kho thiếu dòng); day_vol: khối lượng BSR theo ngày;
+    table_a: giá A trong bảng (mặc định bằng giá gốc). → {ngày: trạng thái sổ sau phiên}"""
+    raw = pd.DataFrame({"BSR": 22_050.0, "A": 10_000.0}, index=XD)
+    for t, px in (("BSR", {E11: 21_700.0, E14: 20_950.0, E15: 21_100.0, E16: 21_100.0, **(bsr or {})}), ("A", a or {})):
+        for d, p in px.items():
+            raw.loc[pd.Timestamp(d), t] = np.nan if p is None else p
+    data.save_store(pd.DataFrame([{"date": d, "ticker": t, "open": p, "high": p, "low": p, "close": p, "observed_at": "2026-12-20", "source": "fixture",
+                                   "volume": (day_vol or {}).get(str(d.date()), vol) if t == "BSR" else 1e8}
+                                  for d in XD for t, p in raw.loc[d].items() if pd.notna(p)], columns=data.COLS), root=env)
+    held = held or {"BSR": 6_000}
+    _state(env, E10, positions=held, cash=719e6 - 1e4 * held.get("A", 0))
+    close, out = raw.ffill(limit=5), {}
+    for d, p in (table_a or {}).items():
+        close.loc[pd.Timestamp(d), "A"] = p
+    for d in (E11, E14, E15, E16):
+        if d <= upto:
+            paper.run(d, close if d == E11 else close[["A"]], NONE_PREDS, {}, XD)
+            out[d] = _st(env)
+    assert out[E11]["risk_lock"]["since"] == E11 and out[E11]["positions"] == held
+    return out
+
+
+def _rows(home, name, *cols):
+    df = _csv(home, name)
+    return df[list(cols)].values.tolist() if len(df) else []
+
+
+def test_liquidation_sells_a_holding_that_left_the_price_table(env):
+    st = _bsr(env)[E14]
+    assert _rows(env, "trades.csv", "date", "asset", "side", "quantity", "price") == [[E14, "BSR", "SELL", "6000", "20929.05"]]
+    assert st["positions"] == {} and st["cash"] == pytest.approx(844_260_364.25) and st["pending"] is None
+    assert st["risk_lock"]["liquidation"] == "DONE" and st["risk_lock"]["liquidated_on"] == E14
+    assert _rows(env, "nav.csv", "date", "nav", "n_positions") == [[E11, "849200000.0", "1"], [E14, "844260364.0", "0"], [E15, "844260364.0", "0"],
+                                                                   [E16, "844260364.0", "0"]]
+    assert _csv(env, "decisions.csv").action.tolist() == ["RISK_CASH_WAIT_OWNER"]
+
+
+def test_a_partly_sold_holding_that_left_the_price_table_has_no_nav_until_it_is_gone(env):
+    out = _bsr(env, vol=30_000.0)                                # giới hạn thanh khoản: hơn 3.000 cổ phần mỗi phiên
+    lim, n = config.CFG["paper"]["risk_limits"], int(config.CFG["paper"]["risk_limits"]["adv_sessions"])
+    px = [22_050.0] * (n - 2) + [21_700.0, 20_950.0]
+    cap = int(float(lim["max_participation"]) * 30_000.0 * sum(px) / n / 20_950.0) // 100 * 100
+    assert 3_000 <= cap < 6_000 and out[E14]["positions"] == {"BSR": 6_000 - cap} and out[E14]["risk_lock"]["liquidation"] == "PENDING"
+    assert _rows(env, "trades.csv", "date", "side", "quantity") == [[E14, "SELL", str(cap)], [E15, "SELL", str(6_000 - cap)]]
+    assert _csv(env, "nav.csv").date.tolist() == [E11, E15, E16] and out[E15]["risk_lock"]["liquidated_on"] == E15
+    decs = _csv(env, "decisions.csv")
+    assert decs[decs.action == "NAV_UNPRICED"].date.tolist() == [E14] == decs[decs.action == "LIQUIDATION_PENDING"].date.tolist()
+
+
+@pytest.mark.parametrize("kw, side", [
+    ({"day_vol": {E14: 0.0}}, "UNFILLED_NO_PRICE"),              # dòng khối lượng 0
+    ({"bsr": {E14: 20_200.0}}, "UNFILLED_LIMIT_DOWN"),           # 21.700 → 20.200: −6,91%, chạm sàn theo giá gốc
+    ({"bsr": {E14: 20_300.0}}, "SELL"),                          # −6,45%: chưa chạm (ngưỡng 95% × 7%)
+])
+def test_a_holding_that_left_the_price_table_waits_like_any_other(env, kw, side):
+    out = _bsr(env, **kw)
+    trd = _rows(env, "trades.csv", "date", "side", "quantity")
+    if side == "SELL":
+        assert trd == [[E14, "SELL", "6000"]]
+        return
+    assert trd == [[E14, side, "0"], [E15, "SELL", "6000"]]
+    assert out[E14]["positions"] == {"BSR": 6_000} and out[E14]["cash"] == 719e6 and out[E15]["risk_lock"]["liquidated_on"] == E15
+    assert _csv(env, "nav.csv").date.tolist() == [E11, E15, E16]
+    note = _csv(env, "decisions.csv").query("action == 'LIQUIDATION_PENDING'").models.item()
+    assert ("khóa sàn" if side == "UNFILLED_LIMIT_DOWN" else "thiếu giá đóng cửa gốc") in note
+
+
+def test_the_raw_floor_check_compares_with_the_last_priced_session(env):
+    out = _bsr(env, bsr={E14: None, E15: 20_200.0}, upto=E15)    # 14/12 kho thiếu dòng: 15/12 so với 11/12
+    assert _rows(env, "trades.csv", "date", "side") == [[E14, "UNFILLED_NO_PRICE"], [E15, "UNFILLED_LIMIT_DOWN"]]
+    assert out[E15]["positions"] == {"BSR": 6_000} and out[E15]["cash"] == 719e6
+
+
+@pytest.mark.parametrize("a, table_a, side, held_after", [
+    ({}, {}, "SELL", {}),                                                                     # cả hai bán hết cùng phiên
+    ({E14: 9_300.0}, {}, "UNFILLED_LIMIT_DOWN", {"A": 1_000}),                                # A còn cột, chạm sàn theo bảng: chờ
+    ({E14: 9_000.0, E15: 9_000.0, E16: 9_000.0}, {E14: 10_000.0, E15: 10_000.0, E16: 10_000.0}, "SELL", {}),      # ngày quyền của A: giá gốc −10%, bảng đi ngang
+])
+def test_a_holding_still_in_the_table_keeps_its_own_checks(env, a, table_a, side, held_after):
+    out = _bsr(env, a=a, table_a=table_a, held={"BSR": 6_000, "A": 1_000}, upto=E14)[E14]
+    assert dict(_rows(env, "trades.csv", "asset", "side")) == {"BSR": "SELL", "A": side} and out["positions"] == held_after
+    assert _rows(env, "nav.csv", "date", "n_positions") == [[E11, "2"], [E14, str(len(held_after))]]
+    assert out["risk_lock"]["liquidation"] == ("PENDING" if held_after else "DONE")
+
+
 def _store_unreadable_in(monkeypatch, *callers):
     """Đọc kho ném lỗi khi nơi gọi có tên trong `callers`; không nêu tên nào thì mọi lần đọc đều lỗi."""
     real = data.load_store

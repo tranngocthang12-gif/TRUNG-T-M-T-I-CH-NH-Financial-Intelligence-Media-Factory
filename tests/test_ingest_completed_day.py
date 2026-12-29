@@ -313,8 +313,8 @@ def c17():                                             # hai dòng khác nhau ch
     r = ingest(at)                                     # trùng y hệt: giữ một dòng, số dòng báo cáo đúng số dòng vào kho
     assert added(before) == lines(at, ("2026-12-11", 61.0)) and r["new_rows"] == 3 and r["errors"] == [], f"kết quả {r}"
 
-    big = 2 ** 53                                      # từ 2^53 float64 ghép hai số nguyên khác nhau thành một: chặn, không coi là trùng y hệt
-    for a, b in ((big, big + 1), (big - 1, big - 2), (big, 300), (300, big + 1)):
+    big, F53 = 10 ** 12, 2 ** 53                       # trần của cổng; từ 2^53 float64 ghép hai số nguyên khác nhau thành một: chặn, không coi là trùng y hệt
+    for a, b in ((F53, F53 + 1), (F53 - 1, F53 - 2), (big, big + 1), (big - 1, big - 2), (big, 300), (300, big + 1)):
         for kind in ("int64", "Int64", "float64", object):
             for col in ("volume", "close"):            # cùng phiên, hai dòng chỉ khác một cột; S00 đi cùng cột float64 của mã khác, rồi đứng một mình
                 q = two({"2026-12-11": 61.0}, {"2026-12-11": 61.0}, {"2026-12-14": 55.0}); q[col] = pd.array([a, b, 100], dtype=kind)
@@ -325,11 +325,17 @@ def c17():                                             # hai dòng khác nhau ch
                     assert disk() == before and r["new_rows"] == 0, f"{tag}: {added(before)}"
                     whys = [w for w in ("giá hoặc khối lượng không hợp lệ", "hai dòng khác nhau") if blocked(r, "S00", "2026-12-11", w, "tới 2026-12-14") == 1]
                     assert len(whys) == 1 == len(r["errors"]) - (not alone) and (max(a, b) >= big or "khác nhau" in whys[0]), f"{tag}: {r['errors']}"
-    for day in ((61.0, big), (float(big), 300)):       # một dòng, từ 2^53: không ghi
+    for day in ((61.0, big), (float(big), 300), (61.0, F53 - 1)):                # một dòng, từ trần trở lên: không ghi
         before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": day}); r = ingest(at)
         assert disk() == before and blocked(r, "S00", "2026-12-11", "không hợp lệ") == 1, f"{day}: {r['errors']}"
-    before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": (61.0, big - 1)}); r = ingest(at)      # dưới 2^53: ghi đúng số
-    assert r["errors"] == [] and [x.split(",")[6] for x in added(before)] == [f"{big - 1}.0"], f"{added(before)}, {r}"
+    for n in (big - 1, big - 2, 123_456_789_013, 4_221_402_277):                 # dưới trần: đúng từng đơn vị khi đọc lại kho, đứng riêng hay đi cùng mã khác
+        for kind in ("Int64", "int64", "float64", object):
+            for col in ("volume", "close"):
+                for mates in ((), ("S01", "S02")):
+                    seed("2026-12-10"); FEED["yahoo"].update({t: bars({"2026-12-11": 61.0}) for t in ("S00", *mates)})
+                    FEED["yahoo"]["S00"][col] = pd.array([n], dtype=kind); r = ingest(at); s = data.load_store()
+                    got = s.loc[(s["ticker"] == "S00") & (s["date"] == "2026-12-11"), col].tolist()
+                    assert r["errors"] == [] and got == [n], f"{col} {n} kiểu {kind}, cùng {mates}: đọc lại {got}, {r['errors']}"
 
 NEW = "mã mới cần lệnh nạp riêng"
 
@@ -551,6 +557,27 @@ def c22():                                             # một ô ngày không �
                     tag = f"{second!r}, close {closes}, chiều {flip}, kho rỗng {empty}"
                     assert dates("S00") == [] and D not in dates("S01") + dates("S02"), f"{tag}: {[dates(t) for t in TICKERS]}"
                     assert empty or disk() == before and blocked(r, "S00") == 1, f"{tag}: {r}"
+        # ngày nằm trong chỉ mục (C2 của bản chấm vòng 1): xét đúng ô gốc, trước khi reset_index tự suy lại kiểu
+        def indexed(q, name="Date", deep=None):
+            ix = pd.Index(list(q.pop("date")), dtype=object, name=name)
+            q.index = ix if deep is None else pd.MultiIndex.from_arrays([ix, ["S00"] * len(q)][::deep], names=[name, "Ticker"][::deep]); return q
+        odd = np.datetime64("2083-11-20", "2D")        # pandas tự suy thành 11/12/2026
+        for when in ((np.datetime64(D, "2D"), T(D)), (T(D), np.datetime64(D, "2D")), (odd, "2026-12-14"), (20261211, D), ("11/12/2026", D), (None, D)):
+            for shape in ({}, {"name": None}, {"name": "time"}, {"deep": 1}, {"deep": -1}):
+                before = start(); FEED["yahoo"]["S00"] = indexed(two(objs(*when), (53.0, 54.0), (200, 300)), **shape)
+                for t in ("S01", "S02"): FEED["yahoo"][t] = bars({D: stop(), "2026-12-14": 64.0})
+                try: r = ingest(at)
+                except RuntimeError: r = None
+                tag = f"chỉ mục {when!r}, {shape}, kho rỗng {empty}"
+                assert dates("S00") == [] and D not in dates("S01") + dates("S02"), f"{tag}: {[dates(t) for t in TICKERS]}"
+                assert empty or disk() == before and blocked(r, "S00", "không đọc được ngày") == 1, f"{tag}: {r}"
+        for when in ((D, "2026-12-14"), (T(D), T("2026-12-14")), (datetime.date(2026, 12, 11), D.replace("11", "14") + " 15:00")):
+            for shape in ({}, {"name": None}, {"name": "time"}, {"deep": 1}, {"deep": -1}):
+                start(); FEED["yahoo"]["S00"] = indexed(two(objs(*when)), **shape); r = ingest(at)
+                assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"chỉ mục {when!r}, {shape}: {dates('S00')}, {r['errors']}"
+        for ix in (pd.DatetimeIndex([D, "2026-12-14"], name="Date"), pd.DatetimeIndex([D, "2026-12-14"], tz="Asia/Ho_Chi_Minh"), pd.DatetimeIndex([D, "2026-12-14"]).as_unit("s")):
+            start(); FEED["yahoo"]["S00"] = two([D, D]).drop(columns="date").set_axis(ix); r = ingest(at)
+            assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"{ix!r}: {dates('S00')}, {r['errors']}"
         for v in (D, D + "T00:00:00", D + " 15:00", D + "T09", D + "T14:45:00.123456", T(D), T(D + " 15:00"), datetime.date(2026, 12, 11), datetime.datetime(2026, 12, 11, 15),
                   T(D, tz="Asia/Ho_Chi_Minh")):               # đọc được: ghi đúng ngày, kho giữ kiểu ns
             start(); FEED["yahoo"]["S00"] = two(objs(v, "2026-12-14" if getattr(v, "tzinfo", None) is None else T("2026-12-14", tz="Asia/Ho_Chi_Minh")))
