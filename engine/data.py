@@ -124,18 +124,22 @@ def _accept_sessions(new, store):
     """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau
     hỏi lại được. Nên thiếu bằng chứng thì dừng ở đó.
     1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
-       giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn. Có giao dịch: một dòng khối lượng > 0 đã nằm trong kho
-       hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng.
+       giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn có khối lượng > 0. Có giao dịch: một dòng khối lượng > 0 đã
+       nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
+       lại. Hai dòng khác nhau cho cùng (ngày, mã): không ghi dòng nào.
     2. Mã đã có dòng trong kho chỉ được ghi các phiên nối liền sau ngày cuối của mã, theo risk_gate.load_calendar. Phiên D chưa
        ghi được thì không ghi ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ.
     Xét từng ngày theo thứ tự tăng: bằng chứng của một ngày chỉ phụ thuộc các ngày trước nó. Mỗi lần chặn là một lỗi nêu ngày."""
     from . import risk_gate
-    vol = {t: dict(zip(q["date"], q["volume"])) for t, q in new.groupby("ticker", sort=False)}
+    new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
+    twice = new.duplicated(["ticker", "date"], keep=False)
+    clash = set(zip(new.loc[twice, "ticker"], new.loc[twice, "date"]))
+    vol = {t: dict(zip(q["date"], q["volume"].mask(twice, 0))) for t, q in new.groupby("ticker", sort=False)}
     last = store.groupby("ticker")["date"].max().to_dict()
     traded = set(store.loc[store["volume"] > 0, "date"])
     before = min([last[t] for t in vol if t in last] + [new["date"].min() - pd.Timedelta(days=1)])
     sessions = set(risk_gate._future_sessions(before, new["date"].max(), risk_gate.load_calendar(config.ROOT)))
-    newest = {t: max((d for d in q if d in sessions), default=pd.Timestamp.min) for t, q in vol.items()}
+    newest = {t: max((d for d, v in q.items() if d in sessions and v > 0), default=pd.Timestamp.min) for t, q in vol.items()}
     held, drop, why = {}, set(), {}             # mã → phiên đang chờ; (mã, ngày) không ghi; (ngày, lý do) → các mã
     for d in sorted(sessions | set(new["date"])):
         here = []
@@ -148,19 +152,20 @@ def _accept_sessions(new, store):
                         why.setdefault((d, "lịch phiên ghi không phải phiên; không ghi"), []).append(t)
             elif d in q:
                 here.append(t)
-            elif chained and d < max(q):
+            elif chained and d in sessions and d < max(q):
                 held[t] = d
                 why.setdefault((d, "thiếu phiên này, nguồn không trả dòng"), []).append(t)
         if any(vol[t][d] > 0 and d > last.get(t, pd.Timestamp.min) for t in here):
             traded.add(d)
         for t in here:
-            if vol[t][d] > 0 or (d in traded and d < newest[t]):
+            if (t, d) not in clash and (vol[t][d] > 0 or (d in traded and d < newest[t])):
                 continue
             drop.add((t, d))
             if d > last.get(t, pd.Timestamp.max):
                 held[t] = d
-            why.setdefault((d, "khối lượng 0, " + ("mã khác đã có giao dịch nhưng đây là phiên cuối nguồn trả" if d in traded
-                                                   else "chưa có mã nào giao dịch") + "; chưa ghi"), []).append(t)
+            text = ("nguồn trả hai dòng khác nhau" if (t, d) in clash else "khối lượng 0, chưa có mã nào giao dịch"
+                    if d not in traded else "khối lượng 0, nguồn chưa trả phiên muộn hơn có giao dịch của mã")
+            why.setdefault((d, text + "; chưa ghi"), []).append(t)
     unannounced, errors = _unannounced_days() if why else set(), []
     for (d, text), ts in sorted(why.items()):
         later = sorted({x for t in ts if held.get(t) == d for x in vol[t] if x > d})
