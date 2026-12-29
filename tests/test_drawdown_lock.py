@@ -932,3 +932,80 @@ def test_attribution_is_unchanged_when_every_session_has_a_nav(env, monkeypatch)
     part = run(IDX.delete([5, 6, 20]))                           # thiếu NAV vài phiên: lợi suất chỉ số cả kỳ không đổi
     assert part["counterfactuals"]["index"] == pytest.approx(full["counterfactuals"]["index"], rel=1e-9)
     assert part["period"]["n_days"] == 26
+
+
+def _attribution(env, monkeypatch, close, nav, bad=None, rebalances=12):
+    """attribution.run THẬT trên sổ tạm; đọc lại JSON bằng bộ đọc nghiêm ngặt và đòi trùng kết quả trả về."""
+    monkeypatch.setattr(attribution, "ROOT", env)
+    (env / "paper").mkdir(exist_ok=True)
+    pd.DataFrame({"date": nav.index.strftime("%Y-%m-%d"), "nav": nav.values}).to_csv(env / "paper" / "nav.csv", index=False)
+    config.save_json("paper/state.json", {"n_rebalance": rebalances, "costs_paid": 0.0})
+    rep = attribution.run(close, bad)
+
+    def refuse(x):
+        raise ValueError(x)
+    assert json.loads((env / "reports" / "attribution_latest.json").read_text(encoding="utf-8"), parse_constant=refuse) == rep
+    return rep
+
+
+def test_consecutive_nav_gives_exactly_the_numbers_of_the_plain_formula(env, monkeypatch):
+    rng = np.random.default_rng(11)
+    days = pd.bdate_range("2025-01-01", periods=300)
+    for _ in range(20):                                                  # không sai số: so bằng ==, không approx
+        close = pd.DataFrame(10_000 * np.cumprod(1 + rng.normal(0, 0.01, (300, 5)), axis=0), index=days)
+        nav = pd.Series(1e9 * np.cumprod(1 + rng.normal(0, 0.01, 40)), index=days[-40:])
+        got = _attribution(env, monkeypatch, close, nav)
+        read = pd.read_csv(env / "paper" / "nav.csv", parse_dates=["date"]).set_index("date")["nav"]
+        r = read.pct_change().dropna()
+        m = attribution.market_returns(close).reindex(r.index).fillna(0)
+        beta = float(np.cov(r, m)[0, 1] / m.var())
+        resid = r - beta * m
+        assert got["counterfactuals"]["index"] == float((1 + m).prod() - 1)
+        assert got["components"] == {"market_beta": beta, "beta_return": float((1 + beta * m).prod() - 1),
+                                     "residual_alpha_ann": float(resid.mean() * 252),
+                                     "alpha_t": float(resid.mean() / resid.std() * np.sqrt(len(resid)))}
+
+
+def test_flat_market_gives_beta_zero_and_no_false_alpha(env, monkeypatch):
+    """Phản ví dụ C3 của bản chấm 8188024162: 30 lợi suất thị trường bằng nhau, tích toàn lịch sử tạo phương sai giả."""
+    days = pd.bdate_range("2025-01-01", periods=277)
+    close = pd.DataFrame({f"T{i:02d}": [(10_650.0, 10_500.0)[i % 2]] * 246 + [(10_000.0, 10_650.0)[(k + i) % 2] for k in range(31)]
+                          for i in range(30)}, index=days)
+    nav = pd.Series(1e8 * np.cumprod(1 + np.random.default_rng(3).normal(0, 0.003, 31)), index=days[-31:])
+    r = nav.pct_change().dropna()
+    for used in (nav, nav.drop(nav.index[[7, 8, 20]])):                  # NAV liền phiên, rồi thiếu NAV ba phiên
+        got = _attribution(env, monkeypatch, close, used)
+        if len(used) == len(nav):
+            assert got["components"]["market_beta"] == got["components"]["beta_return"] == 0.0
+            assert got["components"]["alpha_t"] == pytest.approx(r.mean() / r.std() * np.sqrt(30), rel=1e-9)
+            assert got["skill_assessment"] == "CHƯA PHÂN BIỆT ĐƯỢC VỚI MAY MẮN"
+        assert abs(got["components"]["market_beta"]) < 100
+
+
+def test_a_price_level_flagged_bad_does_not_move_beta(env, monkeypatch):
+    days = pd.bdate_range("2025-01-01", periods=30)
+    x = np.random.default_rng(5).normal(0, 1e-6, 30)                     # thị trường gần như đứng nhưng lợi suất vẫn đo được
+    close = pd.DataFrame({"A": 100 * np.cumprod(1 + x), "B": 100 * np.cumprod(1 + x), "C": 100.0}, index=days)
+    bad = pd.DataFrame(False, index=days, columns=close.columns).assign(C=True)
+    nav = pd.Series(1e9 * np.cumprod(1 + 2 * x), index=days)
+    for level in (100.0, 1e15):
+        got = _attribution(env, monkeypatch, close.assign(C=level), nav, bad)
+        assert got["components"]["market_beta"] == pytest.approx(2, rel=1e-3), level
+
+
+@pytest.mark.parametrize("nav, actual", [([100.0] * 18 + [0.0, 0.0], -1.0), ([100.0] * 9 + [0.0] + [100.0] * 10, 0.0), ([0.0] + [100.0] * 19, None)])
+def test_zero_nav_keeps_the_time_axis_and_drops_the_statistics(env, monkeypatch, nav, actual):
+    days = pd.bdate_range("2025-01-01", periods=20)
+    close = pd.DataFrame({"A": [100.0] * 19 + [105.0], "B": [100.0] * 19 + [105.0]}, index=days)
+    got = _attribution(env, monkeypatch, close, pd.Series(nav, index=days))
+    assert got["period"] == {"start": str(days[0].date()), "end": str(days[-1].date()), "n_days": 19}
+    assert got["actual_return"] == actual and got["counterfactuals"]["index"] == pytest.approx(0.05)
+    assert set(got["components"].values()) == {None} and "skill_assessment" not in got
+
+
+def test_unusable_market_return_leaves_the_portfolio_return(env, monkeypatch):
+    days = pd.bdate_range("2025-01-01", periods=20)
+    close = pd.DataFrame({"A": [100.0] * 9 + [0.0] + [100.0] * 10}, index=days)           # chia cho giá 0: lợi suất vô hạn
+    got = _attribution(env, monkeypatch, close, pd.Series(np.linspace(100, 119, 20), index=days))
+    assert got["actual_return"] == pytest.approx(0.19) and got["counterfactuals"]["index"] is None
+    assert set(got["components"].values()) == {None} and "skill_assessment" not in got
