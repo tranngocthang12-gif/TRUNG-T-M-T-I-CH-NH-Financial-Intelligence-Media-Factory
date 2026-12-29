@@ -8,7 +8,8 @@ không mua, không bán mã đó. Lệnh bán ghi UNFILLED_NO_PRICE, giữ lại
 trước: cổng từ chối, kể cả vì phiên đó thiếu dữ liệu thanh khoản, thì ghi UNFILLED_RISK_GATE và lệnh bị bỏ tới kỳ cân lại sau; cổng
 cho qua thì ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Kho lỗi ở mọi lần đọc thì cổng R1a cũng không đọc được nên từ chối
 lệnh mua, còn lệnh bán vẫn giữ. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá
-điền tiếp thì phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt mục tiêu mới, giữ lệnh chờ.
+điền tiếp (kể cả mã đã rời bảng giá) thì phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt
+mục tiêu mới, giữ lệnh chờ. Riêng thanh lý khi khóa khớp theo giá gốc của kho nên vẫn bán mã ấy; bán hết thì phiên đó có NAV.
 
 Cổng rủi ro trước khi mua (R1a, QĐ-5 của ADR-0016; engine/risk_gate.py), gọi ở hai thời điểm:
   - lúc ra quyết định, với các vị thế sẽ còn giữ sau kỳ (mã đang giữ thuộc mục tiêu): FAIL thì mục tiêu là TOÀN BỘ vị thế đang
@@ -35,7 +36,8 @@ Ngắt khi sụt giảm NAV (R1b; QĐ-5, QĐ-5a của ADR-0016; O-R của Owner:
   - Thanh lý khi khóa (O-R; Owner xác nhận 22/11/2026): từ phiên khớp kế, mỗi phiên mỗi mã bán tối đa max_participation ×
     giá trị giao dịch bình quân adv_sessions phiên (giá và khối lượng GỐC của kho, risk_gate.adv_values), theo giá đóng cửa
     gốc của chính phiên đó. Thiếu giá gốc phiên đó (UNFILLED_NO_PRICE), không đo được giá trị giao dịch bình quân hay giới
-    hạn hỏng (UNFILLED_LIQUIDITY), khóa sàn (UNFILLED_LIMIT_DOWN): phiên đó không bán mã đó, thử lại phiên sau. Phần còn lại
+    hạn hỏng (UNFILLED_LIQUIDITY), khóa sàn (UNFILLED_LIMIT_DOWN; mã bảng giá không còn giá thì xét theo giá đóng cửa gốc so với
+    phiên có giá liền trước): phiên đó không bán mã đó, thử lại phiên sau. Phần còn lại
     giữ PENDING (quyết định LIQUIDATION_PENDING kèm lý do từng mã). Sau max_exit_days phiên khớp mà còn vị thế: mỗi lần chạy
     ghi LIQUIDATION_OVERDUE (vi phạm), vẫn bán tiếp theo giới hạn. liquidation DONE chỉ khi hết vị thế.
   - Lệnh chờ đặt ở phiên s (pending_set_on) chỉ khớp ở lần chạy có phiên sau s: chạy lại cùng phiên không khớp lệnh nào.
@@ -186,10 +188,11 @@ def _lock_text(lock, positions):
     return (f"khóa sụt giảm NAV từ phiên {lock['since']} (sụt giảm {lock['drawdown']:.2%} ≥ ngưỡng {thr}; "
             f"đỉnh {lock['peak']:,.0f}; NAV {lock['nav']:,.0f}); {tail}; chờ Owner gỡ bằng paper.risk_lock_release")
 
-def _liquidity(as_of, tickers, lim):
+def _liquidity(as_of, tickers, lim, unpriced=()):
     """Đầu vào cho lệnh thanh lý khi khóa (O-R) → ({mã: giá đóng cửa gốc phiên as_of}, {mã: giá trị giao dịch bình quân},
     {mã: (mã lệnh không khớp, lý do)}). Giá và khối lượng GỐC của kho; giá trị giao dịch bình quân theo risk_gate.adv_values
-    trên trục phiên HOSE (như cổng R1a). Mã có trong mục lý do thì phiên này không bán."""
+    trên trục phiên HOSE (như cổng R1a). Mã có trong mục lý do thì phiên này không bán. `unpriced`: các mã bảng close không còn
+    giá, nên khóa sàn của chúng xét ở đây, theo giá gốc."""
     t0, why = pd.Timestamp(as_of), {}
     bad = risk_gate.limits_problem(lim)
     if bad:
@@ -209,6 +212,8 @@ def _liquidity(as_of, tickers, lim):
         p = raw.at[t0, t] if t in raw.columns and t0 in raw.index else np.nan
         if not (pd.notna(p) and np.isfinite(float(p)) and float(p) > 0):
             why[t] = ("UNFILLED_NO_PRICE", f"thiếu giá đóng cửa gốc phiên {t0.date()}")
+        elif t in unpriced and locked(raw[[t]].dropna(), t0)[1]:
+            why[t] = ("UNFILLED_LIMIT_DOWN", "khóa sàn theo giá đóng cửa gốc")
         elif t in prob:
             why[t] = ("UNFILLED_LIQUIDITY", f"không đo được giá trị giao dịch bình quân {int(lim['adv_sessions'])} phiên: "
                                             f"{prob[t]}")
@@ -285,13 +290,15 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
         traded = False
         up, down = locked(close, as_of)
         blocked = []
-        stale = _no_price(as_of, [*st["positions"], *target]) | set(unpriced)
+        stale = _no_price(as_of, [*st["positions"], *target])
         sells = [t for t in st["positions"] if t not in target]
         liq = bool(st.get("risk_lock")) and bool(sells)        # R1b: thanh lý khi khóa, theo giới hạn thanh khoản (O-R)
         if liq:
             st["risk_lock"]["exit_sessions"] = int(st["risk_lock"].get("exit_sessions") or 0) + 1
-            lpx, ladv, lwhy = _liquidity(as_of, sells, lim)
+            lpx, ladv, lwhy = _liquidity(as_of, sells, lim, unpriced)
             notes = []
+        else:
+            stale |= set(unpriced)                          # bán thường khớp theo px[t]; thanh lý khớp theo giá gốc của kho
         for t in sells:
             if t in stale or t in down:                     # không có giá, hoặc khóa sàn: giữ lại và thử phiên sau
                 blocked.append(t)
@@ -340,6 +347,7 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
             st["costs_paid"] += cost; traded = True
             _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t, "side": "SELL", "quantity": sh,
                                          "price": round(p, 2), "fees": round(cost, 0)})
+        unpriced = [t for t in unpriced if t in st["positions"]]        # thanh lý đã bán hết: phiên này vẫn định giá được
         nav = np.nan if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
         buys = [t for t in target if t not in st["positions"] and pd.notna(px.get(t)) and not unpriced]
         per = nav / max(1, len(target)) * 0.995

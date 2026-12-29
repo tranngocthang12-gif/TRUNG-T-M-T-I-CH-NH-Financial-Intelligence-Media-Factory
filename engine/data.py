@@ -97,7 +97,11 @@ def _norm(q, t):
     q = q.copy()
     if isinstance(q.columns, pd.MultiIndex):
         q.columns = q.columns.get_level_values(0)
-    q = q.reset_index() if not any(str(c).lower() in ("time", "date", "tradingdate") for c in q.columns) else q
+    if not any(str(c).lower() in ("time", "date", "tradingdate") for c in q.columns):
+        ix, q = q.index, q.reset_index()
+        for i in range(ix.nlevels):             # reset_index tự suy lại kiểu của chỉ mục object: trả ô gốc để _days xét kiểu
+            if ix.get_level_values(i).dtype.kind == "O":
+                q[q.columns[i]] = pd.Series(list(ix.get_level_values(i)), dtype=object)
     q.columns = [str(c).lower() for c in q.columns]
     for k in ("time", "tradingdate", "index"):
         if k in q.columns and "date" not in q.columns:
@@ -162,7 +166,8 @@ def _unannounced_days():
     t = pd.read_csv(p, dtype=str, keep_default_na=False) if p.is_file() else pd.DataFrame()
     return set(pd.to_datetime(t.loc[t["source_id"] == UNANNOUNCED, "date"])) if "source_id" in t.columns else set()
 
-EXACT = 2 ** 53     # từ đây float64 không giữ đúng số nguyên: hai số khác nhau có thể thành một, khóa trùng mâu thuẫn không còn thấy được
+TOO_BIG = 10 ** 12  # không phiên HOSE nào có giá hay khối lượng lớn tới đây. Dưới mức này số nguyên đi trọn ingest → CSV → load_store không đổi;
+                    # sát 2^53 read_csv đọc lệch, từ 2^53 float64 ghép hai số khác nhau thành một, khóa trùng mâu thuẫn không còn thấy được
 
 def _accept_sessions(new, store):
     """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau
@@ -170,7 +175,7 @@ def _accept_sessions(new, store):
     1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
        giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn có khối lượng > 0. Có giao dịch: một dòng khối lượng > 0 đã
        nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
-       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 2^53), khối lượng không nằm trong [0, 2^53), ngày trước
+       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 10^12), khối lượng không nằm trong [0, 10^12), ngày trước
        data.start: không ghi, không làm bằng chứng.
     2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi
        ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của chính
@@ -186,7 +191,7 @@ def _accept_sessions(new, store):
     new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
     px, v, bad = new[["open", "high", "low", "close"]], new["volume"], {}          # bad: (mã, ngày) không dùng được → lý do
     early = new["date"] < pd.Timestamp(CFG["data"]["start"])
-    for mask, text in ((~((px > 0) & (px < EXACT)).all(axis=1) | ~((v >= 0) & (v < EXACT)), "giá hoặc khối lượng không hợp lệ"),
+    for mask, text in ((~((px > 0) & (px < TOO_BIG)).all(axis=1) | ~((v >= 0) & (v < TOO_BIG)), "giá hoặc khối lượng không hợp lệ"),
                        (new.duplicated(["ticker", "date"], keep=False), "nguồn trả hai dòng khác nhau"),
                        (early, "ngày trước data.start")):
         bad.update(dict.fromkeys(zip(new.loc[mask, "ticker"], new.loc[mask, "date"]), text))
