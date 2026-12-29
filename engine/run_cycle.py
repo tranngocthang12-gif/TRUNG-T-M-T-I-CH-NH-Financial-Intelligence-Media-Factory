@@ -305,7 +305,8 @@ def main():
         return
     mode, trials = sel
     r = cycle(a.as_of, trials, use_llm=not a.no_llm, live=live, ingest=ing, mode=mode)
-    print(f"[cycle] {r['as_of']} | thử nghiệm: {len(r['trials'])} | cảnh báo: {r['alerts']} | NAV: {r['nav']:,.0f}")
+    nav = "không định giá được" if r["nav"] is None else f"{r['nav']:,.0f}"
+    print(f"[cycle] {r['as_of']} | thử nghiệm: {len(r['trials'])} | cảnh báo: {r['alerts']} | NAV: {nav}")
 
 if __name__ == "__main__":
     main()

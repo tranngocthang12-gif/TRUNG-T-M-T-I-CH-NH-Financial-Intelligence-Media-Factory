@@ -387,8 +387,8 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
     lock = st.get("risk_lock")
     if lock and lock.get("liquidation") == "PENDING" and not st["positions"]:
         lock["liquidation"], lock["liquidated_on"] = "DONE", d
-    # 2) Định giá cuối phiên
-    nav = np.nan if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
+    # 2) Định giá cuối phiên; không định giá được thì trả None, không phải NaN
+    nav = None if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
     if not unpriced:
         _append("paper/nav.csv", {"date": d, "nav": round(nav, 0), "cash": round(st["cash"], 0),
                                   "n_positions": len(st["positions"])})

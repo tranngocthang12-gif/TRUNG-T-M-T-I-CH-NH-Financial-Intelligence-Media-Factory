@@ -7,11 +7,12 @@ def run(close, bad=None):
     p = ROOT / "paper/nav.csv"
     if not p.exists():
         return None
-    nav = pd.read_csv(p, parse_dates=["date"]).drop_duplicates("date", keep="last").set_index("date")["nav"]
+    nav = pd.read_csv(p, parse_dates=["date"]).drop_duplicates("date", keep="last").set_index("date")["nav"].dropna()
     if len(nav) < 20:
         return {"status": "CHƯA ĐỦ DỮ LIỆU", "n_days": int(len(nav))}
     r = nav.pct_change().dropna()
-    m = market_returns(close, bad).reindex(r.index).fillna(0)
+    lvl = (1 + market_returns(close, bad)).cumprod()     # chỉ số cộng dồn đúng khoảng giữa hai ngày có NAV liên tiếp
+    m = lvl.reindex(lvl.index.union(nav.index)).ffill().fillna(1.0).reindex(nav.index).pct_change().reindex(r.index)
     beta = float(np.cov(r, m)[0, 1] / m.var()) if m.var() > 0 else 0.0
     resid = r - beta * m
     t_alpha = float(resid.mean() / resid.std() * np.sqrt(len(resid))) if resid.std() > 0 else 0.0

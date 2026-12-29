@@ -8,7 +8,9 @@ Fixture: kho giá và sổ giấy trong thư mục tạm (config.ROOT, paper.ROO
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -19,7 +21,7 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from engine import adjust, config, data, paper, risk_gate as rg  # noqa: E402
+from engine import adjust, attribution, config, data, paper, report, risk_gate as rg  # noqa: E402
 
 IDX = pd.bdate_range("2026-03-02", periods=30)
 D = [str(x.date()) for x in IDX]
@@ -843,3 +845,90 @@ def test_a_price_needs_a_finite_positive_close_and_volume(env):
                                    "observed_at": "2026-04-20", "source": "fixture"} for t, (p, v) in rows.items()],
                                  columns=data.COLS), root=env)
     assert paper._no_price(D[0], [*rows, "G"]) == set("BCDEFG")
+
+
+# ---------- 11. phiên không có NAV đi qua cả lượt chạy (TTC-GD1-Q05 vòng sửa 3, P4) ----------
+
+_CYCLE = """
+import json, sys
+from unittest import mock
+import pandas as pd
+from engine import attribution, config, data, risk_gate, run_cycle
+cal = risk_gate.load_calendar(config.ROOT)
+D = risk_gate._future_sessions(pd.Timestamp("2025-03-01"), pd.Timestamp("2026-04-08"), cal)[-277:]
+gap = {d for d in D if pd.Timestamp("2026-03-31") <= d <= pd.Timestamp("2026-04-07")}
+rows = [{"date": d, "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": 1e7, "observed_at": "2026-04-09", "source": "gia"}
+        for d in D for t in ("ACB", "BCM") for p in [10_500.0 if t == "BCM" and d >= pd.Timestamp("2026-04-07") else 10_000.0]
+        if not (t == "ACB" and d in gap)]
+data.save_store(pd.DataFrame(rows, columns=data.COLS))
+S = [str(d.date()) for d in D]
+last = S[-1 - len(gap) - 1]
+book = {"positions": {"ACB": 90_000}, "cash": 1e8}
+config.save_json("paper/state.json", {**book, "pending": [], "last_rebalance": last, "costs_paid": 0.0, "n_rebalance": 1, "last_date": last,
+                 "dd": {"peak": 1e9, "peak_date": last, "checked_through": last, "runs": [{"date": last, **book}]}})
+at = S.index(last) + 1
+pd.DataFrame({"date": S[at - 20:at], "nav": 1e9, "cash": 1e8, "n_positions": 1}).to_csv(config.path("paper/nav.csv"), index=False)
+out = []
+def bad(x):
+    raise ValueError(x)
+for d in S[at:]:
+    r = run_cycle.cycle(d, mode="ops", use_llm=False)
+    if r["nav"] is None:                       # dòng in cuối của main() chịu được phiên không có NAV
+        argv = ["run_cycle", "--source", "kho-san-co", "--as-of", d, "--mode", "ops", "--no-llm"]          # không tải giá, không gọi mạng
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(run_cycle, "cycle", lambda *a, **k: r), \\
+             mock.patch.object(run_cycle, "select_mode", lambda *a, **k: ("ops", 0)), \\
+             mock.patch.object(data, "ingest", side_effect=AssertionError("không được tải giá")):
+            run_cycle.main()
+    st = json.loads((config.ROOT / "state/ENGINE_STATE.json").read_text(encoding="utf-8"), parse_constant=bad)
+    a = json.loads((config.ROOT / "reports/attribution_latest.json").read_text(encoding="utf-8"), parse_constant=bad)
+    out.append({"date": d, "nav": r["nav"], "state": st["paper_nav"], "missing": st.get("paper_nav_missing"), "skip": r["quality"]["skip"],
+                "index": a["counterfactuals"]["index"], "end": a["period"]["end"],
+                "report": (config.ROOT / f"reports/cycle_{d}.md").read_text(encoding="utf-8")})
+print("KET_QUA" + json.dumps(out))
+"""
+
+
+def test_a_session_without_nav_goes_through_the_whole_cycle(tmp_path):
+    (tmp_path / "data").mkdir()
+    shutil.copy(REPO / "config.yaml", tmp_path / "config.yaml")
+    shutil.copy(REPO / "data" / "trading_calendar.csv", tmp_path / "data" / "trading_calendar.csv")
+    p = subprocess.run([sys.executable, "-c", _CYCLE], cwd=REPO, env={**os.environ, "TTC_HOME": str(tmp_path), "PYTHONIOENCODING": "utf-8"},
+                       capture_output=True, text=True, encoding="utf-8")
+    assert p.returncode == 0, p.stderr[-3000:]
+    out = json.loads(p.stdout.split("KET_QUA")[1])
+    assert "NAV: không định giá được" in p.stdout
+    assert [x["date"] for x in out] == ["2026-03-31", "2026-04-01", "2026-04-02", "2026-04-03", "2026-04-06", "2026-04-07", "2026-04-08"]
+    *priced, gap, after = out
+    assert all(x["nav"] == x["state"] == 1e9 and x["missing"] is None and not x["skip"] for x in priced)
+    assert gap["nav"] is None and gap["state"] is None and "ACB" in gap["missing"]["reason"]
+    assert gap["missing"]["last_nav_date"] == gap["end"] == "2026-04-06"
+    assert " nan" not in gap["report"].lower() and "Chưa có giao dịch giấy" not in gap["report"]
+    assert "NAV chốt gần nhất: 2026-04-06" in gap["report"] and "Số liệu chốt đến phiên 2026-04-06" in gap["report"]
+    assert after["nav"] == after["state"] == 996_852_250 and after["missing"] is None and after["end"] == "2026-04-08"
+    assert abs(after["index"] - 0.05) < 1e-9                     # chỉ số tăng 5% đúng phiên không có NAV
+
+
+def test_engine_state_numbers_are_strict_json():
+    got = report._strict({"a": [np.nan, np.inf, 1.5], "b": {"c": np.float64("nan"), "d": "x", "e": None, "f": 3}, "g": (True, -np.inf)})
+    assert got == {"a": [None, None, 1.5], "b": {"c": None, "d": "x", "e": None, "f": 3}, "g": [True, None]}
+
+
+def test_attribution_is_unchanged_when_every_session_has_a_nav(env, monkeypatch):
+    rng = np.random.default_rng(7)
+    close = pd.DataFrame(10_000 * np.cumprod(1 + rng.normal(0, 0.01, (30, 3)), axis=0), index=IDX, columns=list("ABC"))
+    nav = pd.Series(1e9 * np.cumprod(1 + rng.normal(0, 0.01, 30)), index=IDX)
+    monkeypatch.setattr(attribution, "ROOT", env)
+    (env / "paper").mkdir(exist_ok=True)
+
+    def run(days):
+        pd.DataFrame({"date": days.strftime("%Y-%m-%d"), "nav": nav[days].values}).to_csv(env / "paper" / "nav.csv", index=False)
+        return attribution.run(close)
+    r, m = nav.pct_change().dropna(), close.pct_change().mean(axis=1).iloc[1:]
+    beta = np.cov(r, m)[0, 1] / m.var()
+    full = run(IDX)
+    assert full["counterfactuals"]["index"] == pytest.approx((1 + m).prod() - 1, rel=1e-9)
+    assert full["components"]["market_beta"] == pytest.approx(beta, rel=1e-9)
+    assert full["components"]["beta_return"] == pytest.approx((1 + beta * m).prod() - 1, rel=1e-9)
+    part = run(IDX.delete([5, 6, 20]))                           # thiếu NAV vài phiên: lợi suất chỉ số cả kỳ không đổi
+    assert part["counterfactuals"]["index"] == pytest.approx(full["counterfactuals"]["index"], rel=1e-9)
+    assert part["period"]["n_days"] == 26
