@@ -484,7 +484,7 @@ def c22():                                             # một ô ngày không �
     for empty in (False, True):                        # mã đã có dòng trong kho, rồi kho rỗng
         def start(px=61.0):
             before = seed("2026-12-10")
-            if empty: shutil.rmtree(home / "data"); before = {}
+            if empty: shutil.rmtree(home / "data"); (home / "data").mkdir(); calendar({}); before = {}
             feed({D: px, "2026-12-14": 64.0}); return before
         for name, when in unread:
             for flip in (1, -1):                       # ô hỏng đứng trước, rồi đứng sau
@@ -504,7 +504,17 @@ def c22():                                             # một ô ngày không �
             start(); FEED["yahoo"]["S00"] = two(when); FEED["vnstock"]["S00"] = bars({D: 65.0, "2026-12-14": 66.0})
             r = ingest(at)                             # nguồn kế tiếp đọc được: ghi theo nguồn đó, lỗi của nguồn trước vẫn nêu
             assert dates("S00") == [D, "2026-12-14"] and r["rows_by_source"] == {"yahoo": 4, "vnstock": 2} and len(r["errors"]) == 1, f"{name}: {r}"
-        # phản ví dụ L2 của bản chấm 8192989949: cùng phiên viết hai cách, giá khác nhau; cả hai thứ tự, kể cả một dòng thiếu giá đóng cửa
+        # cùng phiên viết hai cách mà đều đọc được: trùng khóa. Khác số: chặn phiên đó và phiên sau, không hỏi nguồn dự phòng; giống hệt: một dòng
+        for second in (D + "T00:00:00", D + " 15:00", T(D), datetime.date(2026, 12, 11)):
+            for closes in ((54.0, 53.0), (54.0, None), (None, 53.0), (54.0, 54.0)):
+                for flip in (1, -1):
+                    start(); FEED["yahoo"]["S00"] = pd.concat([two(objs(D, second), closes).iloc[::flip], bars({"2026-12-14": 64.0})])
+                    FEED["vnstock"]["S00"] = bars({D: 65.0, "2026-12-14": 66.0}); r = ingest(at); same = closes[0] == closes[1]
+                    tag = f"{second!r}, close {closes}, chiều {flip}, kho rỗng {empty}"
+                    assert dates("S00") == ([D, "2026-12-14"] if same else []) and [c[0] for c in CALLS if c[1] == "S00"] == ["yahoo"], f"{tag}: {dates('S00')}, {CALLS}"
+                    assert r["new_rows"] == (6 if same else 4), f"{tag}: {r}"
+                    assert r["errors"] == [] if same else blocked(r, "S00", D, "hai dòng khác nhau", "tới 2026-12-14") == 1 == len(r["errors"]), f"{tag}: {r['errors']}"
+        # phản ví dụ L2 của bản chấm 8192989949: thêm ô không đọc được, và dòng đó không làm chứng cho mã khác; cả hai thứ tự
         for second in (D + "T00:00:00", D + " 15:00", T(D), datetime.date(2026, 12, 11), T(D, tz="Asia/Ho_Chi_Minh"), D + "T00:00:00+07:00", "11/12/2026"):
             for closes in ((54.0, 53.0), (54.0, None), (None, 53.0)):
                 for flip in (1, -1):
@@ -521,6 +531,15 @@ def c22():                                             # một ô ngày không �
             r = ingest(at)
             assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"{v!r}: {dates('S00')}, {r['errors']}"
             assert data.load_store()["date"].dtype == "datetime64[ns]", repr(v)
+    seed("2026-12-10"); shutil.rmtree(home / "data"); feed({D: 61.0}); FEED["yahoo"]["S00"] = two(objs("x", D))
+    ingest("2026-12-12 02:39:29"); feed({"2026-12-14": 64.0}); r = ingest(at)
+    assert dates("S00") == [] and blocked(r, "S00", NEW) == 1 == len(r["errors"]), f"giới hạn đã công bố: mã bị từ chối khi kho rỗng thành mã mới: {r['errors']}"
+    many = [f"X{i:02d}" for i in range(30)]            # kho rỗng, không ghi được dòng nào: dừng và nêu đủ mọi lỗi, không cắt danh sách
+    seed("2026-12-10"); shutil.rmtree(home / "data"); FEED["yahoo"].update({t: two(objs("x", D)) for t in many})
+    with mock.patch.dict(data.CFG["data"], ingest_extra=many):
+        try: ingest(at); told = ""
+        except RuntimeError as e: told = str(e)
+    assert disk() == {} and [t for t in many if f"'ticker': '{t}'" not in told] == [], f"lỗi bị cắt: {told[-300:]}"
 
 failed = []
 try:

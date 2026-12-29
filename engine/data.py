@@ -281,7 +281,7 @@ def ingest(end=None):
     store = append_rows(store, new)
     errors += fetch_yahoo_actions()
     if store.empty:
-        raise RuntimeError("Khong lay duoc du lieu tu nguon nao.\n" + "\n".join(map(str, errors[:20])))
+        raise RuntimeError("Khong lay duoc du lieu tu nguon nao.\n" + "\n".join(map(str, errors)))
     save_store(store)
     return {"at": now.isoformat(), "end": end, "sources": sources,
             "new_rows": 0 if new is None else len(new),
