@@ -1,7 +1,8 @@
 """Biên tiếp nhận giá theo NGÀY ĐÃ QUA (#148/7644960737, bảo trì Q05): data.ingest THẬT chỉ ghi dòng của ngày lịch VN
 (UTC+7) đã qua tính theo đồng hồ của lô; dòng của hôm nay (phiên chưa xong) và của ngày tương lai bị bỏ trước khi ghi.
-Ca 6–11 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229): ngày mà mọi mã đều là dòng giữ chỗ không được ghi, và mỗi mã chỉ được ghi
-các phiên nối liền sau ngày cuối trong kho theo lịch phiên; mỗi lần chặn phải nêu ngày trong `errors`.
+Ca 6–15 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229 và vòng sửa 1): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong kho
+theo lịch phiên; dòng khối lượng 0 chỉ được ghi khi ngày đó đã có giao dịch được ghi và nguồn đã trả phiên muộn hơn của mã; mỗi
+lần chặn phải nêu ngày trong `errors`.
 Nguồn giá và sự kiện quyền là hàm giả, đồng hồ lô cố định, kho tạm riêng, dữ liệu bịa; không gọi mạng, không đụng kho thật.
 Chạy: python -m tests.test_ingest_completed_day"""
 import datetime, os, pathlib, shutil, tempfile, types, yaml
@@ -176,52 +177,41 @@ def c8():                                              # nguồn bỏ qua D = 11
         r = ingest("2026-12-14 22:47:00")
         assert disk() == before, f"14/12 vào kho khi còn thiếu 11/12: {added(before)}"
         assert r["new_rows"] == 0 and r["tickers_no_new_data"] == TICKERS, f"kết quả {r}"
-        assert all(blocked(r, t, "2026-12-11", "2026-12-14") == 1 for t in TICKERS), f"kết quả {r['errors']}"
+        assert len(r["errors"]) == 1 == blocked(r, "*", "2026-12-11", "2026-12-14"), f"kết quả {r['errors']}"
     feed({"2026-12-11": 61.0, "2026-12-14": 64.0})
     r = ingest("2026-12-15 02:39:29")
     assert asked() == [("yahoo", "2026-12-11", "2026-12-15")] * 3 and r["errors"] == [], f"kết quả {r}"
     assert added(before) == lines("2026-12-15 02:39:29", ("2026-12-11", 61.0), ("2026-12-14", 64.0))
 
-def c9():                                              # một mã ngừng giao dịch trong ngày thị trường có giao dịch
-    at = "2026-12-12 02:39:29"
-    halted = f"2026-12-11,S01,50.0,50.0,50.0,50.0,0.0,{at},yahoo"
+def c9():                                              # một mã ngừng giao dịch: vào kho trễ một phiên, không giữ mã khác
+    at, at2 = "2026-12-12 02:39:29", "2026-12-15 02:39:29"
+    halted = f"2026-12-11,S01,50.0,50.0,50.0,50.0,0.0,{at2},yahoo"
     before = seed("2026-12-10")
     feed({"2026-12-11": 61.0}); FEED["yahoo"]["S01"] = bars({"2026-12-11": stop()})
-    r = ingest(at)
-    want = lines(at, ("2026-12-11", 61.0)); want[1] = halted
-    assert added(before) == want and r["new_rows"] == 3 and r["errors"] == [], f"mã lẻ khối lượng 0: giữ hành vi cũ; {r}"
-    before = seed("2026-12-10")                        # S01 lỡ lượt trước: lô sau chỉ mình S01 hỏi 11/12, kho đã có 11/12 của mã khác
-    feed({"2026-12-11": 61.0}); FEED["yahoo"]["S01"] = None
-    ingest(at); mid = disk()
-    FEED["yahoo"].update(S00=None, S01=bars({"2026-12-11": stop()}), S02=None)           # mã đã đủ thì nguồn không trả lại 11/12
-    r = ingest(at)
-    assert added(mid) == [halted] and r["errors"] == [], f"kho cho thấy 11/12 có giao dịch: S01 phải được ghi; {r}"
+    r = ingest(at)                                     # chưa phân biệt được với dòng giữ chỗ: chờ nguồn trả phiên sau
+    assert added(before) == [x for x in lines(at, ("2026-12-11", 61.0)) if ",S01," not in x], f"kết quả {r}"
+    assert len(r["errors"]) == 1 == blocked(r, "S01", "2026-12-11") and r["tickers_no_new_data"] == ["S01"], f"kết quả {r}"
+    mid = disk()
+    feed({"2026-12-14": 64.0}); FEED["yahoo"]["S01"] = bars({"2026-12-11": stop(), "2026-12-14": stop()})
+    r = ingest(at2)
+    want = sorted([halted] + [x for x in lines(at2, ("2026-12-14", 64.0)) if ",S01," not in x])
+    assert sorted(added(mid)) == want and r["new_rows"] == 3, f"11/12 của S01 phải vào kho ở lượt sau: {added(mid)}"
+    assert len(r["errors"]) == 1 == blocked(r, "S01", "2026-12-14"), f"kết quả {r['errors']}"
     before = seed("2026-12-10")                        # nguồn bỏ hẳn dòng 11/12 của S01: chỉ S01 chờ, mã khác vẫn ghi
     feed({"2026-12-11": 61.0, "2026-12-14": 64.0}); FEED["yahoo"]["S01"] = bars({"2026-12-14": 64.0})
-    r = ingest("2026-12-15 02:39:29")
-    want = [x for x in lines("2026-12-15 02:39:29", ("2026-12-11", 61.0), ("2026-12-14", 64.0)) if ",S01," not in x]
+    r = ingest(at2)
+    want = [x for x in lines(at2, ("2026-12-11", 61.0), ("2026-12-14", 64.0)) if ",S01," not in x]
     assert added(before) == want and r["new_rows"] == 4 and r["tickers_no_new_data"] == ["S01"], f"kết quả {r}"
-    assert len(r["errors"]) == 1 and blocked(r, "S01", "2026-12-11", "2026-12-14") == 1, f"kết quả {r['errors']}"
+    assert len(r["errors"]) == 1 == blocked(r, "S01", "2026-12-11", "2026-12-14"), f"kết quả {r['errors']}"
 
-def c10():                                             # thứ Hai 14/12 là ngày nghỉ, rồi là ngày chưa có thông báo
+def c10():                                             # thứ Hai 14/12 là ngày nghỉ có thông báo; lịch hỏng
     at, off = "2026-12-16 02:39:29", {"2026-12-14": (0, "hose-gia")}
-    for px, n in (({"2026-12-14": stop(), "2026-12-15": 65.0}, 1), ({"2026-12-15": 65.0}, 0)):
+    for px, n in (({"2026-12-14": stop(), "2026-12-15": 65.0}, 1), ({"2026-12-15": 65.0}, 0),
+                  ({"2026-12-14": 64.0, "2026-12-15": 65.0}, 1)):     # giữ chỗ, không dòng, có giao dịch: đều không phải phiên
         before = seed("2026-12-11"); calendar(off); feed(px)
         r = ingest(at)
         assert added(before) == lines(at, ("2026-12-15", 65.0)), f"ngày nghỉ không được làm kho đứng: {added(before)}"
         assert len(r["errors"]) == n == blocked(r, "*", "2026-12-14"), f"kết quả {r['errors']}"
-    before = seed("2026-12-11"); calendar(off); feed({"2026-12-14": 64.0, "2026-12-15": 65.0})
-    r = ingest(at)                                     # nguồn có giao dịch ở ngày lịch ghi nghỉ: không phải phiên thì không ghi
-    assert added(before) == lines(at, ("2026-12-15", 65.0)) and blocked(r, "S00", "2026-12-14") == 1, f"kết quả {r}"
-    un = {"2026-12-14": (1, "CHUA_CO_THONG_BAO")}      # QĐ-11a: chỉ là phiên khi có mã có giao dịch
-    before = seed("2026-12-11"); calendar(un); feed({"2026-12-14": stop(), "2026-12-15": 65.0})
-    r = ingest(at)
-    assert added(before) == lines(at, ("2026-12-15", 65.0)) and blocked(r, "*", "2026-12-14") == 1, f"kết quả {r}"
-    before = seed("2026-12-11"); calendar(un)
-    feed({"2026-12-14": 64.0, "2026-12-15": 65.0}); FEED["yahoo"]["S02"] = bars({"2026-12-15": 65.0})
-    r = ingest(at)                                     # mã khác có giao dịch 14/12: 14/12 là phiên, S02 phải chờ
-    want = [x for x in lines(at, ("2026-12-14", 64.0), ("2026-12-15", 65.0)) if ",S02," not in x]
-    assert added(before) == want and blocked(r, "S02", "2026-12-14", "2026-12-15") == 1, f"kết quả {r}"
     before = seed("2026-12-11"); calendar({"2026-12-14": (2, "hose-gia")}); feed({"2026-12-14": 64.0})
     try: ingest(at); raised = False
     except ValueError: raised = True
@@ -239,6 +229,67 @@ def c11():                                             # kho rỗng: cổng nố
     except RuntimeError as e: raised = "2026-12-11" in str(e)
     assert raised and disk() == {}, "kho rỗng mà chỉ có dòng giữ chỗ: dừng như cũ, lỗi nêu ngày"
 
+def c12():                                             # ngày CHUA_CO_THONG_BAO là phiên: thiếu thì dừng và đòi cập nhật lịch
+    at, hint = "2026-12-16 02:39:29", "cần cập nhật data/trading_calendar.csv theo thông báo HOSE"
+    for px in ({"2026-12-15": 65.0}, {"2026-12-14": stop(), "2026-12-15": 65.0}):       # nguồn bỏ hẳn, hoặc trả dòng giữ chỗ
+        before = seed("2026-12-11"); calendar({"2026-12-14": (1, "CHUA_CO_THONG_BAO")}); feed(px)
+        r = ingest(at)
+        assert disk() == before, f"15/12 vào kho khi 14/12 chưa rõ có phải phiên: {added(before)}"
+        assert len(r["errors"]) == 1 == blocked(r, "*", "2026-12-14", "2026-12-15", hint), f"kết quả {r['errors']}"
+    calendar({"2026-12-14": (0, "hose-gia")})          # lịch đã sửa: đi tiếp, không mất ngày nào
+    r = ingest(at)
+    assert added(before) == lines(at, ("2026-12-15", 65.0)), f"kết quả {r}"
+
+def c13():                                             # lịch THẬT quanh Tết Dương lịch 2027; thiếu phiên nào thì dừng ở phiên đó
+    real = pathlib.Path(__file__).resolve().parents[1] / "data" / "trading_calendar.csv"
+    for last, miss, day in (("2026-12-28", "2026-12-29", "2026-12-30"), ("2026-12-29", "2026-12-30", "2026-12-31"),
+                            ("2026-12-30", "2026-12-31", "2027-01-04")):
+        before = seed(last); shutil.copy(real, home / "data" / "trading_calendar.csv")
+        feed({day: 64.0}); r = ingest(f"{pd.Timestamp(day).date() + pd.Timedelta(days=1)} 02:39:29")
+        assert disk() == before, f"kho {last} nhận {day}, mất {miss}"
+        assert len(r["errors"]) == 1 == blocked(r, "*", miss, day), f"kết quả {r['errors']}"
+    seed("2026-12-31"); shutil.copy(real, home / "data" / "trading_calendar.csv")
+    feed({"2027-01-01": stop(), "2027-01-04": 64.0}); r = ingest("2027-01-05 02:39:29")     # 01/01/2027 nghỉ: không đứng
+    assert r["new_rows"] == 3 and set(r["last_date_by_ticker"].values()) == {"2027-01-04"}, f"kết quả {r}"
+    # giao dịch thật từng bị chặn không được quên: S00 lỡ 28/12, rồi có 29/12 (bị chặn), rồi nguồn bù 28/12 mà bỏ 29/12
+    seed("2026-12-25"); shutil.copy(real, home / "data" / "trading_calendar.csv")
+    feed({"2026-12-28": 58.0}); FEED["yahoo"]["S00"] = None; ingest("2026-12-29 02:39:29")
+    FEED["yahoo"].update(S00=bars({"2026-12-29": 59.0}), S01=None, S02=None); ingest("2026-12-30 02:39:29")
+    feed({"2026-12-30": 60.0}); FEED["yahoo"]["S00"] = bars({"2026-12-28": 58.0, "2026-12-30": 60.0})
+    r = ingest("2026-12-31 02:39:29")
+    assert set(r["last_date_by_ticker"].values()) == {"2026-12-28"}, f"30/12 vào kho, mất 29/12: {r['last_date_by_ticker']}"
+    assert r["new_rows"] == 1 and len(r["errors"]) == 1 == blocked(r, "*", "2026-12-29", "2026-12-30"), f"kết quả {r}"
+
+def c14():                                             # bằng chứng giao dịch chỉ là dòng khối lượng > 0 thật sự được ghi
+    odd = pd.DataFrame({"date": pd.to_datetime(["2026-12-14", "2026-12-15"]), "open": 50.0, "high": 52.0, "low": 49.0,
+                        "close": 51.0, "volume": 0.0})
+    for s00, lost in ((bars({"2026-12-14": 64.0, "2026-12-15": 65.0}), True), (odd, False)):
+        seed("2026-12-10"); feed({"2026-12-11": 61.0})
+        if lost:                                       # S00 lỡ 11/12: giao dịch 14, 15/12 của nó sẽ bị cổng nối liền chặn
+            FEED["yahoo"]["S00"] = None
+        ingest("2026-12-12 02:39:29"); before = disk()
+        feed({"2026-12-14": stop(), "2026-12-15": stop()}); FEED["yahoo"]["S00"] = s00
+        r = ingest("2026-12-16 02:39:29")
+        assert disk() == before and r["new_rows"] == 0, f"dòng giữ chỗ vào kho nhờ bằng chứng không có thật: {added(before)}"
+        assert blocked(r, "*", "2026-12-14") + blocked(r, "S01,S02", "2026-12-14") == 1, f"kết quả {r['errors']}"
+
+def c15():                                             # nguồn cập nhật dở dang: chỉ ghi mã đã có số thật
+    at, at2 = "2026-12-12 00:50:19", "2026-12-15 02:39:29"
+    for late in (True, False):                         # như 23/11/2026: mã tải trễ gặp giữ chỗ khi kho đã có mã khác; hoặc cùng một lô
+        before = seed("2026-12-10")
+        feed({"2026-12-11": stop()}); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0})
+        if late:
+            FEED["yahoo"].update(S01=None, S02=None); ingest("2026-12-11 21:34:33")
+            FEED["yahoo"].update(S00=None, S01=bars({"2026-12-11": stop()}), S02=bars({"2026-12-11": stop()}))
+        r = ingest(at)
+        assert len(added(before)) == 1 and ",S00,61.0," in added(before)[0], f"chỉ S00 có số thật: {added(before)}"
+        assert len(r["errors"]) == 1 and "2026-12-11" in r["errors"][0]["error"], f"kết quả {r['errors']}"
+        mid = disk()
+        feed({"2026-12-14": 64.0}); FEED["yahoo"].update({t: bars({"2026-12-11": 61.0, "2026-12-14": 64.0}) for t in ("S01", "S02")})
+        r = ingest(at2)
+        want = [x for x in lines(at2, ("2026-12-11", 61.0), ("2026-12-14", 64.0)) if not x.startswith("2026-12-11,S00,")]
+        assert added(mid) == want and r["errors"] == [], f"lượt sau phải ghi số thật: {added(mid)}"
+
 failed = []
 try:
     for name, fn in (("1 lô 02:39:29Z 12/12: nhận 11/12, bỏ 12/12 và ngày tương lai", c1),
@@ -249,9 +300,13 @@ try:
                      ("6 toàn bảng giữ chỗ: không ghi mã nào, lỗi nêu ngày, lượt sau hỏi lại đúng ngày đó", c6),
                      ("7 D giữ chỗ, hôm sau D đúng và D+1 giữ chỗ: chỉ ghi D, rồi D+1 khi có số thật", c7),
                      ("8 nguồn chỉ trả D+1, hoặc D còn giữ chỗ: không ghi D+1 khi thiếu D", c8),
-                     ("9 một mã ngừng giao dịch: dòng khối lượng 0 vẫn ghi; mã bị nguồn bỏ dòng thì riêng mã đó chờ", c9),
-                     ("10 ngày nghỉ và ngày chưa có thông báo không làm kho đứng; lịch hỏng thì dừng", c10),
-                     ("11 kho rỗng: chặn ngày giữ chỗ, không đòi nối liền", c11)):
+                     ("9 một mã ngừng giao dịch: dòng khối lượng 0 vào kho trễ một phiên; mã bị nguồn bỏ dòng thì riêng mã đó chờ", c9),
+                     ("10 ngày nghỉ có thông báo không làm kho đứng; lịch hỏng thì dừng", c10),
+                     ("11 kho rỗng: chặn ngày giữ chỗ, không đòi nối liền", c11),
+                     ("12 ngày CHUA_CO_THONG_BAO mà thiếu: dừng, lỗi đòi cập nhật lịch; sửa lịch thì đi tiếp", c12),
+                     ("13 lịch thật 29/12/2026–04/01/2027: không mất phiên nào, không quên giao dịch từng bị chặn", c13),
+                     ("14 dòng bị chặn hay dòng khối lượng 0 không làm bằng chứng giao dịch cho mã khác", c14),
+                     ("15 nguồn cập nhật dở dang (như 23/11/2026): chỉ ghi mã có số thật, lượt sau ghi nốt", c15)):
         try:
             fn(); print(f"OK {name}")
         except AssertionError as e:

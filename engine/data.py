@@ -113,57 +113,71 @@ def ingest_tickers():
             out.append(t)
     return out
 
-def _placeholder(q):
-    """Dòng giữ chỗ: khối lượng 0 và O=H=L=C (nguồn lặp giá phiên trước khi chưa có số của phiên)."""
-    return (q["volume"] == 0) & (q["open"] == q["high"]) & (q["high"] == q["low"]) & (q["low"] == q["close"])
-
-def _ingest_calendar(traded):
-    """Lịch phiên cho cổng nối liền của ingest(): risk_gate.load_calendar, trong đó ngày CHUA_CO_THONG_BAO chỉ là phiên khi
-    đã thấy một mã có giao dịch ở ngày đó (QĐ-11a, như fwd.py). Không có tệp lịch: None, _future_sessions đếm thứ Hai–thứ Sáu."""
+def _unannounced_days():
+    """Các ngày data/trading_calendar.csv ghi source_id = CHUA_CO_THONG_BAO. Không có tệp hay cột nguồn: rỗng."""
     from . import risk_gate                     # risk_gate không import data: import tại chỗ, không tạo vòng
-    cal = risk_gate.load_calendar(config.ROOT)
-    if cal:
-        t = pd.read_csv(config.ROOT.joinpath(*risk_gate.CALENDAR), dtype=str, keep_default_na=False)
-        if "source_id" in t.columns:
-            cal.update({d: 0 for d in t.loc[t["source_id"] == UNANNOUNCED, "date"] if pd.Timestamp(d) not in traded})
-    return cal
+    p = config.ROOT.joinpath(*risk_gate.CALENDAR)
+    t = pd.read_csv(p, dtype=str, keep_default_na=False) if p.is_file() else pd.DataFrame()
+    return set(pd.to_datetime(t.loc[t["source_id"] == UNANNOUNCED, "date"])) if "source_id" in t.columns else set()
 
 def _accept_sessions(new, store):
-    """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè, nên một dòng sai vào kho thì không tự sửa được.
-    1. Ngày mà mọi mã nhận được đều là dòng giữ chỗ, và kho cũng chưa thấy mã nào giao dịch ngày đó: không ghi cho mã nào.
-    2. Mỗi mã đã có dòng trong kho chỉ được ghi các phiên nối liền sau ngày cuối của mã đó: thiếu phiên D thì không ghi ngày
-       nào sau D, để lượt sau hỏi lại từ D. Dòng ở ngày không phải phiên không được ghi.
-    Mọi ngày bị chặn đều có trong lỗi."""
+    """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau
+    hỏi lại được. Nên thiếu bằng chứng thì dừng ở đó.
+    1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
+       giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn. Có giao dịch: một dòng khối lượng > 0 đã nằm trong kho
+       hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng.
+    2. Mã đã có dòng trong kho chỉ được ghi các phiên nối liền sau ngày cuối của mã, theo risk_gate.load_calendar. Phiên D chưa
+       ghi được thì không ghi ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ.
+    Xét từng ngày theo thứ tự tăng: bằng chứng của một ngày chỉ phụ thuộc các ngày trước nó. Mỗi lần chặn là một lỗi nêu ngày."""
     from . import risk_gate
-    errors, src = [], new.groupby("date")["source"].agg(lambda x: "+".join(sorted(set(x))))
-    traded = set(new.loc[~_placeholder(new), "date"]) | set(store.loc[~_placeholder(store), "date"])
-    for d, n in new.loc[~new["date"].isin(traded)].groupby("date").size().items():
-        errors.append({"ticker": "*", "source": src[d], "error": f"{d.date()}: {n}/{n} mã nhận được là dòng giữ chỗ (khối "
-                       "lượng 0, O=H=L=C); không ghi ngày này cho mã nào"})
-    new = new[new["date"].isin(traded)]
-    cal, last, keep = _ingest_calendar(traded), store.groupby("ticker")["date"].max(), []
-    for t, q in new.groupby("ticker", sort=False):
-        have = q.loc[q["date"] > last[t], "date"] if t in last.index else q["date"].iloc[:0]
-        if len(have):
-            need = risk_gate._future_sessions(last[t], have.max(), cal)
-            miss = next((d for d in need if d not in set(have)), None)
-            late = sorted(d for d in have if miss is not None and d > miss)
-            off = sorted(d for d in have if d not in need and d not in late)
-            if late:
-                errors.append({"ticker": t, "source": src[late[0]], "error": f"thiếu phiên {miss.date()}: chưa ghi {len(late)} "
-                               f"ngày sau đó ({late[0].date()} tới {late[-1].date()}); lượt sau hỏi lại từ ngày thiếu"})
-            for d in off:
-                errors.append({"ticker": t, "source": src[d], "error": f"{d.date()}: lịch phiên ghi không phải phiên; không ghi"})
-            q = q[~q["date"].isin(late + off)]
-        keep.append(q)
-    return (pd.concat(keep, ignore_index=True) if keep else new), errors
+    vol = {t: dict(zip(q["date"], q["volume"])) for t, q in new.groupby("ticker", sort=False)}
+    last = store.groupby("ticker")["date"].max().to_dict()
+    traded = set(store.loc[store["volume"] > 0, "date"])
+    before = min([last[t] for t in vol if t in last] + [new["date"].min() - pd.Timedelta(days=1)])
+    sessions = set(risk_gate._future_sessions(before, new["date"].max(), risk_gate.load_calendar(config.ROOT)))
+    newest = {t: max((d for d in q if d in sessions), default=pd.Timestamp.min) for t, q in vol.items()}
+    held, drop, why = {}, set(), {}             # mã → phiên đang chờ; (mã, ngày) không ghi; (ngày, lý do) → các mã
+    for d in sorted(sessions | set(new["date"])):
+        here = []
+        for t, q in vol.items():
+            chained = d > last.get(t, pd.Timestamp.max)          # mã chưa có dòng nào, hay ngày cũ: không đòi nối liền
+            if t in held or (chained and d in q and d not in sessions):
+                if d in q:
+                    drop.add((t, d))
+                    if t not in held:
+                        why.setdefault((d, "lịch phiên ghi không phải phiên; không ghi"), []).append(t)
+            elif d in q:
+                here.append(t)
+            elif chained and d < max(q):
+                held[t] = d
+                why.setdefault((d, "thiếu phiên này, nguồn không trả dòng"), []).append(t)
+        if any(vol[t][d] > 0 and d > last.get(t, pd.Timestamp.min) for t in here):
+            traded.add(d)
+        for t in here:
+            if vol[t][d] > 0 or (d in traded and d < newest[t]):
+                continue
+            drop.add((t, d))
+            if d > last.get(t, pd.Timestamp.max):
+                held[t] = d
+            why.setdefault((d, "khối lượng 0, " + ("mã khác đã có giao dịch nhưng đây là phiên cuối nguồn trả" if d in traded
+                                                   else "chưa có mã nào giao dịch") + "; chưa ghi"), []).append(t)
+    unannounced, errors = _unannounced_days() if why else set(), []
+    for (d, text), ts in sorted(why.items()):
+        later = sorted({x for t in ts if held.get(t) == d for x in vol[t] if x > d})
+        if later:
+            text += f"; chưa ghi {len(later)} ngày sau đó, tới {later[-1].date()}"
+        if d in unannounced:
+            text += "; cần cập nhật data/trading_calendar.csv theo thông báo HOSE"
+        errors.append({"ticker": "*" if len(ts) == len(vol) > 1 else ",".join(ts), "error": f"{d.date()} ({len(ts)} mã): {text}",
+                       "source": "+".join(sorted(set(new.loc[new["ticker"].isin(ts), "source"])))})
+    return new[[k not in drop for k in zip(new["ticker"], new["date"])]], errors
 
 def ingest(end=None):
     """Tai gia theo thu tu nguon trong config (data.sources); nguon sau chi dung khi nguon truoc loi.
     Ghi ro nguon cua tung dong. Tra ve nhat ky DAY DU: loi tung ma, tung nguon (khong chi in ra log).
     Chi nhan dong cua ngay lich VN (UTC+7) DA QUA tinh theo dong ho cua lo (`now`): dong cua hom nay (phien chua xong) va
     cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon.
-    Truoc khi ghi con hai cong cua _accept_sessions: ngay toan dong giu cho, va phien khong noi lien; ngay bi chan nam trong
+    Truoc khi ghi con hai cong cua _accept_sessions: dong khoi luong 0 chua ro, va phien khong noi lien; ngay bi chan nam trong
     `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`."""
     store = load_store()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
