@@ -326,7 +326,7 @@
     }
   ],
   "chua_co_thong_bao": {
-    "rule": "Danh sách rỗng từ 29/12/2026: tin hose-2520608 công bố lịch nghỉ cả năm 2027, nên 36 ngày từng đánh dấu nay là ngày nghỉ hoặc HOSE_DEFAULT. Luật đánh dấu, dùng lại khi mở lịch năm sau mà chưa có thông báo: mọi ngày thứ Hai–thứ Sáu trong ±3 ngày lịch quanh mỗi ngày lễ năm 2027 theo Điều 112 Bộ luật Lao động 2019 (1/1, 30/4, 1/5, 2/9, 10/3 âm lịch) và Ngày Văn hóa Việt Nam 24/11 (HOSE nghỉ năm 2026, chưa rõ có lặp lại), riêng Tết Âm lịch ±7 ngày lịch quanh mùng 1. Không phải ngày nghỉ: chỉ đánh dấu chưa có thông báo.",
+    "rule": "Danh sách rỗng từ 29/12/2026. 33 ngày năm 2027 từng đánh dấu: là ngày nghỉ khi tin hose-2520608 ghi ngày đó, còn lại là HOSE_DEFAULT, suy ra từ việc không có trong danh sách nghỉ (HOSE không xác nhận riêng từng ngày). 29, 30, 31/12/2026 nằm ngoài tin 2520608: là phiên theo lịch nghỉ năm 2026 (tin hose-2437411 và hose-2513531). Luật đánh dấu, dùng lại khi mở lịch năm sau mà chưa có thông báo: mọi ngày thứ Hai–thứ Sáu trong ±3 ngày lịch quanh mỗi ngày lễ năm 2027 theo Điều 112 Bộ luật Lao động 2019 (1/1, 30/4, 1/5, 2/9, 10/3 âm lịch) và Ngày Văn hóa Việt Nam 24/11 (HOSE nghỉ năm 2026, chưa rõ có lặp lại), riêng Tết Âm lịch ±7 ngày lịch quanh mùng 1. Không phải ngày nghỉ: chỉ đánh dấu chưa có thông báo.",
     "lunar_dates": {
       "mung_1_tet_2027": "2027-02-06",
       "gio_to_10_3_2027": "2027-04-16",
