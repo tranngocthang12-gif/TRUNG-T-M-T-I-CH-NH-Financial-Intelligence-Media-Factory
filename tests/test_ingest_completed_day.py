@@ -498,7 +498,14 @@ def c22():                                             # một ô ngày không �
     unread += [(f"ô {v!r}", objs(v, D)) for v in ("1677-09-21", "x", "", None, "11/12/2026", "2026/12/11", "2026-12", "20261211", 20261211, 2026.0,
                                                   True, "2026-1-5", "2026-02-30", "2026-12-11x", "2026-12-10T17:00:00Z", "2026-12-11T00:00:00+07:00")]
     unread += [("lẫn múi giờ, chữ", objs(D, T("2026-12-10 17:00", tz="UTC"))), ("lẫn múi giờ, ngày giờ", objs(T("2026-12-10 17:00", tz="UTC"), T(D))),
-               ("trống, ô kia có múi giờ", objs(pd.NaT, T(D, tz="Asia/Ho_Chi_Minh")))]
+               ("trống, ô kia có múi giờ", objs(pd.NaT, T(D, tz="Asia/Ho_Chi_Minh"))),
+               ("np.datetime64 lẻ", objs(np.datetime64(D), D)), ("np.datetime64 lẻ đơn vị 2 ngày", objs(np.datetime64("2026-12-14", "2D"), D)),
+               ("2262-04-11 23:59:59 kiểu giây", sec("2262-04-11T23:59:59", D))]
+    edge = lambda unit, *d: [str(x)[:10] for x in data._days(pd.Series(np.array(d, dtype=f"datetime64[{unit}]")))]
+    for unit in ("s", "ms", "us"):                     # miền đọc được: trọn các ngày 1677-09-22..2262-04-10, xét theo ngày
+        got = edge(unit, "1677-09-21T23:59:59", "1677-09-22T00:00:00", "2262-04-10T23:59:59", "2262-04-11T00:00:00", "2262-04-11T23:59:59")
+        assert got == ["NaT", "1677-09-22", "2262-04-10", "NaT", "NaT"], f"{unit}: {got}"
+    assert edge("ns", T.min.asm8, T.max.asm8, "2262-04-10T23:59:59") == ["NaT", "NaT", "2262-04-10"]
     for empty in (False, True):                        # mã đã có dòng trong kho, rồi kho rỗng
         def start(px=61.0):
             before = seed("2026-12-10")
@@ -533,7 +540,8 @@ def c22():                                             # một ô ngày không �
                     assert r["new_rows"] == (6 if same else 4), f"{tag}: {r}"
                     assert r["errors"] == [] if same else blocked(r, "S00", D, "hai dòng khác nhau", "tới 2026-12-14") == 1 == len(r["errors"]), f"{tag}: {r['errors']}"
         # phản ví dụ L2 của bản chấm 8192989949: thêm ô không đọc được, và dòng đó không làm chứng cho mã khác; cả hai thứ tự
-        for second in (D + "T00:00:00", D + " 15:00", T(D), datetime.date(2026, 12, 11), T(D, tz="Asia/Ho_Chi_Minh"), D + "T00:00:00+07:00", "11/12/2026"):
+        for second in (D + "T00:00:00", D + " 15:00", T(D), datetime.date(2026, 12, 11), T(D, tz="Asia/Ho_Chi_Minh"), D + "T00:00:00+07:00", "11/12/2026",
+                       np.datetime64(D), np.datetime64(D, "2D")):               # np.datetime64 lẻ: đơn vị 2 ngày từng đọc 29/12/2026 thành 01/07/1998
             for closes in ((54.0, 53.0), (54.0, None), (None, 53.0)):
                 for flip in (1, -1):
                     before = start(); FEED["yahoo"]["S00"] = two(objs(D, second), closes, (300, 400)).iloc[::flip]
@@ -544,7 +552,7 @@ def c22():                                             # một ô ngày không �
                     assert dates("S00") == [] and D not in dates("S01") + dates("S02"), f"{tag}: {[dates(t) for t in TICKERS]}"
                     assert empty or disk() == before and blocked(r, "S00") == 1, f"{tag}: {r}"
         for v in (D, D + "T00:00:00", D + " 15:00", D + "T09", D + "T14:45:00.123456", T(D), T(D + " 15:00"), datetime.date(2026, 12, 11), datetime.datetime(2026, 12, 11, 15),
-                  np.datetime64(D), T(D, tz="Asia/Ho_Chi_Minh")):               # đọc được: ghi đúng ngày, kho giữ kiểu ns
+                  T(D, tz="Asia/Ho_Chi_Minh")):               # đọc được: ghi đúng ngày, kho giữ kiểu ns
             start(); FEED["yahoo"]["S00"] = two(objs(v, "2026-12-14" if getattr(v, "tzinfo", None) is None else T("2026-12-14", tz="Asia/Ho_Chi_Minh")))
             r = ingest(at)
             assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"{v!r}: {dates('S00')}, {r['errors']}"

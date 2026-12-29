@@ -76,18 +76,19 @@ def _number(x):
         return np.nan
 
 _ISO_DAY = re.compile(r"\d{4}-\d\d-\d\d([T ]\d\d(:\d\d(:\d\d(\.\d+)?)?)?)?", re.ASCII)
-_DAY_TYPES = (dt.date, np.datetime64)           # ô ngày giờ thật; datetime và pd.Timestamp là lớp con của dt.date
+_DAY_TYPE = dt.date     # ô ngày giờ thật: date, datetime, pd.Timestamp. np.datetime64 lẻ thì không: đơn vị nhiều ngày làm đổi ngày
 
 def _days(x):
     """Cột ngày → 0 giờ của ngày đó, kiểu datetime64[ns]; ô không đọc được → NaT. Ô chữ chỉ nhận YYYY-MM-DD, có hay không kèm giờ;
-    kèm múi giờ, dạng khác, số trần: không đoán. Cột lẫn ô có và không có múi giờ, ngày ngoài miền ns (1677, 2262): không đọc được.
+    kèm múi giờ, dạng khác, số trần: không đoán. Cột lẫn ô có và không có múi giờ, ngày ngoài 1677-09-22..2262-04-10 (miền ns, bỏ ngày cuối
+    không trọn): không đọc được.
     Quy về giây trước khi cắt giờ: cắt giờ ngay trên kiểu ns ở sát biên thì số tràn âm thầm sang đầu kia."""
     if x.dtype.kind != "M":
-        seen = [bool(_ISO_DAY.fullmatch(v)) if isinstance(v, str) else isinstance(v, _DAY_TYPES) and v == v for v in x]
+        seen = [bool(_ISO_DAY.fullmatch(v)) if isinstance(v, str) else isinstance(v, _DAY_TYPE) and v == v for v in x]
         zoned = {getattr(v, "tzinfo", None) is not None for v, ok in zip(x, seen) if ok}
         x = pd.to_datetime(x.astype(object).where(np.array(seen) & (len(zoned) < 2)), format="ISO8601", errors="coerce")
     d = x.dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
-    return d.where((d >= pd.Timestamp("1677-09-22")) & (d <= pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
+    return d.where((d >= pd.Timestamp("1677-09-22")) & (d < pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
 
 def _norm(q, t):
     """Chuan hoa bang gia tu moi nguon ve cot date/open/high/low/close/volume."""
