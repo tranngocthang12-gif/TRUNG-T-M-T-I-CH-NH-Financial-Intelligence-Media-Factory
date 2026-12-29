@@ -72,6 +72,9 @@ DRIVER = textwrap.dedent('''
             st.enter_context(mock.patch.object(pd.Timestamp, "now", classmethod(lambda cls, *a, **k: t)))
             t0, real = time.time(), time.time
             st.enter_context(mock.patch.object(time, "time", lambda: t.timestamp() + (real() - t0)))
+        if spec.get("cut"):                        # lượt bị ngắt ngay sau khi ENGINE_STATE có as_of mới
+            whole = run_cycle.report.write
+            st.enter_context(mock.patch.object(run_cycle.report, "write", lambda *a, **k: (whole(*a, **k), sys.exit("cut"))))
         if spec.get("no_mark"):
             st.enter_context(mock.patch.object(run_cycle, "_mark_mode", lambda *a, **k: None))
         try:
@@ -661,7 +664,7 @@ class SessionRobotEngineTests(unittest.TestCase):
         self.assertEqual(_csv_dates(home, "paper/nav.csv"), [MON_BEFORE, self.TUE])
         _add_prices(home, [self.WED], ["S07"])                          # mã giao dịch lại: phiên đang chờ đủ và chạy như thường
         self._run(home, self.AUTO, self.WED, 1, self.WED)
-        self.assertFalse({"session_waiting", "session_missing"} & set(_state(home)))
+        self.assertEqual((_state(home).get("session_waiting"), _state(home)["session_missing"]), (None, {self.TUE: ["S07"]}))
 
     def test_a_ticker_dropped_by_load_market_for_short_history_still_counts(self):
         """load_market bỏ mã có không quá 250 dòng; rổ để xét đủ giá đọc thẳng từ kho nên vẫn tính mã ấy, và dòng duy nhất của phiên
@@ -678,20 +681,75 @@ class SessionRobotEngineTests(unittest.TestCase):
     def test_sessions_come_from_the_calendar_not_from_the_days_in_the_store(self):
         """Dòng giá ở thứ Bảy và ở ngày lịch ghi nghỉ không thành phiên; phiên kế tiếp theo lịch vẫn được xử lý."""
         home, mon, tue, wed = self._home("fri"), "2023-01-30", "2023-01-31", "2023-02-01"
+        at = lambda day: {**self.AUTO, "clock": f"{day}T18:30:00"}       # 01:30 giờ VN hôm sau
         self._calendar(home, off=[mon])
-        self._run(home, self.AUTO, FRI, 1, FRI)
+        self._run(home, at(FRI), FRI, 1, FRI)
         _add_prices(home, [SAT, mon], ["S30"])
-        self.assertIn("đã xử lý", self._run(home, self.AUTO, FRI, 0, mon))
+        self.assertIn("đã xử lý (", self._run(home, at(mon), FRI, 0, mon))
         _add_prices(home, [tue], [*self.BASKET, "S30"])
-        self._run(home, self.AUTO, tue, 1, tue)
+        self._run(home, at(tue), tue, 1, tue)
         self.assertEqual(_csv_dates(home, "paper/nav.csv"), [FRI, tue])
         _add_prices(home, ["2023-02-02"], [*self.BASKET, "S30"])        # phiên wed không mã nào có dòng: nêu ra rồi đi tiếp
-        self._run(home, self.AUTO, "2023-02-02", 1, "2023-02-02")
+        self._run(home, at("2023-02-02"), "2023-02-02", 1, "2023-02-02")
         self.assertEqual(_csv_dates(home, "paper/nav.csv"), [FRI, tue, "2023-02-02"])
         self.assertEqual(_state(home)["sessions_without_data"], [wed])
         self.assertIn(f"Phiên thiếu dữ liệu, không mã nào trong rổ có giá, không xử lý: {wed}",
                       (home / "reports/cycle_2023-02-02.md").read_text(encoding="utf-8"))
         self.assertFalse((home / f"reports/cycle_{wed}.md").exists())
+
+    def test_a_past_session_without_any_price_waits_instead_of_looking_processed(self):
+        """Nguồn trả rỗng, hay cổng nạp giá chặn cả bảng: phiên đã qua theo lịch mà kho chưa có dòng nào thì chờ, nêu đủ mã thiếu, kể
+        cả ngay trong lượt vừa xử lý phiên cuối của kho. Ngày nghỉ, phiên chưa qua, kho không có tệp lịch: vẫn là «đã xử lý»."""
+        home, night, idle = self._done(), "2023-01-24T18:30:00", "đã xử lý (có thể hôm nay nghỉ giao dịch)"
+        self.assertIn(idle, self._run(home, {**self.AUTO, "clock": night}, MON_BEFORE, 0, MON_BEFORE))            # không có lịch
+        self._calendar(home)
+        self.assertIn(idle, self._run(home, {**self.AUTO, "clock": "2023-01-24T16:59:00"}, MON_BEFORE, 0, MON_BEFORE))    # 23:59 VN
+        before, attr = self._outputs(home), home / "reports/attribution_latest.json"
+        attr.write_text("{}", encoding="utf-8")
+        for spec, clock in ((self.LIVE, night), (self.OPS, "2023-01-25T18:30:00")):                              # đêm đầu, đêm sau
+            with self.subTest(mode=spec["argv"][3]):
+                out = self._run(home, {**spec, "clock": clock}, MON_BEFORE, 0, MON_BEFORE)
+                self.assertIn(f"Phiên {self.TUE} chờ đủ giá, còn thiếu 30 mã trong rổ: {', '.join(self.BASKET)}.", out)
+                self.assertNotIn("nghỉ giao dịch", out)
+                wait = _state(home)["session_waiting"]
+                self.assertEqual((wait["date"], wait["missing"]), (self.TUE, self.BASKET))
+                self.assertEqual((self._outputs(home), attr.read_text(encoding="utf-8")), (before, "{}"))
+        _add_prices(home, [self.TUE])
+        self._run(home, {**self.AUTO, "clock": "2023-01-25T18:30:00"}, self.TUE, 1, self.TUE)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [MON_BEFORE, self.TUE])
+        self.assertEqual(_state(home)["session_waiting"]["date"], self.WED)
+        self._calendar(home, off=[self.WED])
+        self.assertIn(idle, self._run(home, {**self.AUTO, "clock": "2023-01-25T18:30:00"}, self.TUE, 0, self.TUE))
+        self.assertNotIn("session_waiting", _state(home))
+
+    def test_lists_of_incomplete_sessions_survive_later_runs_and_an_interrupted_one(self):
+        """Phiên trắng và mã thiếu giá phải còn dấu trong ENGINE_STATE sau các lượt sau, kể cả khi lượt bỏ qua phiên trắng bị ngắt
+        đúng lúc as_of vừa đi qua nó. Lượt bị ngắt trước đó thì phần chưa đi qua được tính lại, không giữ dấu sai."""
+        home, at = self._done(), lambda day: {**self.AUTO, "clock": f"{day}T18:30:00"}
+        self._calendar(home)
+        _add_prices(home, [self.WED], self.BASKET[1:])
+        _add_prices(home, [self.THU])
+        code, out, _ = _drive(home, {**at(self.THU), "cut": 1})
+        self.assertEqual((code, _state(home)["as_of"]), (1, self.WED), out)
+        lists = ([self.TUE], {self.WED: ["S00"]})
+        kept = lambda: tuple(_state(home).get(k) for k in ("sessions_without_data", "session_missing"))
+        self.assertEqual(kept(), lists)
+        self._run(home, at(self.THU), self.THU, 1, self.THU)
+        _add_prices(home, [FRI])
+        self._run(home, at(FRI), FRI, 1, FRI)
+        self._run(home, at(FRI), FRI, 0, FRI)
+        self.assertEqual(kept(), lists)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [MON_BEFORE, self.WED, self.THU, FRI])
+        home = self._done()                                            # dấu của lượt bị ngắt trước khi as_of đi tới; giá đã về đủ
+        self._calendar(home)
+        self._put(home, "state/ENGINE_STATE.json", sessions_without_data=[self.TUE], session_missing={self.WED: ["S00"]})
+        _add_prices(home, [self.TUE, self.WED])
+        self._run(home, at(self.WED), self.WED, 2, self.WED)
+        self.assertEqual(kept(), (None, None))
+        self._put(home, "state/ENGINE_STATE.json", sessions_without_data=[self.TUE], session_waiting={"date": self.THU})
+        _add_prices(home, [self.THU])                                  # chạy tay --as-of: giữ danh sách, phiên vừa xử lý thì hết chờ
+        code, out, _ = _drive(home, {"argv": [*self.OPS["argv"], "--as-of", self.THU]})
+        self.assertEqual((code, kept(), _state(home).get("session_waiting")), (0, ([self.TUE], None), None), out)
 
     def test_open_books_only_allow_the_last_complete_session(self):
         """Có vị thế, lệnh chờ (kể cả danh sách rỗng: bán hết) hay sổ mô hình khác rỗng: chưa đủ giá thì vẫn chờ; đủ giá và là phiên
@@ -740,6 +798,32 @@ class SessionRobotEngineTests(unittest.TestCase):
         st.unlink()
         self._refused(home, self.AUTO, "ENGINE_STATE chưa có as_of nhưng sổ giấy không trống")
 
+    def test_a_used_paper_book_without_last_date_stops_before_any_write(self):
+        """Sổ còn dấu vết (dòng trong một CSV, vị thế, lệnh chờ) mà state.json mất, thiếu last_date hay để null: không biết sổ dừng ở
+        phiên nào, đi tiếp có thể mất phiên. Sổ trống hẳn thì chạy tiếp: không có NAV nào để mất."""
+        home, stop = self._done(), "paper/state.json thiếu last_date"
+        self._put(home, "state/ENGINE_STATE.json", as_of=self.TUE)      # sổ giấy mới tới MON_BEFORE: đi tiếp là mất phiên TUE
+        _add_prices(home, [self.TUE, self.WED])
+        book, csv = home / "paper/state.json", {n: home / f"paper/{n}.csv" for n in ("nav", "drawdown", "trades", "decisions")}
+        blank = {k: v for k, v in json.loads(book.read_text(encoding="utf-8")).items() if k != "last_date"}
+        for text in (json.dumps({**blank, "last_date": None}), json.dumps(blank), None):
+            with self.subTest(state=text and text[-20:]):
+                book.unlink() if text is None else book.write_text(text, encoding="utf-8")
+                self._refused(home, self.LIVE, stop)
+        for name in csv:                                               # chỉ còn một dòng ở một sổ, kể cả dòng không có ngày
+            for p in csv.values():
+                p.unlink(missing_ok=True)
+            with self.subTest(only=name):
+                csv[name].write_text("date,x\n,1\n", encoding="utf-8")
+                self._refused(home, self.AUTO, stop)
+                csv[name].unlink()
+        for kv in ({"positions": {"S00": 100}}, {"pending": []}):
+            with self.subTest(**kv):
+                book.write_text(json.dumps({**blank, **kv}), encoding="utf-8")
+                self._refused(home, self.OPS, stop)
+        book.unlink()
+        self._run(home, self.AUTO, self.WED, 1, self.WED)
+
     def test_a_broken_as_of_stops_before_any_write(self):
         """as_of là chỗ robot đi tiếp: sai dạng thì chờ nhầm mãi, là ngày nghỉ hay lệch sổ giấy thì mất phiên. Dừng, nêu giá trị."""
         home = self._done()
@@ -764,7 +848,7 @@ class SessionRobotEngineTests(unittest.TestCase):
         home = self._home("mon")                                       # lịch ghi nghỉ mọi ngày trước TUE, TUE mới có một mã
         self._calendar(home, off={str(d.date()) for d in pd.date_range("2015-01-01", MON_BEFORE)})
         _add_prices(home, [self.TUE], ["S00"])
-        self.assertIn("chờ đủ giá", self._run(home, self.LIVE, None, 0, self.TUE))
+        self.assertIn(f"Phiên {self.TUE} chờ đủ giá", self._run(home, self.LIVE, None, 0, self.TUE))
         self.assertFalse((home / "paper/nav.csv").exists())
 
     def test_store_older_than_the_processed_session_stops_auto_and_ops(self):

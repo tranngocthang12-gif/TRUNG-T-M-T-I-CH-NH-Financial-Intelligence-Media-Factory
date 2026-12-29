@@ -1,7 +1,7 @@
 """Báo cáo chu kỳ dạng markdown + ENGINE_STATE cho AI/Owner đọc."""
 import math
 import pandas as pd
-from .config import CFG, ROOT, save_json, path
+from .config import CFG, ROOT, load_json, save_json, path
 from .research import nav_drawdown
 
 # ADR-0008: mọi kết quả backtest chạy trên danh sách cố định trong config.yaml (VN30 HIỆN TẠI) cho toàn bộ lịch sử —
@@ -93,6 +93,8 @@ def write(as_of, regime_now, trials, bandit, reg, nav, decision, attr, alerts, t
     gap = nav_missing(as_of) if nav is None else None
     if gap:
         state["paper_nav_missing"] = gap
+    old = load_json("state/ENGINE_STATE.json", {})          # hai danh sách tích lũy của run_cycle: as_of đi tới thì không được mất
+    state |= {k: old[k] for k in ("sessions_without_data", "session_missing") if k in old}
     save_json("state/ENGINE_STATE.json", _strict(state))
     L = [f"# Báo cáo chu kỳ {as_of}", "", f"- Regime hiện tại: **{regime_now}**",
          f"- Tổng số thử nghiệm từ trước tới nay: {n_total} → ngưỡng t hiện hành: **{thr:.2f}**",
