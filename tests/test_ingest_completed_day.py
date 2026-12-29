@@ -1,6 +1,6 @@
 """Biên tiếp nhận giá theo NGÀY ĐÃ QUA (#148/7644960737, bảo trì Q05): data.ingest THẬT chỉ ghi dòng của ngày lịch VN
 (UTC+7) đã qua tính theo đồng hồ của lô; dòng của hôm nay (phiên chưa xong) và của ngày tương lai bị bỏ trước khi ghi.
-Ca 6–19 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229, vòng sửa 1 và 2): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong
+Ca 6–21 (TTC-GD1-Q05-CHAN-DONG-GIU-CHO-20261229, vòng sửa 1–3): mỗi mã chỉ được ghi các phiên nối liền sau ngày cuối trong
 kho theo lịch phiên; dòng khối lượng 0 chỉ được ghi khi ngày đó đã có giao dịch được ghi và nguồn đã trả cho mã một phiên muộn hơn
 có giao dịch; khóa (ngày, mã) có hai dòng khác nhau, hay dòng có số không hợp lệ, thì không ghi; mỗi lần chặn phải nêu ngày trong `errors`.
 Nguồn giá và sự kiện quyền là hàm giả, đồng hồ lô cố định, kho tạm riêng, dữ liệu bịa; không gọi mạng, không đụng kho thật.
@@ -39,12 +39,12 @@ def disk():                                            # byte thật của mọi
     return {p.relative_to(home).as_posix(): p.read_bytes() for p in sorted(home.rglob("*"))
             if p.is_file() and p.name not in ("config.yaml", "trading_calendar.csv")}
 
-def seed(last, skip=()):                               # kho tạm mới qua save_store thật: mỗi mã một dòng giá 50 từ 01/12 đến `last`
+def seed(last, skip=(), new=()):                       # kho tạm mới qua save_store thật: mỗi mã một dòng giá 50 từ 01/12 đến `last`
     shutil.rmtree(home / "data", ignore_errors=True)
     FEED["yahoo"].clear(); FEED["vnstock"].clear()
     days = [d for d in pd.date_range("2026-12-01", last) if str(d.date()) not in skip]
     df = pd.DataFrame([{"date": d, "ticker": t, "open": 50.0, "high": 50.0, "low": 50.0, "close": 50.0, "volume": 1e5,
-                        "observed_at": d + pd.Timedelta(hours=26), "source": "seed"} for d in days for t in TICKERS])
+                        "observed_at": d + pd.Timedelta(hours=26), "source": "seed"} for d in days for t in TICKERS if t not in new])
     assert data.save_store(df) == len(df) and set(disk()) == {MONTH}
     return disk()
 
@@ -314,76 +314,141 @@ def c17():                                             # hai dòng khác nhau ch
 def c18(seeds=range(50)):                              # nguồn hỏng ngẫu nhiên nhiều đêm liền: năm tính chất luôn đúng
     T, days = pd.Timestamp, [d for d in pd.date_range("2026-12-01", "2026-12-18")]
     row = lambda t, d, v: {"date": d, "ticker": t, "open": 50.0, "high": 50.0, "low": 50.0, "close": 50.0 + (v > 0), "volume": float(v)}
-    frame = lambda rows: pd.DataFrame(rows).assign(observed_at=T("2026-12-30"), source="yahoo")[data.COLS]
+    junk = [None, pd.NA, float("nan"), float("inf"), -1, True, "x", "7", [1]]
     for sd in seeds:
         rnd = random.Random(sd); seed("2026-12-01")
         off = {d for d in days[1:] if d.weekday() < 5 and rnd.random() < 0.15}
         calendar({str(d.date()): (0, "hose-gia") for d in off})
         ses = [d for d in days if d.weekday() < 5 and d not in off]
         truth = {(t, d): 0 if t != "S00" and rnd.random() < 0.15 else rnd.randint(1, 9) for t in TICKERS for d in days}
-        store = frame([row(t, ses[0], 5) for t in TICKERS])
+        born = rnd.choice(ses) if sd % 2 else ses[0]   # hạt lẻ: S02 chưa có dòng nào trong kho, nguồn chỉ trả từ ngày `born`
+        store = pd.DataFrame([row(t, ses[0], 5) for t in TICKERS if t != "S02" or born == ses[0]]).assign(
+            observed_at=T("2026-12-01"), source="yahoo")[data.COLS]
+        mark = {t: ses[0] for t in store["ticker"]}
         for night in ses[1:] + [ses[-1]]:
-            last, clean, rows, clash = store.groupby("ticker")["date"].max(), night == ses[-1], [], set()
+            last, clean, tables, dirty, src = store.groupby("ticker")["date"].max(), night == ses[-1], [], set(), {}
             for t in TICKERS:
-                for d in [d for d in days if last[t] < d <= night]:
-                    x, v = rnd.random(), truth[t, d]
+                rows = []
+                for d in [d for d in days if last.get(t, born - pd.Timedelta(days=1)) < d <= night]:
+                    x, v, n = rnd.random(), truth[t, d], len(rows)
                     if d not in ses:
                         rows += [row(t, d, 0)] * (x < 0.3)
-                    elif clean or x < 0.6:
+                    elif clean or x < 0.55:
                         rows.append(row(t, d, v))
-                    elif x < 0.75 or (x < 0.9 and d == night):
+                    elif x < 0.7 or (x < 0.8 and d == night):
                         rows.append(row(t, d, 0))
-                    elif x < 0.85:
+                    elif x < 0.8:
                         rows += [row(t, d, v), row(t, d, v)]
-                    elif x < 0.92:
-                        rows += rnd.sample([row(t, d, 0), row(t, d, v + 1)], 2); clash.add((t, d))
-            if not rows:
+                    elif x < 0.86:
+                        rows += rnd.sample([row(t, d, 0), row(t, d, v + 1)], 2); dirty.add((t, d))
+                    elif x < 0.9:                      # trùng ngày, một dòng thiếu giá đóng cửa
+                        rows += rnd.sample([{**row(t, d, 0), "close": None}, row(t, d, v + 1)], 2); dirty.add((t, d))
+                    elif x < 0.96:
+                        rows.append({**row(t, d, v + 1), rnd.choice(["open", "high", "low", "close", "volume"]): rnd.choice(junk)}); dirty.add((t, d))
+                    if len(rows) > n:
+                        src[t, d] = rows[n:]
+                q = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
+                try: q = data._norm(q.convert_dtypes(convert_integer=False) if rnd.random() < 0.5 else q, t)
+                except RuntimeError: q = None          # cả bảng không có giá đóng cửa là số: ingest ghi lỗi của riêng mã
+                if q is None:
+                    src = {k: g for k, g in src.items() if k[0] != t}
+                else:
+                    tables.append(q)
+            if not tables:
                 continue
-            new = frame(rows); out, errs = data._accept_sessions(new, store); after = data.append_rows(store, out)
-            tag, src = f"hạt {sd}, đêm {night.date()}", {k: g for k, g in new.groupby(["ticker", "date"])}
-            keys = list(zip(out["ticker"], out["date"]))
-            assert len(set(keys)) == len(keys) and not set(keys) & clash, f"{tag}: khóa trùng đi tiếp"
+            new = pd.concat(tables, ignore_index=True).assign(observed_at=night + pd.Timedelta(hours=26), source="yahoo")
+            for t in set(new["ticker"]) - set(last.index):                 # mã mới: mốc nối liền theo luật của cổng 2
+                mark[t] = max(store["date"].max(), new.loc[new["ticker"] == t, "date"].min() - pd.Timedelta(days=1))
+            out, errs = data._accept_sessions(new, store); after = data.append_rows(store, out)
+            tag, keys = f"hạt {sd}, đêm {night.date()}", list(zip(out["ticker"], out["date"]))
+            assert len(set(keys)) == len(keys) and not set(keys) & dirty, f"{tag}: khóa trùng hay dòng hỏng đi tiếp"
+            assert out[["open", "high", "low", "close", "volume"]].dtypes.map(lambda x: x.kind in "if").all(), f"{tag}: {out.dtypes}"
             pos = after[after["volume"] > 0]
             for t in TICKERS:
-                have = sorted(after.loc[after["ticker"] == t, "date"])
-                assert have == [d for d in ses if d <= have[-1]], f"{tag}: {t} không nối liền {have}"
-                due = [d for d in ses if last[t] < d <= max((k[1] for k in src if k[0] == t), default=last[t])]
-                if all((t, d) in src and (t, d) not in clash and (src[t, d]["volume"] > 0).all() for d in due):
-                    assert not due or have[-1] == due[-1], f"{tag}: {t} đủ phiên, đủ giao dịch mà không được ghi hết"
+                have = [d for d in sorted(after.loc[after["ticker"] == t, "date"]) if d > mark[t]] if t in mark else []
+                assert not have or have == [d for d in ses if mark[t] < d <= have[-1]], f"{tag}: {t} không nối liền {have}"
+                got = [k[1] for k in src if k[0] == t]
+                due = [d for d in ses if last.get(t, min(got, default=night) - pd.Timedelta(days=1)) < d <= max(got, default=days[0])]
+                if due and all((t, d) in src and (t, d) not in dirty and all(g["volume"] > 0 for g in src[t, d]) for d in due):
+                    assert (t, due[-1]) in keys, f"{tag}: {t} đủ phiên, đủ giao dịch mà không được ghi hết"
             for t, d in keys:
-                if (src[t, d]["volume"] == 0).any():
+                if any(g["volume"] == 0 for g in src[t, d]):
                     assert (pos["date"] == d).any(), f"{tag}: {t} {d.date()} khối lượng 0, kho không có giao dịch ngày đó"
-                    assert any(k[0] == t and k[1] > d and (g["volume"] > 0).any() for k, g in src.items()), f"{tag}: {t} chưa giao dịch lại"
+                    assert any(k[0] == t and k[1] > d and k not in dirty and g[0]["volume"] > 0 for k, g in src.items()), f"{tag}: {t} chưa giao dịch lại"
             for t, d in set(src) - set(keys):
                 assert any((e["ticker"] == "*" or t in e["ticker"].split(",")) and
                            e["error"][:10] <= str(d.date()) <= (e["error"].split("tới ")[-1][:10] if "tới " in e["error"] else e["error"][:10])
                            for e in errs), f"{tag}: {t} {d.date()} bị chặn mà lỗi không nêu: {errs}"
             store = after
         for t in TICKERS:                              # đêm cuối nguồn trả đúng hết: mọi mã tới phiên giao dịch cuối của nó
-            want = max(d for d in ses if d == ses[0] or truth[t, d] > 0)
+            want = max((d for d in ses if (d == ses[0] and t in mark and mark[t] == d) or (truth[t, d] > 0 and (t != "S02" or d >= born))), default=None)
             got = store.loc[store["ticker"] == t, "date"].max()
-            assert got == want, f"hạt {sd}: nguồn đã trả đúng mà {t} dừng ở {got.date()}, đáng lẽ {want.date()}"
+            assert got == want or (want is None and pd.isna(got)), f"hạt {sd}: nguồn đã trả đúng mà {t} dừng ở {got}, đáng lẽ {want}"
 
 def c19():                                             # dữ liệu hỏng của một mã: mã đó chờ và báo lỗi, mã khác vẫn được ghi
     at, inf, px = "2026-12-15 02:39:29", float("inf"), {"2026-12-11": 61.0, "2026-12-14": 64.0}
-    rest = [x for x in lines(at, *px.items()) if ",S00," not in x]
-    def undated():
-        return bars({"2026-12-11": 61.0}).drop(columns="date")            # không có ngày: chỉ mục 0 từng thành 1970-01-01
+    rest, one = [x for x in lines(at, *px.items()) if ",S00," not in x], bars({"2026-12-11": 61.0})
     def broken(col, value):
-        q = bars(px); q[col] = q[col].astype(object); q.loc[0, col] = value
+        q = bars(px); q[col] = pd.Series([value, q[col][1]], dtype=object)
         return q
-    cases = [(f"{c}={v}", broken(c, v), "2026-12-11") for c, v in (
-        ("volume", None), ("volume", "x"), ("volume", -1), ("volume", inf), ("close", 0), ("close", inf), ("close", "x"), ("open", -5),
+    cases = [(f"{c}={str(v)[:9]}", broken(c, v), "2026-12-11") for c, v in (
+        ("volume", None), ("volume", "x"), ("volume", "100"), ("volume", -1), ("volume", inf), ("volume", True), ("volume", 10 ** 400),
+        ("volume", [1]), ("close", 0), ("close", inf), ("close", "x"), ("close", None), ("close", 61 + 0j), ("open", -5), ("open", pd.NA),
         ("low", float("nan")), ("high", None))]
-    cases += [("volume toàn None", bars(px).assign(volume=None), "2026-12-11"), ("không có ngày", undated(), "1970-01-01"),
-              ("ngày trống", broken("date", None).assign(date=lambda q: pd.to_datetime(q["date"])), "không đọc được ngày")]
-    for name, q, day in cases:
-        before = seed("2026-12-10"); feed(px); FEED["yahoo"]["S00"] = q
+    cases += [("volume Int64 có NA", bars(px).assign(volume=pd.array([pd.NA, 110], dtype="Int64")), "2026-12-11"),
+              ("open Float64 có NA", bars(px).assign(open=pd.array([pd.NA, 51], dtype="Float64")), "2026-12-11"),
+              ("volume toàn None", bars(px).assign(volume=None), "2026-12-11"), ("volume toàn bool", bars(px).assign(volume=True), "2026-12-11"),
+              ("close toàn chữ", bars(px).assign(close="x"), "gia dong cua"),
+              ("không có ngày", one.drop(columns="date"), "1970-01-01"),             # chỉ mục 0 từng thành 1970-01-01
+              ("ngày dạng số nguyên", one.assign(date=20261211), "1970-01-01"), ("ngày 1677", one.assign(date=pd.Timestamp("1677-09-22")), "1677-09-22"),
+              ("ngày không đọc được", bars(px).assign(date=["2026-12-11", "x"]), "position 1"),
+              ("ngày trống", bars(px).assign(date=[pd.NaT, pd.Timestamp("2026-12-14")]), "không đọc được ngày")]
+    for new in ((), ("S00",)):                         # mã đã có lịch sử, rồi mã chưa có dòng nào trong kho
+        for name, q, day in cases:
+            tag = f"{name}, {'mã mới' if new else 'mã cũ'}"
+            if new and name == "ngày trống":           # mã mới, dòng không có ngày: không biết là phiên nào, chỉ báo lỗi
+                continue
+            before = seed("2026-12-10", new=new); feed(px); FEED["yahoo"]["S00"] = q
+            r = ingest(at)
+            assert added(before) == rest and r["new_rows"] == len(rest) and r["tickers_no_new_data"] == ["S00"], f"{tag}: {added(before)}, {r}"
+            assert blocked(r, "S00", day) == 1 and {e["ticker"] for e in r["errors"]} == {"S00"}, f"{tag}: lỗi {r['errors']}"
+            mid = disk(); feed(px); r = ingest(at)     # nguồn trả đúng: mã đó được ghi đủ
+            assert len(added(mid)) == 2 and r["errors"] == [], f"{tag}: {added(mid)}, {r['errors']}"
+            before = seed("2026-12-10", new=new); feed({"2026-12-11": stop()}); FEED["yahoo"]["S00"] = q
+            ingest(at)                                 # dòng hỏng không làm bằng chứng cho dòng khối lượng 0 của mã khác
+            assert disk() == before, f"{tag}: {added(before)}"
+
+def c20():                                             # P1: dòng thiếu giá đóng cửa vẫn làm khóa trùng; cả bảng thiếu thì hỏi nguồn sau
+    at, gap = "2026-12-15 02:39:29", lambda px, v: bars({"2026-12-11": (px, v)}).assign(close=None)
+    for pair in ([gap(50.0, 0), bars({"2026-12-11": (54.0, 300)})], [bars({"2026-12-11": (54.0, 300)}), gap(50.0, 0)]):
+        before = seed("2026-12-10"); feed({"2026-12-11": stop(), "2026-12-14": (55.0, 300)})
+        FEED["yahoo"]["S00"] = pd.concat([x.astype({"close": object}) for x in pair], ignore_index=True)
         r = ingest(at)
-        assert added(before) == rest and r["new_rows"] == len(rest) and r["tickers_no_new_data"] == ["S00"], f"{name}: {added(before)}, {r}"
-        assert blocked(r, "S00", day) == 1 and {e["ticker"] for e in r["errors"]} == {"S00"}, f"{name}: lỗi {r['errors']}"
-        mid = disk(); feed(px); r = ingest(at)         # nguồn trả đúng: mã đó được ghi đủ
-        assert len(added(mid)) == 2 and r["errors"] == [], f"{name}: {added(mid)}, {r['errors']}"
+        assert disk() == before, f"khóa trùng biến mất trước cổng: {added(before)}"
+        assert blocked(r, "S00", "2026-12-11", "hai dòng khác nhau") == 1 == blocked(r, "S01,S02", "2026-12-11", "2026-12-14"), r["errors"]
+    before = seed("2026-12-10"); feed({"2026-12-11": 61.0}); FEED["yahoo"]["S00"] = gap(50.0, 0); FEED["vnstock"]["S00"] = bars({"2026-12-11": 61.0})
+    r = ingest(at)
+    assert [x.rsplit(",", 1)[1] for x in added(before)] == ["vnstock", "yahoo", "yahoo"] and r["errors"] == [], f"kết quả {r}"
+
+def c21():                                             # P2: mã chưa có dòng nào cũng không được vượt qua phiên bị chặn
+    dates = lambda t: [str(d.date()) for d in sorted(data.load_store().query("ticker == @t and source != 'seed'")["date"])]
+    seed("2026-12-10", new=("S00",))                   # lượt 1: S01, S02 vắng; S00 có số, giữ chỗ, có số
+    FEED["yahoo"]["S00"] = bars({"2026-12-11": (54.0, 300), "2026-12-14": stop(), "2026-12-15": (55.0, 300)})
+    r = ingest("2026-12-16 02:39:29")
+    assert dates("S00") == ["2026-12-11"] and blocked(r, "S00", "2026-12-14", "2026-12-15") == 1, f"{dates('S00')}, {r['errors']}"
+    px = {"2026-12-11": 61.0, "2026-12-14": 64.0, "2026-12-15": 65.0, "2026-12-16": 66.0}
+    feed(px); FEED["yahoo"]["S00"] = bars({"2026-12-14": stop(), "2026-12-15": (55.0, 300), "2026-12-16": (56.0, 300)})
+    r = ingest("2026-12-17 02:39:29")                  # lượt 2: mã khác đã giao dịch 14/12, S00 được ghi đủ
+    assert ("yahoo", "S00", "2026-12-12") in [c[:3] for c in CALLS] and dates("S00") == list(px) and r["errors"] == [], f"{dates('S00')}, {r}"
+    seed("2026-12-10", new=("S00",)); feed({"2026-12-11": 61.0, "2026-12-14": 64.0}); FEED["yahoo"]["S00"] = bars({"2026-12-14": 64.0})
+    r = ingest("2026-12-15 02:39:29")                  # niêm yết giữa chừng: không đứng vì phiên trước ngày niêm yết
+    assert dates("S00") == ["2026-12-14"] and r["errors"] == [], f"{dates('S00')}, {r['errors']}"
+    seed("2026-12-10", new=("S00",)); feed({"2026-12-11": 61.0}); FEED["yahoo"]["S00"] = bars({"2026-12-02": 52.0, "2026-12-08": 58.0, "2026-12-11": 61.0})
+    r = ingest("2026-12-12 02:39:29")                  # lịch sử cũ khuyết phiên 03–07/12, 09–10/12: không đứng
+    assert dates("S00") == ["2026-12-02", "2026-12-08", "2026-12-11"] and r["errors"] == [], f"{dates('S00')}, {r['errors']}"
+    seed("2026-12-10"); shutil.rmtree(home / "data"); (home / "data").mkdir(); calendar({}); feed({"2026-12-08": 58.0, "2026-12-09": stop(), "2026-12-10": 60.0})
+    r = ingest("2026-12-11 02:39:29")                  # kho rỗng mà có lịch: cũng không vượt qua phiên bị chặn
+    assert dates("S00") == ["2026-12-08"] and blocked(r, "*", "2026-12-09", "2026-12-10") == 1, f"{dates('S00')}, {r['errors']}"
 
 failed = []
 try:
@@ -405,7 +470,9 @@ try:
                      ("16 dòng ngày nghỉ của mã này không chặn phiên của mã khác", c16),
                      ("17 hai dòng khác nhau cho cùng (ngày, mã): không ghi, không làm bằng chứng", c17),
                      ("18 nguồn hỏng ngẫu nhiên nhiều đêm: năm tính chất của hai cổng", c18),
-                     ("19 dữ liệu hỏng của một mã: mã đó chờ và báo lỗi, mã khác vẫn được ghi", c19)):
+                     ("19 dữ liệu hỏng của một mã: mã đó chờ và báo lỗi, mã khác vẫn được ghi", c19),
+                     ("20 dòng thiếu giá đóng cửa vẫn làm khóa trùng; cả bảng thiếu thì hỏi nguồn dự phòng", c20),
+                     ("21 mã chưa có dòng nào không vượt qua phiên bị chặn; niêm yết giữa chừng, lịch sử cũ khuyết phiên không đứng", c21)):
         try:
             fn(); print(f"OK {name}")
         except AssertionError as e:

@@ -6,7 +6,8 @@ lệnh đó giữ lại và thử lại phiên sau. "Sát" = biến động phi�
 Phiên mã không có giá (kho không có dòng giá đóng cửa gốc > 0 với khối lượng > 0, hoặc kho đọc lỗi; ADR-0016, QĐ-11a mục 1):
 không mua, không bán mã đó. Lệnh bán ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Lệnh mua xét cổng rủi ro R1a (dưới đây)
 trước: cổng từ chối, kể cả vì phiên đó thiếu dữ liệu thanh khoản, thì ghi UNFILLED_RISK_GATE và lệnh bị bỏ tới kỳ cân lại sau; cổng
-cho qua thì ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá
+cho qua thì ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Kho lỗi ở mọi lần đọc thì cổng R1a cũng không đọc được nên từ chối
+lệnh mua, còn lệnh bán vẫn giữ. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá
 điền tiếp thì phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt mục tiêu mới, giữ lệnh chờ.
 
 Cổng rủi ro trước khi mua (R1a, QĐ-5 của ADR-0016; engine/risk_gate.py), gọi ở hai thời điểm:

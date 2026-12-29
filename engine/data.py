@@ -67,6 +67,13 @@ def append_rows(store, new):
     allr = pd.concat([store, new[COLS]], ignore_index=True) if len(store) else new[COLS].copy()
     return allr.sort_values("observed_at").drop_duplicates(["date", "ticker"], keep="first")
 
+def _number(x):
+    """Mot o gia hay khoi luong -> float. bool, None, pd.NA, chu, so phuc, danh sach, so tran -> NaN (_accept_sessions chan)."""
+    try:
+        return float(x) if isinstance(x, (int, float, np.integer, np.floating)) and not isinstance(x, bool) else np.nan
+    except OverflowError:
+        return np.nan
+
 def _norm(q, t):
     """Chuan hoa bang gia tu moi nguon ve cot date/open/high/low/close/volume."""
     if q is None or len(q) == 0:
@@ -82,9 +89,15 @@ def _norm(q, t):
     need = ["date", "open", "high", "low", "close", "volume"]
     if not all(c in q.columns for c in need):
         raise RuntimeError(f"thieu cot, nhan duoc {list(q.columns)}")
-    q = q[need].dropna(subset=["close"])
+    q = q[need].copy()
+    if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
+        return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
     q["date"] = pd.to_datetime(q["date"]).dt.tz_localize(None).dt.normalize()
-    q[need[1:]] = q[need[1:]].apply(pd.to_numeric, errors="coerce")      # khong phai so thanh NaN; _accept_sessions chan
+    for c in need[1:]:                          # cot so thuan cua numpy giu nguyen kieu; kieu khac: tung o
+        if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iuf"):
+            q[c] = [_number(x) for x in q[c]]
+    if q["close"].isna().all():
+        raise RuntimeError("khong co gia dong cua nao la so")
     q["ticker"] = t
     return q
 
@@ -129,27 +142,34 @@ def _accept_sessions(new, store):
        nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
        lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không hữu hạn hay ≤ 0, khối lượng không hữu hạn hay < 0, ngày trước
        data.start: không ghi, không làm bằng chứng.
-    2. Mã đã có dòng trong kho chỉ được ghi các phiên nối liền sau ngày cuối của mã, theo risk_gate.load_calendar. Phiên D chưa
-       ghi được thì không ghi ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ.
+    2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi
+       ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của mã
+       trong kho. Mã chưa có dòng nào: mốc là ngày muộn hơn giữa ngày cuối của cả kho và ngày liền trước dòng đầu tiên nguồn trả
+       (kể cả dòng hỏng, trừ ngày trước data.start), nên phiên trước ngày niêm yết và lịch sử cũ khuyết phiên không làm mã đứng.
+       Kho rỗng: thay ngày cuối của kho bằng ngày trước ngày đầu của lịch; không có tệp lịch thì không đòi nối liền.
     Xét từng ngày theo thứ tự tăng: bằng chứng của một ngày chỉ phụ thuộc các ngày trước nó. Mỗi lần chặn là một lỗi nêu ngày."""
     from . import risk_gate
     new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
     px, v, bad = new[["open", "high", "low", "close"]], new["volume"], {}          # bad: (mã, ngày) không dùng được → lý do
-    for mask, text in ((new.duplicated(["ticker", "date"], keep=False), "nguồn trả hai dòng khác nhau"),
-                       (~(np.isfinite(px) & (px > 0)).all(axis=1) | ~np.isfinite(v) | (v < 0), "giá hoặc khối lượng không hợp lệ"),
-                       (new["date"] < pd.Timestamp(CFG["data"]["start"]), "ngày trước data.start")):
+    early = new["date"] < pd.Timestamp(CFG["data"]["start"])
+    for mask, text in ((~(np.isfinite(px) & (px > 0)).all(axis=1) | ~np.isfinite(v) | (v < 0), "giá hoặc khối lượng không hợp lệ"),
+                       (new.duplicated(["ticker", "date"], keep=False), "nguồn trả hai dòng khác nhau"),
+                       (early, "ngày trước data.start")):
         bad.update(dict.fromkeys(zip(new.loc[mask, "ticker"], new.loc[mask, "date"]), text))
     vol = {t: {d: 0 if (t, d) in bad else x for d, x in zip(q["date"], q["volume"])} for t, q in new.groupby("ticker", sort=False)}
     last = store.groupby("ticker")["date"].max().to_dict()
     traded = set(store.loc[store["volume"] > 0, "date"])
-    before = min([last[t] for t in vol if t in last] + [new["date"].min() - pd.Timedelta(days=1)])
-    sessions = set(risk_gate._future_sessions(before, new["date"].max(), risk_gate.load_calendar(config.ROOT)))
+    cal, day = risk_gate.load_calendar(config.ROOT), pd.Timedelta(days=1)
+    whole = store["date"].max() if len(store) else pd.Timestamp(min(cal)) - day if cal else pd.Timestamp.max
+    first = (new[~early].groupby("ticker")["date"].min() - day).to_dict()
+    mark = {t: last[t] if t in last else max(whole, first.get(t, whole)) for t in vol}
+    sessions = set(risk_gate._future_sessions(min([*first.values(), *mark.values()]), new["date"].max(), cal)) if first else set()
     newest = {t: max((d for d, v in q.items() if d in sessions and v > 0), default=pd.Timestamp.min) for t, q in vol.items()}
     held, drop, why = {}, set(), {}             # mã → phiên đang chờ; (mã, ngày) không ghi; (ngày, lý do) → các mã
     for d in sorted(sessions | set(new["date"])):
         here = []
         for t, q in vol.items():
-            chained = d > last.get(t, pd.Timestamp.max)          # mã chưa có dòng nào, hay ngày cũ: không đòi nối liền
+            chained = d > mark[t]                                # ngày tới mốc: không đòi nối liền
             if t in held or (chained and d in q and d not in sessions):
                 if d in q:
                     drop.add((t, d))
@@ -166,7 +186,7 @@ def _accept_sessions(new, store):
             if (t, d) not in bad and (vol[t][d] > 0 or (d in traded and d < newest[t])):
                 continue
             drop.add((t, d))
-            if d > last.get(t, pd.Timestamp.max):
+            if d > mark[t]:
                 held[t] = d
             text = bad.get((t, d)) or "khối lượng 0, " + ("chưa có mã nào giao dịch" if d not in traded else
                                                           "nguồn chưa trả phiên muộn hơn có giao dịch của mã")
