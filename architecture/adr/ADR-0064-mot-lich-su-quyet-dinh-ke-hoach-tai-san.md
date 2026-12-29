@@ -1,0 +1,138 @@
+# ADR-0064 — Một lịch sử giả lập đi trọn quyết định, kế hoạch, tài sản và xét lại
+
+- Ngày 29/12/2026. Claude (Anthropic) đề xuất theo yêu cầu của Chủ sở hữu. Người chấm: PENDING, phải ngoài Anthropic. Chủ sở hữu gộp: PENDING.
+- Bản 3. Bản 2 đã đối chiếu bảng 16 điều khoản do Claude Code rà cùng ngày, hai bên cùng Anthropic nên việc này không thay L-09. Bản 3 vá hai chỗ hở ở §4 do GPT1 và GPT2 (OpenAI) nêu khi soạn giao diện ngoài kho. Claude tính lại 12 ca của mỗi bên bằng mã riêng rồi tự viết câu sửa.
+- Nền `a0f186ace6d08eee3034a3ae665d532785ae1d72`, cây `f11d37e9abcfe3d2318af7a1a37df12f52a4d85a`.
+- PROPOSED / DESIGN ONLY / NOT IMPLEMENTED / NOT VALIDATED / NO BUILD. Có hiệu lực thiết kế sau CI, L-09 khác nhà cung cấp đúng HEAD và Chủ sở hữu gộp. Gộp không tự cấp PRECODE, SEAL, BUILD, INTEGRATE hay RELEASE. Số 0063 để trống, từng dự kiến cho phần bảo trì nay là gói L0 ở §5.
+
+## 1. Quyết định
+
+Mở đúng một phạm vi kỹ thuật giả lập, hữu hạn, để trả lời một câu hỏi: **cùng một thay đổi chứng cứ có truyền đúng qua quyết định (Q07), kế hoạch (Q12), trạng thái tài sản (Q13) và xét lại (Q14) trên một lịch sử hay không?** Đây là mốc hai kỳ quyết định và một sự kiện đổi thông tin của [ADR-0032 §4](ADR-0032-tich-hop-synthetic-theo-hop-dong.md), theo thứ tự ghép B1 → B4 của [ADR-0037 §4](ADR-0037-thi-cong-song-song-theo-hop-dong.md).
+
+Giữ một kiến trúc và một đường tính. Không động cơ thứ ba, không bộ định giá thứ hai, không API U riêng, không sổ đăng ký mới. Kết quả tốt nhất có thể nhận là đúng về kỹ thuật trong thế giới giả lập. Không suy ra lợi thế đầu tư, chất lượng nguồn thật hay năng lực dự báo.
+
+## 2. Khác các lượt đã đóng ở điểm nào
+
+[P2-A](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7621902965) dừng trước BUILD vì thiếu bằng chứng đăng ký công khai có trước phép tính số. Lượt ấy không bác bỏ đường U và cũng không nghiệm thu đường U. Biên nhận đóng yêu cầu căn cứ mới thực chất và phạm vi duyệt riêng cho mọi hướng sau này.
+
+| | P2-A | Phạm vi này |
+|---|---|---|
+| Câu hỏi | Dựng được bộ sinh U đúng số học không | Thay đổi chứng cứ có tới được nơi dùng qua bốn mắt xích không |
+| Nơi dùng | Cố ý không gọi Q07 | Q07, Q12, Q13, Q14 thật là đối tượng kiểm |
+| Đăng ký | Một lệnh gộp, tính số trước khi có mốc ngoài | Hai lượt tách nhau, xem §6 |
+| Dữ liệu | Doanh nghiệp, giá, hạt giống, kỳ vọng riêng | Không dùng lại phần nào, kể cả để hiệu chỉnh |
+
+Căn cứ có sau khi P2-A đóng, đều nằm ở phía nơi dùng:
+
+1. Lượt gọi bị từ chối vẫn để lại dấu trong sổ, đo được 1/1/0 và 1/0/0 ở [ADR-0062 §1](ADR-0062-q07-kiem-tra-truoc-khi-ghi.md).
+2. Lát lịch sử của hậu kiểm cắt theo giờ nên nhận cả dòng nối sau khóa nhưng trùng giờ, [ADR-0059](ADR-0059-q07-giu-lich-su-hai-dau.md), thấy ở [`_cut`](../../decision_support/q0607/postmortem.py#L93-L100). Phần dùng số đã bị bác theo ADR-0058 đã có bảo trì riêng, không tính ở đây.
+3. Chỉ dời ngày thu một khoản cũ thì công thức vốn lưu động theo doanh thu không truyền được phần chênh, [ADR-0061 §1](ADR-0061-q07-su-dung-phan-tich.md).
+4. Q07 chỉ đọc bốn vai dữ kiện tài chính tại [`derive_inputs`](../../decision_support/q0607/paper.py#L262-L269). Chứng cứ ngoài bốn vai ấy không tới được quyết định.
+
+[ADR-0044 §4](ADR-0044-mot-issuer-nen-kinh-te-va-bien-luu-giu.md), ADR-0034 §4 và [L-07](../../governance/LAWS.md#L71) cấm mở ADR tiếp theo chỉ để cứu một lượt thất bại, hoặc dùng tên mới để né cổng. [ADR-0033 §4](ADR-0033-phuc-hoi-b1-lat-cat-hep.md) buộc bác phạm vi chỉ lặp lại việc cũ dưới tên khác. ADR này phải chịu đúng phép kiểm ấy. Nếu người chấm hoặc người giữ đề chứng minh được bốn căn cứ trên không tạo câu hỏi khác P2-A thì dừng tại đây, trước khi dựng dữ liệu. Chỉ thay tên doanh nghiệp, ngày hoặc giá không phải khác biệt.
+
+## 3. Điều khoản được thay, chỉ trong phạm vi này
+
+| Điều khoản hiện hành | Thay trong phạm vi này | Phần giữ nguyên |
+|---|---|---|
+| [ADR-0044 §§3–4](ADR-0044-mot-issuer-nen-kinh-te-va-bien-luu-giu.md): một suất P2-A, không doanh nghiệp thứ hai. [ADR-0034 §4](ADR-0034-b1-hop-dong-kinh-te-nhat-quan.md): không bộ mẫu thứ hai. [ADR-0061 §6](ADR-0061-q07-su-dung-phan-tich.md): không dựng doanh nghiệp mới | Cho đăng ký đúng một doanh nghiệp giả lập mới, tên miền riêng, qua §6. Thất bại thì phạm vi này đóng, không có doanh nghiệp tiếp theo | Không cấp lại suất cũ, không chấm lại, không chỉnh giá, miền hay rủi ro theo kết quả. P2-A, P2-B, P3 giữ trạng thái đã ghi. Miền kinh tế O1–O3 và hợp đồng U |
+| ADR-0044 §3 và ADR-0061 §6: P3 chờ P2-B, chưa mở Q12, Q13, Q14. ADR-0033 §4 và ADR-0034 §4: đạt B1 rồi mới xét B2, B3, B4 | Thiết kế cả bốn mắt xích trong một phạm vi, chỉ qua các gói L1–L4. Các gói này không chờ P2-B hay P3 và không mở chúng | Ghép theo thứ tự B1 → B4. Q12 V0, Q13 R1, Q14 V0 vẫn đóng. Không mở danh mục nhiều mã hay bộ quét |
+| [ARCHITECTURE A.1, hàng Q09](../ARCHITECTURE.md#L27) và B.5: không nối Q09→Q07 cấp quyền | Q07 được gọi phép tính U của Q09 để ra quyết định giấy trên doanh nghiệp giả lập của phạm vi này | Thẻ Q08–Q10 không cấp quyền. U đứng riêng vẫn NO_NEW_CODE |
+| [ARCHITECTURE A.1](../ARCHITECTURE.md#L60): NO_NEW_PRODUCTION_BUILD. [ADR-0055 §1](ADR-0055-hai-ai-danh-muc-gia-lap.md): không mở B1–B4, phần thi công mới | Ngoại lệ hẹp cho L0–L4, từng gói, chỉ từ khi gói ấy có lệnh BUILD riêng trên #148 | Lệnh cấm còn nguyên với mọi mã khác. Không sửa dòng trạng thái trong `state/` |
+| ADR-0044 §3: bộ sinh U nghiệm thu riêng rồi mới nối | U và nơi dùng Q07 cùng một gói, vì U đứng riêng đã bị [quyết định không viết](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7629609532) khi chưa có nơi dùng | Không API U riêng, không nới miền, dung sai hay trần giá trị cuối |
+| ADR-0037 §4 và [ADR-0036 §4](ADR-0036-bien-dau-vao-bao-toan-chung-cu.md): nền ADR-0036 đủ điều kiện rồi mới tới B1 | Không chờ và không mở lại nền ấy. ADR-0044 §1 xếp ADR-0036 vào các suất lịch sử nhưng chưa nói rõ về phạm vi mới, nên thay rõ tại đây | Thứ tự ghép, cổng §3, một người viết mỗi biên, năm PR đóng băng |
+| [ADR-0058 §6](ADR-0058-q10-cau-hoi-va-hau-kiem-q07.md), [ADR-0059 §7](ADR-0059-q07-giu-lich-su-hai-dau.md), [ADR-0062 §4](ADR-0062-q07-kiem-tra-truoc-khi-ghi.md): có bên giữ lịch sử hai mốc trước mã. ADR-0061 §5 và [A.1, hàng Q14](../ARCHITECTURE.md#L32): cần lưu giữ đủ điều kiện | Hoãn riêng điều kiện này cho các gói L0–L4 ở §5 và phần kiểm kỹ thuật của chúng | Người giữ đề kỹ thuật độc lập, lưu đủ vết thử, cách ly, L-09, L-10. Lịch sử tạo ra **không** được gọi là đã giữ độc lập. B4 ở đây là phép kiểm kỹ thuật, không phải vòng đời Q14 đầy đủ |
+
+Các điều khoản sau không bị thay và ràng buộc trực tiếp từng gói:
+
+- ADR-0061 §1: một đường tính, không nới quyền thẻ cũ, hai miền mẫu tách nhau. ADR-0044 §3: cần tệp ngoài trần thì dừng và phân xử.
+- [A.1, hàng Q12 và Q13](../ARCHITECTURE.md#L30-L31): kế hoạch phải có nơi cấp và nơi dùng thật, tài sản phải có nguồn chuyển trạng thái được nghiệm thu. L2, L3 phải đạt các điều kiện này, ADR không miễn.
+- ADR-0037 §§2–3: một người viết mỗi biên, lệnh riêng cho mỗi suất.
+- ADR-0058 §6, ADR-0059 §6, [ADR-0039 §4](ADR-0039-bao-tri-loi-native-co-chung-cu.md): đổi mã đã ghim phải kiểm phát lại Q07, thẻ v2 và XREPORT, không sửa dấu cũ để ép khớp. Trần L1 ở §5 là phần duyệt phạm vi q0607 mà các ADR ấy đòi.
+- [L-10](../../governance/LAWS.md#L74): người giữ đề độc lập giữ đề kín ngoài kho. Phần hoãn ở bảng trên không lan sang người giữ đề.
+
+Mọi điều khoản không nêu trong bảng giữ nguyên hiệu lực. Bảng thiếu một điều khoản thì điều khoản ấy thắng, và phải sửa ADR này trước khi thi công phần liên quan.
+
+## 4. Hợp đồng của lịch sử
+
+**Thế giới.** Một doanh nghiệp phi tài chính giả lập theo miền [ADR-0044 §2](ADR-0044-mot-issuer-nen-kinh-te-va-bien-luu-giu.md). Hai quyết định D0 và D1, một mốc chấm T. Giữa D0 và D1 có đúng một sự kiện E: chứng từ mới dời ngày thu đủ một khoản phải thu A từ cuối năm dự báo thứ nhất sang cuối năm thứ hai, tính từ D1, theo đẳng thức [ADR-0061 §3](ADR-0061-q07-su-dung-phan-tich.md). Giá sinh từ quy tắc đăng ký trước, độc lập với đầu ra ứng viên. Không buộc quyết định nào phải là MUA. Doanh nghiệp này chỉ nằm trong bản đăng ký trên #148 và trong `tests/test_cycle_paper.py`, không ghi vào mã sản xuất hay bộ mẫu cũ. Kiểm thử của L0–L3 dùng mẫu công khai đã có hoặc ca số học tối thiểu, không tính là bằng chứng của lịch sử.
+
+**Trạng thái mở đầu S0** được đăng ký trước, gồm tiền, cổ phần đã về và một khoản mua chờ về. Nhờ vậy phần tài sản luôn có nghĩa vụ để xử lý mà không cần ép D0 phải mua. S0 là giả định, không tính vào kết quả của hệ thống.
+
+| Mắt xích | Phải làm | Phép cắt để bác |
+|---|---|---|
+| **B1 · Q07** | Đọc chứng từ của E qua Q06, tính lại U thuận và ngược trên chính khung đang xét, kể cả từng khung thay thế. Giá trần, dư địa, lý do chờ lấy từ cùng kết quả ấy. U từ chối thì cấm lùi về DCF cũ, vẫn giữ cảnh báo giảm rủi ro có căn cứ độc lập | Ngắt U hoặc bỏ E mà hai dư địa không đổi thì bác. Bỏ một kịch bản bắt buộc mà vẫn qua giá thì bác |
+| **B2 · Q12** | Lập kế hoạch hữu hạn từ đầu ra B1 và trạng thái Q13 thật. Theo hợp đồng Q12 tại ADR-0032 §§2–4, không nới. Thêm ba điều. Bên dùng kế hoạch là Q13 thật. Mỗi điều kiện rẽ nhánh quan sát được không muộn hơn hạn, nếu không phải ghi sẵn hành động khi hết hạn. Một doanh nghiệp không được tính là lựa chọn nhiều doanh nghiệp, không thay độ phủ Q11. Yêu cầu giảm rủi ro có hạn theo đoạn riêng ở dưới | Đưa tin phân biệt tới sau hạn. Kế hoạch không nêu việc phải làm thì bác. Giữ nguyên rủi ro, yêu cầu giảm và hạn, chỉ chuyển một phần cổ phần đã về thành chờ nhận sau hạn. Kế hoạch vẫn báo đủ, tự đổi thành giữ hoặc làm mất yêu cầu giảm thì bác |
+| **B3 · Q13** | Nơi duy nhất ghi tài sản, theo hợp đồng ở đoạn sau | Kết quả tự điền, kế hoạch mẫu thay ý định thật, hoặc tổng tài sản lệch một đồng thì bác. Dùng mã sự kiện mới đòi tất toán lại một nghĩa vụ đã đóng mà vẫn được ghi thì bác |
+| **B4 · Q14** | Phát lại D0 bằng đúng bản và đúng mã. Tại D1 tách phần do thời gian, giá, vốn, tin mới và phần chưa tách được. Ghi số lần sửa của từng dữ kiện sau khóa. Một sự kiện dự đoán hai lần vẫn là một sự kiện | Nối thêm một dòng cùng giờ sau khóa D0 mà không phát hiện thì bác |
+
+**Nguồn chuyển trạng thái Q13.** Main chưa có đặc tả giao chứng khoán đồng thời với thanh toán, nên hợp đồng ghi tại đây. Cơ sở là [đề xuất vốn #148/7617316422 §2](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7617316422) và [ADR-0055 §4](ADR-0055-hai-ai-danh-muc-gia-lap.md).
+
+- Tiền đã về C, phải trả mua gồm phí P, phải thu bán sau phí R, tiền giữ riêng J còn nằm trong C và chưa nằm trong P. Cổ phần đã về Qs, mua chờ nhận Qb, bán chờ giao Qd. Giá đánh dấu p.
+- Lượng chịu rủi ro Q = Qs + Qb − Qd. Lượng được bán S = Qs − Qd. Tiền chi được = C − P − J. NAV = C + R − P + pQ. Mọi đại lượng không âm, dùng số thập phân chính xác và cổ phần nguyên. Không có số hạng tự cân.
+- Bảng gửi Q07 dùng Q cho rủi ro. S chỉ chặn việc bán tại Q13. Không thay Q bằng S và không dùng cờ thị trường để báo cổ phần chưa về.
+- Quy tắc thanh toán khai trước mã, **có độ trễ ít nhất một phiên**, là giả định của thế giới giả lập, không phải khẳng định về thị trường Việt Nam. Ít nhất một quyết định phải được lập khi còn nghĩa vụ chưa tất toán. S0 bảo đảm điều này tại D0, và việc tất toán phải xảy ra trong lịch sử trước D1.
+- **Mỗi lần khớp tạo đúng một nghĩa vụ**, kể cả khoản mua chờ về trong S0. Nghĩa vụ nhận diện bằng lịch sử, nhánh và mã khớp gốc, khóa bên mua hay bán, ý định, quyết định, lượng, tiền ròng, phiên khớp và phiên đến hạn. Chỉ tất toán một lần, khi còn mở, không sớm hơn phiên đến hạn, ghi cùng lúc tiền và cổ phần. P, Qb, R, Qd luôn bằng tổng các nghĩa vụ đang mở. Đối soát tổng không thay được điều này, vì nhận cổ phần sớm làm S tăng mà NAV không đổi.
+- Mỗi lúc tối đa một lệnh mở. S0 không có lệnh mở, và không lệnh nào còn mở khi khóa đầu vào D1. Hủy hoặc hết hạn chỉ bỏ phần chưa khớp.
+- Phí, thuế, lô, trượt giá, lịch phiên và độ trễ là tham số của bản đăng ký, không đặt cứng trong giao diện hay mã. Cận chi của một lệnh mua có một công thức do Q13 tính, Q12 chỉ đọc.
+- Mỗi sự kiện có mã riêng, ghi đúng một lần, nối tới ý định và quyết định gốc. Phát lại không ghi thêm. Mã sự kiện chỉ nhận ra lần gửi lại, không thay mã khớp gốc. Phân biệt không đặt lệnh, không khớp, khớp một phần, khớp đủ, giữ vị thế cũ và không đủ quyền. Trạng thái cuối D0 là trạng thái đầu D1.
+- Luôn giữ `actual_executable_quantity=0`, `execution_available=false`.
+
+**Giảm rủi ro có hạn.** Khi Q07 đòi giảm trước một hạn, Q12 phải có câu trả lời chỉ đọc của Q13 gắn đúng trạng thái, quyết định, lượng và hạn ấy.
+
+- *Đủ* khi S hiện có không nhỏ hơn lượng cần giảm. *Thiếu* khi S cộng mọi khoản mua đến hạn giao không muộn hơn hạn vẫn nhỏ hơn lượng ấy. Còn lại là *chưa rõ*.
+- Đủ chỉ nghĩa là có cổ phần để bán, chưa phải đã khớp. Thiếu thì Q12 ghi `NO_POLICY`. Chưa rõ hoặc chưa có câu trả lời thì ghi `UNKNOWN`.
+- Thiếu hay chưa rõ đều giữ nguyên yêu cầu giảm gốc, phần còn vượt và cảnh báo. Q12 không tự đổi lượng, không đổi thành giữ hay chờ. Muốn giảm riêng phần bán được thì lượng ấy phải nằm sẵn trong quyết định của Q07, và kết quả vẫn ghi là chưa đạt.
+- Quá hạn mà chưa giảm đủ thì rủi ro còn lại vẫn phải báo.
+
+Đoạn này làm rõ B-01 và nghĩa của `NO_POLICY` tại [ADR-0032 §3](ADR-0032-tich-hop-synthetic-theo-hop-dong.md), không thay điều khoản nào.
+
+**Một bản giá.** Trên đường mới, U lấy giá từ hồ sơ mà cổng thị trường vừa cho qua. Không nối thẻ Q09, nên không có hai bản giá để ghép chéo. Phạm vi nào sau này nối thẻ Q09 phải so `revision_id`, `receipt_id` và `checkpoint_id` trước.
+
+## 5. Năm gói, trần tệp và phần chạy song song
+
+| Gói | Người viết dự kiến | Trần tệp | Phụ thuộc |
+|---|---|---|---|
+| **L0** thứ tự ghi | Claude Code | Đúng [ADR-0062 §2](ADR-0062-q07-kiem-tra-truoc-khi-ghi.md): thân `Slice.decide` trong `q05q07_slice.py`, một lớp hồi quy ở `tests/test_q05q07_slice.py` | Không |
+| **L1** đường quyết định | Claude Code | `valuation_constrained.py`, `decision.py`, `q0607/paper.py`, `q0607/postmortem.py`. Kiểm thử: `test_q09_constrained.py`, `test_decision_support.py`, `test_q0607_v3.py`, `test_q08q10_slice.py` | Không tranh tệp với L0 |
+| **L2** kế hoạch | GPT1 | Mới: `plan_paper.py`, `tests/test_plan_paper.py` | Giao diện khóa, xem §6 |
+| **L3** tài sản | GPT2 | Mới: `state_paper.py`, `tests/test_state_paper.py` | Giao diện khóa, xem §6 |
+| **L4** ghép và nghiệm thu | Claude Code | Mới: `cycle_paper.py`, `tests/test_cycle_paper.py` | L0–L3 đã gộp |
+
+Tên tệp mã nằm trong `decision_support/`. Mỗi tệp kiểm thử mới cần thêm đúng một tên vào biến `UNITTEST` của `.github/workflows/tests.yml`, vì [kiểm thử quản trị](../../tests/test_governance.py#L641-L647) đòi danh sách khớp với đĩa. Đó là thay đổi duy nhất được phép ở tệp ấy. Các bộ kiểm thử khác chỉ chạy hồi quy, không sửa. Cần tệp ngoài trần thì dừng và phân xử.
+
+Bốn quyết định để rút ngắn đường găng, đều kiểm tĩnh trên nền:
+
+1. **Không chạm `q08q10_slice.py`.** Tệp này gọi `q0607/paper.py`, nên Q07 gọi ngược lại sẽ thành vòng. `valuation_constrained.py` và `macro_bridge.py` không phụ thuộc `q0607`, vì vậy `decision.py` gọi thẳng được. [Slice](../../decision_support/q05q07_slice.py#L449-L456) đã chuyển nguyên mẫu hồ sơ và kho Q06 xuống bàn quyết định, nên L1 cũng không cần mở `q05q07_slice.py`. Giữ nguyên byte `macro_bridge.py`. Nếu khi thi công chứng minh được cách này không đủ thì dừng, không tự mở tệp.
+2. **Gom mọi sửa đổi trong `q0607/` vào L1.** Đổi một byte ở thư mục này làm đổi bộ dấu 12 tệp. Thẻ Q08–Q10 v2 và báo cáo BH-16 cũ sẽ trả `RUNNING_CODE_DIFFERS` trên mã mới. Chỉ chịu việc ấy một lần. Trong `postmortem.py` chỉ sửa việc cắt lịch sử theo vị trí khóa. Trong `test_q08q10_slice.py` chỉ thêm một bảng dấu mới và dòng so tương ứng, giữ nguyên các bảng dấu cũ.
+3. **L0, L1, L2, L3 không chung tệp mã** nên được thi công cùng lúc khi từng gói đủ cổng. Chỉ L4 phải chờ. Lịch sử nghiệm thu chỉ lập sau khi cả bốn gói đã gộp, trên một commit, một môi trường, giữ nguyên tới hết T.
+4. **Một hàng chờ cho tệp dùng chung.** Từ lệnh BUILD của một gói tới khi gói ấy gộp hoặc đóng, không lệnh nào khác chạm tệp trong trần của nó. Với L1, tính thêm toàn bộ `q0607/` và `q08q10_slice.py`, vì thẻ của tệp này là mẫu hồi quy của L1. Quy tắc này áp dụng cho ADR-0048, ADR-0049, ADR-0059, R/N/V và 161. Theo `ARCHITECTURE.md`, chưa việc nào trong số này được cấp BUILD. Việc nào có lệnh trước thì xong trước, rồi gói sau khóa lại nền. Lịch sử nghiệm thu chạy trên commit đã khóa nên không buộc `main` đứng yên. ADR-0049 không nhập vào L1, vì vậy lịch sử này không chứng minh việc chặn tăng khi đầu vào bị bác.
+
+L1 chọn đường tính theo phiên bản đã khóa, trước khi đòi `base_fcff`. Đường cũ giữ nguyên kết quả từng trường trên mọi mẫu cũ. So khung thay thế theo từng kịch bản và kỳ hạn, không chỉ sáu trường hiện có. Các dấu Q07 đang tự tính chỉ bao `q0607/`, tệp chứa hàm đánh giá và Slice. Bản ghi trên đường mới phải khóa thêm dấu của mọi mô-đun còn lại trong `decision_support/` mà quyết định thực sự nạp, gồm `valuation_constrained.py`, `macro_bridge.py`, `scenarios.py`, `valuation.py`, `facts.py` và `policy.py`. Phát lại phải so cả các dấu này.
+
+Kết quả hậu kiểm hiện [không ghi dấu của mã đã chấm](../../decision_support/q0607/postmortem.py#L355-L364). L4 ghi commit, môi trường và dấu của mọi tệp mã đã nạp tại D0, D1 và T. Ba bản ghi phải trùng nhau, lệch thì lịch sử không được nhận.
+
+## 6. Trình tự và cổng
+
+1. **Làm ngay, ngoài kho.** Theo ADR-0037 §3, GPT1 và GPT2 được soạn giao diện, ca công khai và kỳ vọng trước mã cho L2, L3. Q13 sở hữu hợp đồng trạng thái, Q12 tuân theo. Phần này không phải quyền viết mã.
+2. **Khóa giao diện.** Sau khi ADR có hiệu lực, điều phối khóa một bản giao diện chung trên #148. Ca công khai của Q12 và Q13 phải chạy được trên đúng bản ấy, cùng tên trường, kiểu số, quy tắc hạn và tham số.
+3. **Đăng ký lượt một.** Người giữ đề độc lập nộp cấu trúc doanh nghiệp, S0, E, kịch bản, quy tắc giá, quy tắc khớp và thanh toán, miền, cách chấm, cùng dấu băm. Không tính kết quả nào. Đăng cam kết lên #148 và đọc lại giờ máy chủ. **Dừng.**
+4. **Lượt hai, lệnh riêng gắn đúng cam kết.** Kiểm miền có nghiệm dương hợp lệ. Không có thì đóng phạm vi, không chỉnh giá, miền hay doanh nghiệp.
+5. **Thi công từng gói** sau lệnh riêng trên #148 ghi nền, môi trường, tệp, người viết, kỳ vọng và ngân sách. Một ứng viên mỗi gói, tối đa một lượt sửa lỗi chặn được cấp trước khi chấm.
+6. **Chấm.** Người viết, người giữ đề và người chấm là ba ghế khác nhau. Người chấm khác hãng người viết, đúng HEAD. CI và Chủ sở hữu gộp.
+
+L0 không dùng doanh nghiệp mới nên không chờ bước 3 và 4. L0 giữ đủ tiêu chí ADR-0062 §3.
+
+## 7. Nhận và dừng
+
+**Nhận** khi một lần chạy từ nguồn ở tiến trình mới đi trọn D0 → E → D1 → T, mọi phép cắt ở §4 đều làm hỏng đúng chỗ, có cả ca đủ điều kiện và ca phải chặn, mọi lượt lỗi và từ chối còn nguyên, và đề kín đạt trong một lần chấm. Tiêu chí [ADR-0061 §5](ADR-0061-q07-su-dung-phan-tich.md) áp dụng đủ, trừ phần giữ độc lập hai mốc đã hoãn. Nhãn tối đa là `ACCEPTED_WITHIN_ADR0064_SYNTHETIC / NOT_VALIDATED`.
+
+**Dừng đúng phần phụ thuộc** khi thiếu người giữ đề độc lập, cam kết không khớp, không có nghiệm dương, cần tệp ngoài trần, lệch kết quả cũ, lượt sửa thứ hai, hoặc mở đề không phân định được trạng thái. Không đổi đề, kỳ vọng hay mẫu số sau kết quả.
+
+**Hết hiệu lực.** Phần hoãn ở §3 hết hiệu lực riêng từng gói khi gói hoàn tất, dừng hoặc bị thu hồi. Gói chưa có lệnh BUILD khi hết ngày 28/02/2027 giờ Việt Nam thì hết hiệu lực, muốn làm tiếp phải trình lại.
+
+## 8. Hoàn tác và ranh giới
+
+Hoàn tác mã bằng PR đảo riêng từng gói, đối chiếu byte, dấu và khả năng phát lại. Không sửa dấu hay bản ghi lịch sử. Rút thiết kế bằng một PR đảo đúng ba phần thêm: ADR này, đoạn A.1 và dòng chỉ mục.
+
+Giữ năm PR đóng băng #165 #167 #172 #175 #187, Q12 V0, Q13 R1, Q14 V0, ADR-0045, ADR-0050 WAIT_CUSTODIAN / NO_BUILD, 161, G5, REAL/PIT đóng, lịch Q03/Q04 và NL07. Không dùng mã từ các ứng viên ấy làm phụ thuộc đã nhận. Việc bảo trì kho giá Q05 đi đường riêng, ADR này không chờ và không cấp quyền cho nó. Không nâng năng lực trong `state/`. Không chi phí, API trả phí, dữ liệu riêng, công bố khuyến nghị hay giao dịch.
