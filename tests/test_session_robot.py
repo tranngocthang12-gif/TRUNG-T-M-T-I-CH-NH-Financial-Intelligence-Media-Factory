@@ -3,7 +3,7 @@
 - Workflow `daily_cycle.yml`: ba dòng lịch; bước chặn trước checkout (schedule → `effective_trials=auto`; dispatch chỉ `main`,
   `trials` chỉ 0 hoặc 1); bước chạy engine ánh xạ 0 → ops, 1 → research 1 lần thử, lịch → `--mode auto`; mọi `git commit`
   mang mã lượt chạy.
-- `engine.run_cycle --mode auto|ops|research`: auto xét phiên mới nhất rổ có giao dịch so với ENGINE_STATE.as_of; ops không đăng ký,
+- `engine.run_cycle --mode auto|ops|research`: auto và ops đi lần lượt từng phiên sau ENGINE_STATE.as_of; ops không đăng ký,
   không chạy lần thử, không thăng hạng, không theo dõi suy giảm, không chuyên gia, không tải tin, không ghi bandit;
   research giữ nguyên đầu ra cũ, chỉ thêm hai khóa `mode` và `research_as_of` (và hậu tố chế độ ở dòng đầu báo cáo, mục 6).
 
@@ -86,28 +86,22 @@ DRIVER = textwrap.dedent('''
 ''')
 
 
-# Thêm giá vào kho tạm bằng chính data.save_store (nối thêm, không ghi đè). volume None: dựng lại kho với mọi khối lượng 0.
+# Thêm giá vào kho tạm bằng chính data.save_store (nối thêm, không ghi đè).
 ADD_PRICES = textwrap.dedent('''
-    import json, shutil, sys
+    import json, sys
     import pandas as pd
     from engine import data
-    from engine.config import CFG, ROOT
-    days, tickers, volume = json.loads(sys.argv[1])
-    s = data.load_store()
-    if volume is None:
-        shutil.rmtree(ROOT / CFG["data"]["store_dir"])
-        assert data.save_store(s.assign(volume=0.0)) == len(s)
-    else:
-        px = s.groupby("ticker").close.last()
-        rows = [dict(date=d, ticker=t, open=p, high=p, low=p, close=p, volume=volume, observed_at=d, source="synthetic")
-                for d in days for t in (tickers or list(px.index)) for p in [float(px.get(t, 20_000.0))]]
-        assert data.save_store(pd.DataFrame(rows)) == len(rows)
+    days, tickers = json.loads(sys.argv[1])
+    px = data.load_store().groupby("ticker").close.last()
+    rows = [dict(date=d, ticker=t, open=p, high=p, low=p, close=p, volume=1_000_000, observed_at=d, source="synthetic")
+            for d in days for t in tickers for p in [float(px.get(t, 20_000.0))]]
+    data.save_store(pd.DataFrame(rows))
 ''')
 
 
-def _add_prices(home, days=(), tickers=None, volume=1_000_000):
-    """tickers None: mọi mã của kho (tức cả rổ, vì kho tổng hợp chỉ có mã của rổ cho tới khi test thêm mã ngoài)."""
-    r = subprocess.run([sys.executable, "-c", ADD_PRICES, json.dumps([list(days), tickers, volume])], cwd=str(ROOT),
+def _add_prices(home, days, tickers=tuple(f"S{i:02d}" for i in range(30))):
+    """Nối giá phẳng (giá cuối của mã) cho `tickers`, mặc định cả rổ của kho tổng hợp; dòng đã có thì giữ nguyên."""
+    r = subprocess.run([sys.executable, "-c", ADD_PRICES, json.dumps([list(days), list(tickers)])], cwd=str(ROOT),
                        env=_env(home), capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
 
@@ -534,100 +528,214 @@ class SessionRobotEngineTests(unittest.TestCase):
                 self.assertEqual(calls.get("register_trial", 0), 0)
                 self.assertEqual(self._all_files(home), before)
 
-    # ---------- C01 (TTC-Q05-PR-A): phiên xét là phiên của rổ, không phải ngày cuối của kho ----------
+    # ---------- C01 (TTC-Q05-PR-A): đi lần lượt từng phiên, phiên chưa đủ giá của rổ thì chờ ----------
 
     AUTO = {"argv": ["--source", "store", "--mode", "auto", "--no-llm"]}
+    OPS = {"argv": ["--source", "store", "--mode", "ops", "--no-llm"]}
     LIVE = {"argv": ["--source", "live", "--mode", "auto", "--no-llm"],
-            "ingest": {"at": "2023-01-30T18:30:00", "sources": ["yahoo"], "new_rows": 0, "rows_by_source": {},
-                       "tickers_no_new_data": [], "errors": [{"ticker": "S09", "source": "yahoo", "error": "rate limited"}]}}
+            "ingest": {"at": "2023-01-24T18:30:00", "sources": ["yahoo"], "new_rows": 0, "rows_by_source": {},
+                       "tickers_no_new_data": [], "errors": [{"ticker": "S07", "source": "yahoo", "error": "rate limited"}]}}
+    BASKET = [f"S{i:02d}" for i in range(30)]
+    TUE, WED, THU = "2023-01-24", "2023-01-25", "2023-01-26"           # ba phiên sau MON_BEFORE; FRI là phiên thứ tư
 
-    def _book(self, home):
-        return {rel: _sha(home / rel) for rel in ("paper/nav.csv", "paper/decisions.csv", "paper/state.json", "paper/trades.csv")}
+    def _done(self):
+        """Kho «mon» đã xử lý tới MON_BEFORE (dựng một lần, mỗi kiểm thử nhận một bản sao)."""
+        if not (self.base / "store_done").exists():
+            home = self._home("mon")
+            code, out, _ = _drive(home, self.AUTO)
+            self.assertEqual((code, _state(home)["as_of"]), (0, MON_BEFORE), out)
+            home.rename(self.base / "store_done")
+        return self._home("done")
 
-    def test_auto_waits_until_a_basket_ticker_has_prices_and_does_not_lose_the_session(self):
-        """Lượt đầu chỉ mã ngoài rổ (data.ingest_extra) có giá phiên D1; lượt sau giá rổ mới về; lượt ba không có gì mới."""
-        home, d1 = self._home("mon"), "2023-01-24"
+    def _calendar(self, home, off=()):
+        """Lịch phiên giả từ 2015 tới 02/2023: thứ Hai–thứ Sáu là phiên, trừ các ngày trong `off`."""
+        days = pd.date_range("2015-01-01", "2023-02-28")
+        rows = "".join(f"{d.date()},{int(d.weekday() < 5 and str(d.date()) not in off)},TEST\n" for d in days)
+        (home / "data").mkdir(exist_ok=True)
+        (home / "data" / "trading_calendar.csv").write_text("date,is_session,source_id\n" + rows, encoding="utf-8")
+
+    def _run(self, home, spec, as_of, predicted, newest):
+        """Một lượt chạy thoát 0 → stdout; kiểm phiên đã chốt, số phiên được xử lý; FWD được gọi đúng một lần và scorecard được
+        làm mới, đều theo ngày cuối của kho."""
+        code, out, calls = _drive(home, spec)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((_state(home).get("as_of"), calls.get("live_predict", 0), calls["fwd_days"]), (as_of, predicted, [newest]), out)
+        self.assertEqual(json.loads((home / "reports/scorecard.json").read_text(encoding="utf-8"))["as_of"], newest)
+        return out
+
+    def _refused(self, home, spec, *words):
+        """Một lượt phải dừng bằng lỗi: thoát 1, không gọi cycle hay FWD, không tệp nào đổi."""
+        files = self._all_files(home)
+        code, out, calls = _drive(home, spec)
+        self.assertEqual((code, calls), (1, {}), out)
+        for w in words:
+            self.assertIn(w, out)
+        self.assertEqual(self._all_files(home), files)
+
+    def _put(self, home, rel, **kv):
+        p = home / rel
+        p.write_text(json.dumps({**json.loads(p.read_text(encoding="utf-8")), **kv}), encoding="utf-8")
+
+    def _outputs(self, home):
+        return {k: v for k, v in _normalized_files(home).items() if k.startswith(("paper/", "reports/cycle_", "research/"))}
+
+    def test_auto_waits_for_the_whole_basket_and_does_not_lose_the_session(self):
+        """Mã ngoài rổ về trước, rồi 29 trên 30 mã, rồi đủ. Lúc chờ: không chạy vòng học, không đụng sổ, vẫn lưu nhật ký tải, nêu
+        mã thiếu; FWD vẫn nhận ngày cuối của kho (rổ của nó khác). Lượt lặp lại không ghi byte nào."""
         self.assertIn("BSR", CFG["data"]["ingest_extra"])
         self.assertNotIn("BSR", CFG["universe"])
-        self.assertEqual(_drive(home, self.AUTO)[0], 0)
-        self.assertEqual(_state(home)["as_of"], MON_BEFORE)
-        book = self._book(home)
-        _add_prices(home, [d1], ["BSR"])
-        code, out, calls = _drive(home, self.AUTO)
-        self.assertEqual(code, 0, out)
-        self.assertEqual((_state(home)["as_of"], calls.get("live_predict", 0)), (MON_BEFORE, 0), out)
-        self.assertEqual(self._book(home), book)
-        self.assertFalse((home / f"reports/cycle_{d1}.md").exists())
-        self.assertIn(f"Kho có dòng tới {d1}", out)
-        self.assertEqual(calls["fwd_days"], [MON_BEFORE])        # FWD cũng không được xử lý D1 khi mới có mã ngoài universe
-        self.assertEqual(json.loads((home / "reports/scorecard.json").read_text(encoding="utf-8"))["as_of"], MON_BEFORE)
-        _add_prices(home, [d1], [f"S{i:02d}" for i in range(30)])
-        code, out, calls = _drive(home, self.AUTO)
-        self.assertEqual(code, 0, out)
-        self.assertEqual((_state(home)["as_of"], _state(home)["mode"], calls.get("live_predict")), (d1, "ops", 1), out)
-        self.assertEqual(_csv_dates(home, "paper/nav.csv")[-2:], [MON_BEFORE, d1])
-        self.assertEqual(calls["fwd_days"], [d1])
-        book = self._book(home)
-        code, out, calls = _drive(home, self.AUTO)
-        self.assertEqual(code, 0, out)
-        self.assertIn("đã xử lý", out)
-        self.assertEqual((_state(home)["as_of"], calls.get("live_predict", 0)), (d1, 0))
-        self.assertEqual(self._book(home), book)
-
-    def test_auto_on_a_store_whose_last_days_all_have_zero_volume(self):
-        """Dạng kho thật ngày 29/12/2026: as_of đã ở 28/12 nhưng phiên cuối có khối lượng là 15/12, từ 16 tới 28/12 toàn khối
-        lượng 0. Lượt theo lịch không được đỏ (đỏ thì không commit giá và nhật ký), và phiên có khối lượng kế tiếp phải chạy."""
-        home = self._home("fri")
-        zero, d1, d2 = ["2023-01-30", "2023-01-31", "2023-02-01"], "2023-02-02", "2023-02-03"
-        _add_prices(home, zero, volume=0)
-        code, out, _ = _drive(home, {"argv": ["--source", "store", "--mode", "ops", "--no-llm"]})     # as_of tới ngày KL 0
-        self.assertEqual((code, _state(home)["as_of"]), (0, zero[-1]), out)
-        book = self._book(home)
-        for extra in (None, d1):                                 # trục kho dừng ở as_of; rồi thêm một ngày khối lượng 0 nữa
-            with self.subTest(extra=extra):
-                if extra:
-                    _add_prices(home, [extra], volume=0)
-                code, out, calls = _drive(home, self.LIVE)
-                self.assertEqual(code, 0, out)
+        home, d = self._done(), self.TUE
+        before = self._outputs(home)
+        for tickers, missing in ((["BSR"], self.BASKET), ([t for t in self.BASKET if t != "S07"], ["S07"])):
+            with self.subTest(missing=len(missing)):
+                _add_prices(home, [d], tickers)
+                out = self._run(home, self.LIVE, MON_BEFORE, 0, d)
+                self.assertIn(f"Phiên {d} chờ đủ giá, còn thiếu {len(missing)} mã trong rổ: {', '.join(missing)}.", out)
                 st = _state(home)
-                self.assertEqual((st["as_of"], st["data_ingest"]), (zero[-1], self.LIVE["ingest"]))
-                self.assertEqual((calls.get("live_predict", 0), calls["fwd_days"]), (0, [zero[-1]]))
-                self.assertEqual(self._book(home), book)
-        _add_prices(home, [d2])
-        code, out, calls = _drive(home, self.LIVE)
-        self.assertEqual(code, 0, out)
-        self.assertEqual((_state(home)["as_of"], calls.get("live_predict"), calls["fwd_days"]), (d2, 1, [d2]), out)
-        self.assertEqual(_csv_dates(home, "paper/nav.csv")[-1], d2)
+                self.assertEqual((st["data_ingest"], st["session_waiting"]["date"], st["session_waiting"]["missing"]),
+                                 (self.LIVE["ingest"], d, missing))
+                self.assertEqual(self._outputs(home), before)
+        files = self._all_files(home)
+        self._run(home, self.AUTO, MON_BEFORE, 0, d)
+        self.assertEqual(self._all_files(home), files)
+        _add_prices(home, [d], ["S07"])
+        self._run(home, self.AUTO, d, 1, d)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [MON_BEFORE, d])
+        self.assertFalse({"session_waiting", "session_missing"} & set(_state(home)))
+        files = self._all_files(home)
+        self.assertIn("đã xử lý", self._run(home, self.AUTO, d, 0, d))
+        self.assertEqual(self._all_files(home), files)
 
-    def test_auto_processes_the_basket_session_even_when_an_outside_ticker_is_a_day_ahead(self):
-        """Rổ có phiên mới D1, mã ngoài rổ đã có D2: lượt chạy phải ghi D1, không ghi D2."""
-        home, d1, d2 = self._home("mon"), "2023-01-24", "2023-01-25"
-        self.assertEqual(_drive(home, self.AUTO)[0], 0)
-        _add_prices(home, [d1])
-        _add_prices(home, [d2], ["BSR"])
-        code, out, calls = _drive(home, self.AUTO)
-        self.assertEqual(code, 0, out)
-        self.assertEqual((_state(home)["as_of"], calls.get("live_predict"), calls["fwd_days"]), (d1, 1, [d1]), out)
-        self.assertEqual(_csv_dates(home, "paper/nav.csv")[-2:], [MON_BEFORE, d1])
-        self.assertFalse((home / f"reports/cycle_{d2}.md").exists())
+    def test_auto_and_ops_walk_every_session_once_like_one_run_per_session(self):
+        """Bốn phiên về cùng lúc: mỗi phiên một dòng NAV, một báo cáo, trùng từng byte với chạy bốn lượt; thứ Sáu là research.
+        Mã S30 niêm yết ở phiên cuối: các phiên trước nó không bị coi là thiếu mã ấy."""
+        days = [self.TUE, self.WED, self.THU, FRI]
+        daily = self._done()
+        for d in days:
+            _add_prices(daily, [d], [*self.BASKET, *(["S30"] if d == FRI else [])])
+            self._run(daily, self.AUTO, d, 1, d)
+        for spec, friday in ((self.AUTO, "research"), (self.OPS, "ops")):
+            with self.subTest(spec=spec["argv"][3]):
+                home = self._done()
+                _add_prices(home, [self.TUE], ["BSR"])                 # lượt trước chỉ thấy mã ngoài rổ
+                self._run(home, spec, MON_BEFORE, 0, self.TUE)
+                _add_prices(home, days)
+                _add_prices(home, [FRI], ["S30"])
+                self._run(home, spec, FRI, 4, FRI)
+                self.assertEqual(_csv_dates(home, "paper/nav.csv"), [MON_BEFORE, *days])
+                self.assertEqual(sorted(p.name[6:16] for p in (home / "reports").glob("cycle_*.md")), [MON_BEFORE, *days])
+                self.assertEqual([self._first_line(home, d).rsplit(" ", 1)[1] for d in days], ["ops"] * 3 + [friday])
+                if spec is self.AUTO:
+                    self.assertEqual(self._outputs(home), self._outputs(daily))
 
-    def test_auto_runs_when_only_part_of_the_basket_has_prices(self):
-        """Chủ ý: một mã trong rổ có giá là đủ, không chờ đủ rổ (lệnh TTC-Q05-PR-A, mục kiểm 2)."""
-        home, d1 = self._home("mon"), "2023-01-24"
-        self.assertEqual(_drive(home, self.AUTO)[0], 0)
-        _add_prices(home, [d1], ["S00"])
-        code, out, calls = _drive(home, self.AUTO)
-        self.assertEqual((code, _state(home)["as_of"], calls.get("live_predict")), (0, d1, 1), out)
+    def test_a_missing_ticker_delays_a_session_until_the_next_one_has_prices(self):
+        """Một mã ngừng giao dịch: phiên D chờ tới khi rổ có giá phiên sau, rồi được xử lý với số mã đang có và nêu tên mã thiếu."""
+        home, rest = self._done(), [t for t in self.BASKET if t != "S07"]
+        _add_prices(home, [self.TUE], rest)
+        self._run(home, self.AUTO, MON_BEFORE, 0, self.TUE)
+        _add_prices(home, [self.WED], ["BSR"])                          # phiên sau của mã ngoài rổ không làm hết chờ
+        self._run(home, self.AUTO, MON_BEFORE, 0, self.WED)
+        _add_prices(home, [self.WED], rest)
+        out = self._run(home, self.AUTO, self.TUE, 1, self.WED)
+        self.assertIn("thiếu giá: S07", out)
+        st = _state(home)
+        self.assertEqual(st["session_missing"], {self.TUE: ["S07"]})
+        self.assertEqual((st["session_waiting"]["date"], st["session_waiting"]["missing"]), (self.WED, ["S07"]))
+        self.assertIn("thiếu giá 1 mã trong rổ: S07", (home / f"reports/cycle_{self.TUE}.md").read_text(encoding="utf-8"))
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [MON_BEFORE, self.TUE])
+        _add_prices(home, [self.WED], ["S07"])                          # mã giao dịch lại: phiên đang chờ đủ và chạy như thường
+        self._run(home, self.AUTO, self.WED, 1, self.WED)
+        self.assertFalse({"session_waiting", "session_missing"} & set(_state(home)))
 
-    def test_auto_stops_and_keeps_the_ingest_log_when_no_day_has_a_basket_trade(self):
+    def test_a_ticker_dropped_by_load_market_for_short_history_still_counts(self):
+        """load_market bỏ mã có không quá 250 dòng; rổ để xét đủ giá đọc thẳng từ kho nên vẫn tính mã ấy, và dòng duy nhất của phiên
+        là của nó thì phiên ấy không phải phiên trắng."""
+        home = self._done()
+        _add_prices(home, [str(d.date()) for d in pd.bdate_range(end=MON_BEFORE, periods=100)] + [self.TUE], ["S30"])
+        self._run(home, self.AUTO, MON_BEFORE, 0, self.TUE)
+        self.assertEqual(_state(home)["session_waiting"]["missing"], self.BASKET)
+        _add_prices(home, [self.WED], self.BASKET[1:])
+        self._run(home, self.AUTO, self.TUE, 1, self.WED)
+        self.assertEqual((_state(home)["session_missing"], _state(home)["session_waiting"]["missing"]),
+                         ({self.TUE: self.BASKET}, ["S00", "S30"]))
+
+    def test_sessions_come_from_the_calendar_not_from_the_days_in_the_store(self):
+        """Dòng giá ở thứ Bảy và ở ngày lịch ghi nghỉ không thành phiên; phiên kế tiếp theo lịch vẫn được xử lý."""
+        home, mon, tue, wed = self._home("fri"), "2023-01-30", "2023-01-31", "2023-02-01"
+        self._calendar(home, off=[mon])
+        self._run(home, self.AUTO, FRI, 1, FRI)
+        _add_prices(home, [SAT, mon], ["S30"])
+        self.assertIn("đã xử lý", self._run(home, self.AUTO, FRI, 0, mon))
+        _add_prices(home, [tue], [*self.BASKET, "S30"])
+        self._run(home, self.AUTO, tue, 1, tue)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [FRI, tue])
+        _add_prices(home, ["2023-02-02"], [*self.BASKET, "S30"])        # phiên wed không mã nào có dòng: nêu ra rồi đi tiếp
+        self._run(home, self.AUTO, "2023-02-02", 1, "2023-02-02")
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [FRI, tue, "2023-02-02"])
+        self.assertEqual(_state(home)["sessions_without_data"], [wed])
+        self.assertIn(f"Phiên thiếu dữ liệu, không mã nào trong rổ có giá, không xử lý: {wed}",
+                      (home / "reports/cycle_2023-02-02.md").read_text(encoding="utf-8"))
+        self.assertFalse((home / f"reports/cycle_{wed}.md").exists())
+
+    def test_open_books_only_allow_the_last_complete_session(self):
+        """Có vị thế, lệnh chờ (kể cả danh sách rỗng: bán hết) hay sổ mô hình khác rỗng: chưa đủ giá thì vẫn chờ; đủ giá và là phiên
+        cuối đã qua thì xử lý; bù phiên, phiên thiếu mã, phiên trắng thì dừng bằng lỗi, không ghi gì."""
+        stop, rest = "bù phiên khi có vị thế chưa được phép", self.BASKET[1:]
+        books = {"vị thế": ("paper/state.json", {"positions": {"S00": 100}}), "lệnh chờ": ("paper/state.json", {"pending": []}),
+                 "sổ mô hình khác rỗng": ("state/model_registry.json", {"M": {"state": "PAUSED"}})}
+        for name, (rel, kv) in books.items():
+            with self.subTest(book=name):
+                home = self._done()
+                self._put(home, rel, **kv)
+                _add_prices(home, [self.TUE], rest)
+                self._run(home, self.AUTO, MON_BEFORE, 0, self.TUE)
+                late = self.base / "late"
+                shutil.rmtree(late, ignore_errors=True)
+                shutil.copytree(home, late)
+                _add_prices(late, [self.WED], rest)                    # thiếu mã, đã có phiên sau
+                self._refused(late, self.OPS, stop, name, "thiếu giá S00")
+                _add_prices(late, [self.TUE, self.WED])                 # đủ mã nhưng không phải phiên cuối
+                self._refused(late, self.AUTO, stop, name)
+        self._calendar(home)                                          # sổ mô hình khác rỗng; phiên cuối đã qua lấy từ lịch
+        _add_prices(home, [self.TUE])
+        self._refused(home, {**self.AUTO, "clock": "2023-01-25T18:30:00"}, stop, f"phiên cuối đã qua là {self.WED}")
+        self._run(home, {**self.AUTO, "clock": "2023-01-24T18:30:00"}, self.TUE, 1, self.TUE)
+        _add_prices(home, [self.THU])                                  # phiên WED trắng
+        self._refused(home, {**self.AUTO, "clock": "2023-01-26T18:30:00"}, stop, f"dừng ở phiên {self.WED}")
+
+    def test_paper_book_ahead_of_the_state_stops_before_any_write(self):
+        """Lượt trước hỏng sau khi ghi sổ giấy, trước khi ghi ENGINE_STATE: chạy lại phải dừng, không ghi NAV lần nữa."""
+        home = self._done()
+        _add_prices(home, [self.TUE])
+        nav, st = home / "paper/nav.csv", home / "state/ENGINE_STATE.json"
+        old = nav.read_text(encoding="utf-8"), st.read_text(encoding="utf-8")
+        nav.write_text(old[0] + f"{self.TUE},1000000000,1000000000,0\n", encoding="utf-8")
+        self._refused(home, self.LIVE, f"sổ giấy đã có phiên {self.TUE}")
+        nav.write_text(old[0], encoding="utf-8")
+        self._put(home, "paper/state.json", last_date=self.TUE)
+        self._refused(home, self.OPS, f"sổ giấy đã có phiên {self.TUE}")
+        st.unlink()
+        self._refused(home, self.AUTO, "ENGINE_STATE chưa có as_of nhưng sổ giấy không trống")
+
+    def test_first_run_takes_only_the_last_complete_session(self):
+        """Chưa có as_of, sổ trống: chỉ xử lý một phiên, là phiên cuối đủ giá; chưa có phiên nào đủ thì chờ, thoát 0."""
         home = self._home("mon")
-        _add_prices(home, volume=None)
-        code, out, calls = _drive(home, self.LIVE)
-        self.assertEqual(code, 1, out)
-        self.assertIn("không nâng as_of", out)
-        self.assertEqual(_state(home), {"data_ingest": self.LIVE["ingest"]})
-        self.assertEqual(calls, {})
-        self.assertFalse((home / "paper" / "nav.csv").exists())
+        _add_prices(home, [self.TUE])
+        _add_prices(home, [self.WED], ["S00"])
+        self._run(home, self.AUTO, self.TUE, 1, self.WED)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv"), [self.TUE])
+        home = self._home("mon")                                       # lịch ghi nghỉ mọi ngày trước TUE, TUE mới có một mã
+        self._calendar(home, off={str(d.date()) for d in pd.date_range("2015-01-01", MON_BEFORE)})
+        _add_prices(home, [self.TUE], ["S00"])
+        self.assertIn("chờ đủ giá", self._run(home, self.LIVE, None, 0, self.TUE))
+        self.assertFalse((home / "paper/nav.csv").exists())
+
+    def test_store_older_than_the_processed_session_stops_auto_and_ops(self):
+        home = self._done()
+        self._put(home, "state/ENGINE_STATE.json", as_of=self.TUE)
+        for spec in (self.AUTO, self.OPS):
+            with self.subTest(spec=spec["argv"][3]):
+                self._refused(home, spec, "cũ hơn phiên đã xử lý")
 
     def test_cli_rejects_bad_mode_and_trials_before_writing(self):
         for args in (["--mode", "ops", "--trials", "1"], ["--mode", "ops", "--trials", "6"],
