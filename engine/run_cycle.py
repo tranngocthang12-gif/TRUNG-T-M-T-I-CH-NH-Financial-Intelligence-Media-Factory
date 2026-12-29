@@ -101,7 +101,7 @@ def _guard(day, missing, newest):
     nghĩa của data.ingest: ngày lịch VN trước hôm nay. Không có tệp lịch thì phiên cuối là ngày cuối của kho."""
     st, cal, d = load_json("paper/state.json", {}), risk_gate.load_calendar(ROOT), pd.Timedelta(days=1)
     held = [w for w, x in (("vị thế", st.get("positions")), ("lệnh chờ", st.get("pending") is not None),
-                           ("sổ mô hình khác rỗng", knowledge.load_registry())) if x]
+                           ("sổ mô hình khác rỗng", load_json("state/model_registry.json", {}))) if x]
     if not held:
         return
     today = (pd.Timestamp.now(tz="UTC").tz_localize(None) + pd.Timedelta(hours=7)).normalize()
