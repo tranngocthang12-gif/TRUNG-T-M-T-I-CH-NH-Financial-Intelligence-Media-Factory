@@ -1063,6 +1063,7 @@ def nothing(*a):
     asked.append(a)
 out = []
 with mock.patch.dict(data.FETCHERS, yahoo=nothing, vnstock=nothing), mock.patch.object(data, "fetch_yahoo_actions", lambda: []), \\
+     mock.patch.object(pd.Timestamp, "now", classmethod(lambda cls, tz=None: cls("2026-12-15T18:30", tz="UTC").tz_convert(tz))), \\
      mock.patch.object(run_cycle, "refresh_scorecard_report", lambda *a, **k: 0), \\
      mock.patch.object(run_cycle, "cycle", side_effect=AssertionError("không có phiên mới: không chạy vòng")):
     for source in ("store", "live"):
