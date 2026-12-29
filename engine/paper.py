@@ -3,6 +3,8 @@ Giá dùng là GIÁ ĐIỀU CHỈNH neo tại as_of (= giá gốc ngày as_of). 
 cổ tức cổ phiếu/chia tách → nhân số cổ phiếu; cổ tức tiền → cộng tiền (sau thuế).
 Phiên khóa biên độ (ADR-0008): mã đóng cửa sát giá trần thì lệnh mua KHÔNG khớp, sát giá sàn thì lệnh bán KHÔNG khớp;
 lệnh đó giữ lại và thử lại phiên sau. "Sát" = biến động phiên ≥ LOCK_SHARE × biên độ của mã hôm đó (adjust.limits).
+Phiên mã không có giá (kho không có dòng giá gốc với khối lượng > 0; ADR-0016, QĐ-11a mục 1): không mua, không bán mã đó, ghi
+UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Định giá sổ vẫn dùng giá điền tiếp.
 
 Cổng rủi ro trước khi mua (R1a, QĐ-5 của ADR-0016; engine/risk_gate.py), gọi ở hai thời điểm:
   - lúc ra quyết định, với các vị thế sẽ còn giữ sau kỳ (mã đang giữ thuộc mục tiêu): FAIL thì mục tiêu là TOÀN BỘ vị thế đang
@@ -210,6 +212,12 @@ def _liquidity(as_of, tickers, lim):
             price[t] = float(p)
     return price, adv, why
 
+def _no_price(as_of, tickers):
+    """Các mã không có giá ở phiên as_of: kho không có dòng giá gốc với khối lượng > 0 (ADR-0016, QĐ-11a mục 1). Bảng close của
+    load_market điền tiếp giá cũ, nên có giá trong bảng không có nghĩa là phiên đó khớp được."""
+    s = data.load_store(root=ROOT)
+    return set(tickers) - set(s.loc[(s["date"] == pd.Timestamp(as_of)) & (s["volume"] > 0), "ticker"])
+
 def _exit_days(lim, lock):
     """max_exit_days đang dùng: của config nếu giới hạn hợp lệ, không thì giá trị ghi lúc khóa (có thể None)."""
     return int(lim["max_exit_days"]) if risk_gate.limits_problem(lim) is None else lock.get("max_exit_days")
@@ -267,6 +275,7 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
         traded = False
         up, down = locked(close, as_of)
         blocked = []
+        stale = _no_price(as_of, [*st["positions"], *target])
         sells = [t for t in st["positions"] if t not in target]
         liq = bool(st.get("risk_lock")) and bool(sells)        # R1b: thanh lý khi khóa, theo giới hạn thanh khoản (O-R)
         if liq:
@@ -274,12 +283,14 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
             lpx, ladv, lwhy = _liquidity(as_of, sells, lim)
             notes = []
         for t in sells:
-            if t in down:                                   # khóa sàn: không bán được, giữ lại và thử phiên sau
+            if t in stale or t in down:                     # không có giá, hoặc khóa sàn: giữ lại và thử phiên sau
                 blocked.append(t)
-                _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t, "side": "UNFILLED_LIMIT_DOWN",
-                                             "quantity": 0, "price": round(float(px[t]), 2), "fees": 0})
+                _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t,
+                                             "side": "UNFILLED_NO_PRICE" if t in stale else "UNFILLED_LIMIT_DOWN", "quantity": 0,
+                                             "price": round(float(px[t]), 2) if pd.notna(px.get(t)) else 0, "fees": 0})
                 if liq:
-                    notes.append(f"{t}: khóa sàn")
+                    notes.append(f"{t}: thiếu giá đóng cửa gốc phiên {d} với khối lượng lớn hơn 0" if t in stale
+                                 else f"{t}: khóa sàn")
                 continue
             if liq:
                 held = st["positions"][t]
@@ -339,11 +350,12 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
                 buys = [t for t in buys if t not in refused]
         if buys and unverified is not None:    # R1b: sụt giảm không đo được: không mở vị thế mới (sau cổng R1a)
             buys = _refuse(buys, refused, "UNFILLED_RISK_UNVERIFIED", d, px)
-        for t in [t for t in buys if t in up]:              # khóa trần: không mua được, giữ lại và thử phiên sau
+        for t in [t for t in buys if t in stale or t in up]:        # không có giá, hoặc khóa trần: giữ lại và thử phiên sau
             blocked.append(t)
-            _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t, "side": "UNFILLED_LIMIT_UP",
-                                         "quantity": 0, "price": round(float(px[t]), 2), "fees": 0})
-        for t in [t for t in buys if t not in up]:
+            _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t,
+                                         "side": "UNFILLED_NO_PRICE" if t in stale else "UNFILLED_LIMIT_UP", "quantity": 0,
+                                         "price": round(float(px[t]), 2), "fees": 0})
+        for t in [t for t in buys if t not in blocked]:
             unit = px[t] * (1 + c["slippage"]) * (1 + c["buy_fee"])
             sh = int(min(per, st["cash"]) // unit // lot * lot)
             if sh <= 0:
@@ -357,7 +369,8 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
             _append("paper/decisions.csv", {"date": d, "action": "LIQUIDATION_PENDING", "targets": "",
                                             "models": f"phiên khớp thanh lý thứ {st['risk_lock']['exit_sessions']}: "
                                                       + "; ".join(notes)})
-        # Còn lệnh chưa khớp vì khóa biên độ → thử lại phiên sau, với các mã của mục tiêu mà cổng chưa từ chối ở phiên này.
+        # Còn lệnh chưa khớp vì khóa biên độ hay phiên không có giá → thử lại phiên sau, với các mã của mục tiêu mà cổng chưa
+        # từ chối ở phiên này.
         st["pending"] = [t for t in target if t not in refused] if blocked else None
         st["last_rebalance"] = d
         st["n_rebalance"] += int(traded)

@@ -673,3 +673,66 @@ def test_book_without_positions_keeps_its_outputs_byte_for_byte(tmp_path, monkey
     assert st_new == st_old and dd["checked_through"] == D[29] and dd["peak"] == 1_000_000_000.0
     rows = pd.read_csv(tmp_path / "r1b" / "paper" / "drawdown.csv", dtype=str)
     assert rows.date.tolist() == D[20:30] and set(rows.drawdown) == {"0.0"}
+
+
+# ---------- 9. phiên khớp mã không có giá (TTC-GD1-Q05 vòng sửa 1, B01): không khớp bằng giá điền tiếp ----------
+# «Có giá» theo ADR-0016 QĐ-11a mục 1: có dòng giá gốc với khối lượng > 0. Bảng close truyền vào vẫn có giá A ở D[26] (ffill).
+
+SIX = tuple("ABCDEF")
+
+
+def _unpriced_home(env, kind, **prices):
+    raw = _prices(**prices)
+    p = float(raw.at[IDX[26], "A"])
+    home = _home(env, raw, skip={(D[26], "A")})
+    if kind == "volume_0":
+        data.save_store(pd.DataFrame([{"date": D[26], "ticker": "A", "open": p, "high": p, "low": p, "close": p,
+                                       "volume": 0.0, "observed_at": "2026-04-20", "source": "fixture"}], columns=data.COLS),
+                        root=home)
+    return home, raw
+
+
+@pytest.mark.parametrize("kind", ["thieu_dong", "volume_0"])
+def test_a_normal_sell_waits_for_a_traded_price(env, kind):
+    home, raw = _unpriced_home(env, kind)
+    _state(home, D[25], pending=[])
+    _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[["date", "asset", "side", "quantity", "fees"]].values.tolist() == [[D[26], "A", "UNFILLED_NO_PRICE", "0", "0"]]
+    assert st["positions"] == {"A": SH0} and st["cash"] == CASH0 and st["pending"] == [] and st["n_rebalance"] == 0
+    _, st = _run(home, 27, raw)                                  # phiên sau A có giá: lệnh chờ khớp đúng một lần
+    trd = _csv(home, "trades.csv")
+    assert trd[trd.side == "SELL"][["date", "quantity"]].values.tolist() == [[D[27], str(SH0)]] and st["positions"] == {}
+
+
+def test_a_buy_waits_when_the_session_has_no_volume(env):
+    home, raw = _unpriced_home(env, "volume_0", tickers=SIX)
+    _state(home, D[25], positions={}, cash=1_000_000_000.0, pending=list(SIX))
+    _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[trd.side == "UNFILLED_NO_PRICE"].asset.tolist() == ["A"] and trd[trd.side == "BUY"].asset.tolist() == list("BCDEF")
+    assert st["pending"] == list(SIX) and "A" not in st["positions"]
+    _, st = _run(home, 27, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[trd.date == D[27]][["asset", "side"]].values.tolist() == [["A", "BUY"]] and st["pending"] is None
+
+
+def test_a_buy_without_a_store_row_is_stopped_by_the_liquidity_gate(env):
+    home, raw = _unpriced_home(env, "thieu_dong", tickers=SIX)
+    _state(home, D[25], positions={}, cash=1_000_000_000.0, pending=list(SIX))
+    _, st = _run(home, 26, raw)                                  # cổng R1a (thanh khoản 20 phiên) chặn sẵn, không cần luật mới
+    assert set(_csv(home, "trades.csv").side) == {"UNFILLED_RISK_GATE"} and st["positions"] == {}
+
+
+def test_liquidation_waits_when_the_session_has_no_volume(env):
+    home, raw = _unpriced_home(env, "volume_0", drop_at=23, recover=8_000.0)
+    _state(home, D[20])
+    _run(home, 25, raw)                                          # sụt giảm ≥ 15%: khóa, đặt lệnh thanh lý
+    _, st = _run(home, 26, raw)
+    trd = _csv(home, "trades.csv")
+    assert trd[["asset", "side"]].values.tolist() == [["A", "UNFILLED_NO_PRICE"]]
+    assert st["positions"] == {"A": SH0} and st["risk_lock"]["liquidation"] == "PENDING"
+    decs = _csv(home, "decisions.csv")
+    assert "khối lượng lớn hơn 0" in decs[decs.action == "LIQUIDATION_PENDING"].models.item()
+    _, st = _run(home, 27, raw)
+    assert _csv(home, "trades.csv").side.tolist()[-1] == "SELL"
