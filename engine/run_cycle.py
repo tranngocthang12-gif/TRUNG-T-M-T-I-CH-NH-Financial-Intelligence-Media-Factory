@@ -9,10 +9,12 @@ Chế độ (F1a, QĐ-10 của ADR-0016):
   - ops: phần vận hành mỗi phiên — dự báo của mô hình đã có, sổ giấy, phân rã, chấm Ledger và scorecard, báo cáo. KHÔNG
     đăng ký hay chạy lần thử, không thăng hạng, không theo dõi suy giảm, không llm_review, không chuyên gia, không tải tin,
     không ghi state/bandit.json. Chỉ nhận --trials 0;
-  - auto (lượt theo lịch): CHỈ theo dữ liệu, không theo đồng hồ máy chạy. Phiên mới nhất có giá MỚI HƠN ENGINE_STATE.as_of:
-    là thứ Sáu thì research với research.trials_per_cycle lần thử, ngày khác thì ops. Bằng nhau (đã xử lý) thì chỉ làm mới
-    scorecard như trước. Cũ hơn (giá lùi, hay --as-of về phiên cũ) thì DỪNG, không ghi gì. auto không nhận --force: phiên
-    xử lý chỉ tiến lên theo thời gian, không chạy lại nghiên cứu (L-06)."""
+  - auto (lượt theo lịch): CHỈ theo dữ liệu, không theo đồng hồ máy chạy. Phiên xét là ngày cuối có ít nhất một mã TRONG RỔ có
+    giá gốc và khối lượng > 0 (traded_session), không phải ngày cuối của kho: mã ngoài rổ (data.ingest_extra) về trước thì
+    chờ lượt sau. Phiên ấy MỚI HƠN ENGINE_STATE.as_of: là thứ Sáu thì research với research.trials_per_cycle lần thử, ngày
+    khác thì ops. Không mới hơn mà kho vẫn tới as_of thì là đã xử lý: chỉ làm mới scorecard. Cả kho dừng trước as_of (giá
+    lùi, hay --as-of về phiên cũ) thì DỪNG, không ghi gì. auto không nhận --force: phiên xử lý chỉ tiến lên theo thời gian,
+    không chạy lại nghiên cứu (L-06)."""
 import argparse, json
 import numpy as np, pandas as pd
 from .config import CFG, ROOT, path, load_json, save_json
@@ -51,6 +53,20 @@ def select_mode(mode, newest, last, trials=None, force=False):
     if mode == "ops":
         return "ops", 0
     return "research", trials
+
+def traded_session(mk):
+    """Ngày cuối (YYYY-MM-DD) của bảng `mk` (data.load_market) có ít nhất một mã trong rổ có giá gốc và khối lượng > 0, hoặc
+    None. Trục ngày của bảng là của cả kho và giá đóng cửa được điền từ phiên trước, nên ngày cuối của trục chưa chắc là phiên
+    của rổ. Chỉ cần MỘT mã là chủ ý: không đòi đủ rổ, để một mã ngừng giao dịch không chặn cả phiên."""
+    ok = ((mk["raw_close"] > 0) & (mk["volume"] > 0)).any(axis=1)
+    return str(ok.index[ok][-1].date()) if ok.any() else None
+
+def _save_ingest(ing):
+    """Lưu nhật ký tải (kể cả lỗi) vào state/ENGINE_STATE.json khi không chạy vòng học."""
+    if ing is not None:
+        st = load_json("state/ENGINE_STATE.json", {})
+        st["data_ingest"] = ing
+        save_json("state/ENGINE_STATE.json", st)
 
 def _mark_mode(as_of, mode, research_as_of):
     """Ghi chế độ vào state/ENGINE_STATE.json (khóa mode, research_as_of) và vào dòng đầu báo cáo phiên."""
@@ -251,7 +267,7 @@ def main():
     ap.add_argument("--as-of", default=None)
     ap.add_argument("--trials", type=int, default=None)
     ap.add_argument("--mode", default="research", choices=MODES,
-                    help="auto: lượt theo lịch, chế độ theo phiên mới nhất có giá; ops: vận hành, không nghiên cứu; "
+                    help="auto: lượt theo lịch, chế độ theo phiên mới nhất rổ có giao dịch; ops: vận hành, không nghiên cứu; "
                          "research: như trước")
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--force", action="store_true", help="chạy lại dù ngày này đã xử lý")
@@ -285,26 +301,38 @@ def main():
         from .synthetic import make_store
         make_store()
     last = load_json("state/ENGINE_STATE.json", {}).get("as_of")
-    newest = str(data.load_panel(a.as_of)[0].index[-1].date())
+    mk = data.load_market(a.as_of)
+    store_end = str(mk["close"].index[-1].date())       # ngày cuối của trục cả kho
+    newest, as_of = store_end, a.as_of
+    if a.mode == "auto":
+        newest = as_of = traded_session(mk)
+        if newest is None:
+            _save_ingest(ing)
+            raise SystemExit(f"[cycle] --mode auto: kho tới {store_end} không có ngày nào một mã trong rổ có giá gốc và khối "
+                             "lượng > 0 — dừng, không nâng as_of")
+        # Kho vẫn tới phiên đã xử lý, chỉ là từ đó chưa có phiên mới của rổ: đã xử lý, không phải giá lùi.
+        if last is not None and pd.Timestamp(newest) < pd.Timestamp(last) <= pd.Timestamp(store_end):
+            newest = last
     try:
         sel = select_mode(a.mode, newest, last, a.trials, a.force)
     except ValueError as e:                          # auto gặp phiên cũ hơn phiên đã xử lý: dừng trước mọi bước ghi
         raise SystemExit(f"[cycle] {e}")
-    if sel is None:
-        if ing is not None:                          # vẫn lưu nhật ký tải (kể cả lỗi) dù không chạy vòng học
-            st = load_json("state/ENGINE_STATE.json", {})
-            st["data_ingest"] = ing
-            save_json("state/ENGINE_STATE.json", st)
+    if sel is None:                                  # từ đây newest == last: phiên đã xử lý
+        _save_ingest(ing)
         # F1b (Owner xác nhận 23/11/2026): sổ FWD đang chờ (VERIFY_WAIT, WAIT_PRICES) thì lượt dự phòng thử lại; không chờ gì
-        # thì fwd.run không ghi byte nào. Không chạy nghiên cứu, sổ giấy, sổ mô hình.
+        # thì fwd.run không ghi byte nào. Không chạy nghiên cứu, sổ giấy, sổ mô hình. Nhận phiên đã xử lý, không nhận ngày cuối
+        # của kho: mã ngoài `universe` có thể là thành viên rổ lịch sử của FWD, và FWD xử lý phiên nào thì không làm lại.
         fwd.run(newest)
         # Giá không đổi không có nghĩa Ledger không đổi. Chỉ viết lại scorecard; không mở trial.
         if refresh_scorecard_report(newest) != 0:
             raise SystemExit(1)
+        if store_end != newest:
+            print(f"[cycle] Kho có dòng tới {store_end} nhưng sau {newest} chưa mã nào trong rổ có giá gốc và khối lượng > 0: "
+                  "chờ lượt sau.")
         print(f"[cycle] Ngày {newest} đã xử lý (có thể hôm nay nghỉ giao dịch). Bỏ qua nghiên cứu.")
         return
     mode, trials = sel
-    r = cycle(a.as_of, trials, use_llm=not a.no_llm, live=live, ingest=ing, mode=mode)
+    r = cycle(as_of, trials, use_llm=not a.no_llm, live=live, ingest=ing, mode=mode)
     nav = "không định giá được" if r["nav"] is None else f"{r['nav']:,.0f}"
     print(f"[cycle] {r['as_of']} | thử nghiệm: {len(r['trials'])} | cảnh báo: {r['alerts']} | NAV: {nav}")
 

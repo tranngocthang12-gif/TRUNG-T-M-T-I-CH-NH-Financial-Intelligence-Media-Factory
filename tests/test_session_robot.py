@@ -3,7 +3,7 @@
 - Workflow `daily_cycle.yml`: ba dòng lịch; bước chặn trước checkout (schedule → `effective_trials=auto`; dispatch chỉ `main`,
   `trials` chỉ 0 hoặc 1); bước chạy engine ánh xạ 0 → ops, 1 → research 1 lần thử, lịch → `--mode auto`; mọi `git commit`
   mang mã lượt chạy.
-- `engine.run_cycle --mode auto|ops|research`: auto xét phiên mới nhất có giá so với ENGINE_STATE.as_of; ops không đăng ký,
+- `engine.run_cycle --mode auto|ops|research`: auto xét phiên mới nhất rổ có giao dịch so với ENGINE_STATE.as_of; ops không đăng ký,
   không chạy lần thử, không thăng hạng, không theo dõi suy giảm, không chuyên gia, không tải tin, không ghi bandit;
   research giữ nguyên đầu ra cũ, chỉ thêm hai khóa `mode` và `research_as_of` (và hậu tố chế độ ở dòng đầu báo cáo, mục 6).
 
@@ -35,7 +35,7 @@ DRIVER = textwrap.dedent('''
     import contextlib, datetime as _dt, json, sys, time
     from unittest import mock
     import pandas as pd
-    from engine import run_cycle, research, knowledge, meta, llm_review, experts, facts
+    from engine import run_cycle, research, knowledge, meta, llm_review, experts, facts, data, fwd
     from engine.config import ROOT as data_root
     from decision_support import policy as decision_policy
     spec = json.loads(sys.argv[1])
@@ -61,6 +61,11 @@ DRIVER = textwrap.dedent('''
         st.enter_context(counted(llm_review, "review", None, False))
         st.enter_context(counted(experts, "run", {"ran": False, "reasons": ["stub test"]}, False))
         st.enter_context(counted(facts, "ingest_news", {"new_items": 0, "errors": []}, False))
+        if "ingest" in spec:                       # --source live không gọi mạng: kho đã dựng sẵn, chỉ trả nhật ký tải
+            st.enter_context(mock.patch.object(data, "ingest", lambda *a, **k: spec["ingest"]))
+        fwd_run = fwd.run
+        st.enter_context(mock.patch.object(fwd, "run", lambda d, *a, **k: (
+            calls.setdefault("fwd_days", []).append(str(d)), fwd_run(d, *a, **k))[1]))
         if spec.get("clock"):
             t = pd.Timestamp(spec["clock"])
             st.enter_context(mock.patch.object(pd.Timestamp, "today", classmethod(lambda cls, *a, **k: t)))
@@ -79,6 +84,32 @@ DRIVER = textwrap.dedent('''
         finally:                                   # kể cả khi main() dừng bằng SystemExit
             print("CALLS=" + json.dumps(calls, sort_keys=True), flush=True)
 ''')
+
+
+# Thêm giá vào kho tạm bằng chính data.save_store (nối thêm, không ghi đè). volume None: dựng lại kho với mọi khối lượng 0.
+ADD_PRICES = textwrap.dedent('''
+    import json, shutil, sys
+    import pandas as pd
+    from engine import data
+    from engine.config import CFG, ROOT
+    days, tickers, volume = json.loads(sys.argv[1])
+    s = data.load_store()
+    if volume is None:
+        shutil.rmtree(ROOT / CFG["data"]["store_dir"])
+        assert data.save_store(s.assign(volume=0.0)) == len(s)
+    else:
+        px = s.groupby("ticker").close.last()
+        rows = [dict(date=d, ticker=t, open=p, high=p, low=p, close=p, volume=volume, observed_at=d, source="synthetic")
+                for d in days for t in (tickers or list(px.index)) for p in [float(px.get(t, 20_000.0))]]
+        assert data.save_store(pd.DataFrame(rows)) == len(rows)
+''')
+
+
+def _add_prices(home, days=(), tickers=None, volume=1_000_000):
+    """tickers None: mọi mã của kho (tức cả rổ, vì kho tổng hợp chỉ có mã của rổ cho tới khi test thêm mã ngoài)."""
+    r = subprocess.run([sys.executable, "-c", ADD_PRICES, json.dumps([list(days), tickers, volume])], cwd=str(ROOT),
+                       env=_env(home), capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def _env(home):
@@ -502,6 +533,101 @@ class SessionRobotEngineTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertEqual(calls.get("register_trial", 0), 0)
                 self.assertEqual(self._all_files(home), before)
+
+    # ---------- C01 (TTC-Q05-PR-A): phiên xét là phiên của rổ, không phải ngày cuối của kho ----------
+
+    AUTO = {"argv": ["--source", "store", "--mode", "auto", "--no-llm"]}
+    LIVE = {"argv": ["--source", "live", "--mode", "auto", "--no-llm"],
+            "ingest": {"at": "2023-01-30T18:30:00", "sources": ["yahoo"], "new_rows": 0, "rows_by_source": {},
+                       "tickers_no_new_data": [], "errors": [{"ticker": "S09", "source": "yahoo", "error": "rate limited"}]}}
+
+    def _book(self, home):
+        return {rel: _sha(home / rel) for rel in ("paper/nav.csv", "paper/decisions.csv", "paper/state.json", "paper/trades.csv")}
+
+    def test_auto_waits_until_a_basket_ticker_has_prices_and_does_not_lose_the_session(self):
+        """Lượt đầu chỉ mã ngoài rổ (data.ingest_extra) có giá phiên D1; lượt sau giá rổ mới về; lượt ba không có gì mới."""
+        home, d1 = self._home("mon"), "2023-01-24"
+        self.assertIn("BSR", CFG["data"]["ingest_extra"])
+        self.assertNotIn("BSR", CFG["universe"])
+        self.assertEqual(_drive(home, self.AUTO)[0], 0)
+        self.assertEqual(_state(home)["as_of"], MON_BEFORE)
+        book = self._book(home)
+        _add_prices(home, [d1], ["BSR"])
+        code, out, calls = _drive(home, self.AUTO)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((_state(home)["as_of"], calls.get("live_predict", 0)), (MON_BEFORE, 0), out)
+        self.assertEqual(self._book(home), book)
+        self.assertFalse((home / f"reports/cycle_{d1}.md").exists())
+        self.assertIn(f"Kho có dòng tới {d1}", out)
+        self.assertEqual(calls["fwd_days"], [MON_BEFORE])        # FWD cũng không được xử lý D1 khi mới có mã ngoài universe
+        self.assertEqual(json.loads((home / "reports/scorecard.json").read_text(encoding="utf-8"))["as_of"], MON_BEFORE)
+        _add_prices(home, [d1], [f"S{i:02d}" for i in range(30)])
+        code, out, calls = _drive(home, self.AUTO)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((_state(home)["as_of"], _state(home)["mode"], calls.get("live_predict")), (d1, "ops", 1), out)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv")[-2:], [MON_BEFORE, d1])
+        self.assertEqual(calls["fwd_days"], [d1])
+        book = self._book(home)
+        code, out, calls = _drive(home, self.AUTO)
+        self.assertEqual(code, 0, out)
+        self.assertIn("đã xử lý", out)
+        self.assertEqual((_state(home)["as_of"], calls.get("live_predict", 0)), (d1, 0))
+        self.assertEqual(self._book(home), book)
+
+    def test_auto_on_a_store_whose_last_days_all_have_zero_volume(self):
+        """Dạng kho thật ngày 29/12/2026: as_of đã ở 28/12 nhưng phiên cuối có khối lượng là 15/12, từ 16 tới 28/12 toàn khối
+        lượng 0. Lượt theo lịch không được đỏ (đỏ thì không commit giá và nhật ký), và phiên có khối lượng kế tiếp phải chạy."""
+        home = self._home("fri")
+        zero, d1, d2 = ["2023-01-30", "2023-01-31", "2023-02-01"], "2023-02-02", "2023-02-03"
+        _add_prices(home, zero, volume=0)
+        code, out, _ = _drive(home, {"argv": ["--source", "store", "--mode", "ops", "--no-llm"]})     # as_of tới ngày KL 0
+        self.assertEqual((code, _state(home)["as_of"]), (0, zero[-1]), out)
+        book = self._book(home)
+        for extra in (None, d1):                                 # trục kho dừng ở as_of; rồi thêm một ngày khối lượng 0 nữa
+            with self.subTest(extra=extra):
+                if extra:
+                    _add_prices(home, [extra], volume=0)
+                code, out, calls = _drive(home, self.LIVE)
+                self.assertEqual(code, 0, out)
+                st = _state(home)
+                self.assertEqual((st["as_of"], st["data_ingest"]), (zero[-1], self.LIVE["ingest"]))
+                self.assertEqual((calls.get("live_predict", 0), calls["fwd_days"]), (0, [zero[-1]]))
+                self.assertEqual(self._book(home), book)
+        _add_prices(home, [d2])
+        code, out, calls = _drive(home, self.LIVE)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((_state(home)["as_of"], calls.get("live_predict"), calls["fwd_days"]), (d2, 1, [d2]), out)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv")[-1], d2)
+
+    def test_auto_processes_the_basket_session_even_when_an_outside_ticker_is_a_day_ahead(self):
+        """Rổ có phiên mới D1, mã ngoài rổ đã có D2: lượt chạy phải ghi D1, không ghi D2."""
+        home, d1, d2 = self._home("mon"), "2023-01-24", "2023-01-25"
+        self.assertEqual(_drive(home, self.AUTO)[0], 0)
+        _add_prices(home, [d1])
+        _add_prices(home, [d2], ["BSR"])
+        code, out, calls = _drive(home, self.AUTO)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((_state(home)["as_of"], calls.get("live_predict"), calls["fwd_days"]), (d1, 1, [d1]), out)
+        self.assertEqual(_csv_dates(home, "paper/nav.csv")[-2:], [MON_BEFORE, d1])
+        self.assertFalse((home / f"reports/cycle_{d2}.md").exists())
+
+    def test_auto_runs_when_only_part_of_the_basket_has_prices(self):
+        """Chủ ý: một mã trong rổ có giá là đủ, không chờ đủ rổ (lệnh TTC-Q05-PR-A, mục kiểm 2)."""
+        home, d1 = self._home("mon"), "2023-01-24"
+        self.assertEqual(_drive(home, self.AUTO)[0], 0)
+        _add_prices(home, [d1], ["S00"])
+        code, out, calls = _drive(home, self.AUTO)
+        self.assertEqual((code, _state(home)["as_of"], calls.get("live_predict")), (0, d1, 1), out)
+
+    def test_auto_stops_and_keeps_the_ingest_log_when_no_day_has_a_basket_trade(self):
+        home = self._home("mon")
+        _add_prices(home, volume=None)
+        code, out, calls = _drive(home, self.LIVE)
+        self.assertEqual(code, 1, out)
+        self.assertIn("không nâng as_of", out)
+        self.assertEqual(_state(home), {"data_ingest": self.LIVE["ingest"]})
+        self.assertEqual(calls, {})
+        self.assertFalse((home / "paper" / "nav.csv").exists())
 
     def test_cli_rejects_bad_mode_and_trials_before_writing(self):
         for args in (["--mode", "ops", "--trials", "1"], ["--mode", "ops", "--trials", "6"],
