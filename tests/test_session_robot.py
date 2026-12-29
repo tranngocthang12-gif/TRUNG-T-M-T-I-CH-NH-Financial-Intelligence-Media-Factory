@@ -710,12 +710,33 @@ class SessionRobotEngineTests(unittest.TestCase):
         nav, st = home / "paper/nav.csv", home / "state/ENGINE_STATE.json"
         old = nav.read_text(encoding="utf-8"), st.read_text(encoding="utf-8")
         nav.write_text(old[0] + f"{self.TUE},1000000000,1000000000,0\n", encoding="utf-8")
-        self._refused(home, self.LIVE, f"sổ giấy đã có phiên {self.TUE}")
+        self._refused(home, self.LIVE, f"sổ giấy đã có phiên {self.TUE} (paper/nav.csv)")
         nav.write_text(old[0], encoding="utf-8")
+        for name in ("drawdown", "trades", "decisions"):               # các sổ khác ghi trước hoặc sau NAV trong cùng lượt
+            with self.subTest(book=name):
+                p = home / f"paper/{name}.csv"
+                before = p.read_text(encoding="utf-8") if p.exists() else None
+                p.write_text((before or "date\n") + f"{self.TUE}\n", encoding="utf-8")
+                self._refused(home, self.AUTO, f"sổ giấy đã có phiên {self.TUE} (paper/{name}.csv)")
+                p.unlink() if before is None else p.write_text(before, encoding="utf-8")
         self._put(home, "paper/state.json", last_date=self.TUE)
-        self._refused(home, self.OPS, f"sổ giấy đã có phiên {self.TUE}")
+        self._refused(home, self.OPS, f"sổ giấy đã có phiên {self.TUE} (paper/state.json)")
         st.unlink()
         self._refused(home, self.AUTO, "ENGINE_STATE chưa có as_of nhưng sổ giấy không trống")
+
+    def test_a_broken_as_of_stops_before_any_write(self):
+        """as_of là chỗ robot đi tiếp: sai dạng thì chờ nhầm mãi, là ngày nghỉ hay lệch sổ giấy thì mất phiên. Dừng, nêu giá trị."""
+        home = self._done()
+        self._calendar(home, off=[MON_BEFORE])
+        _add_prices(home, [self.TUE])
+        self._refused(home, self.LIVE, f"ENGINE_STATE.as_of là {MON_BEFORE}, lịch ghi không phải phiên")
+        self._calendar(home)
+        for bad in (f"{MON_BEFORE}T12:00:00", MON_BEFORE.replace("-", ""), "", 20230123):
+            with self.subTest(as_of=bad):
+                self._put(home, "state/ENGINE_STATE.json", as_of=bad)
+                self._refused(home, self.LIVE, f"ENGINE_STATE.as_of là {bad!r}, không đúng dạng")
+        self._put(home, "state/ENGINE_STATE.json", as_of=self.TUE)
+        self._refused(home, self.OPS, f"sổ giấy dừng ở phiên {MON_BEFORE}, trước ENGINE_STATE.as_of {self.TUE}")
 
     def test_first_run_takes_only_the_last_complete_session(self):
         """Chưa có as_of, sổ trống: chỉ xử lý một phiên, là phiên cuối đủ giá; chưa có phiên nào đủ thì chờ, thoát 0."""
@@ -733,6 +754,7 @@ class SessionRobotEngineTests(unittest.TestCase):
     def test_store_older_than_the_processed_session_stops_auto_and_ops(self):
         home = self._done()
         self._put(home, "state/ENGINE_STATE.json", as_of=self.TUE)
+        self._put(home, "paper/state.json", last_date=self.TUE)
         for spec in (self.AUTO, self.OPS):
             with self.subTest(spec=spec["argv"][3]):
                 self._refused(home, spec, "cũ hơn phiên đã xử lý")

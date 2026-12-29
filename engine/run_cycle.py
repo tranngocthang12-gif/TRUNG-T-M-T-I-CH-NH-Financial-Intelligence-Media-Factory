@@ -18,7 +18,7 @@ auto và ops không có --as-of, không có --force đi LẦN LƯỢT từng phi
 cuối của kho: phiên đủ giá của cả rổ thì xử lý rồi xét phiên kế trong cùng lượt; chưa đủ thì chờ lượt sau; chưa đủ mà rổ đã có
 giá phiên sau nữa thì xử lý với số mã đang có và nêu tên mã thiếu. Sổ giấy có vị thế hay lệnh chờ, hoặc sổ mô hình khác rỗng,
 thì chưa được bù phiên (_guard): chỗ duy nhất đọc đồng hồ, để biết phiên nào là phiên cuối đã qua."""
-import argparse, json
+import argparse, datetime as dt, json
 import numpy as np, pandas as pd
 from .config import CFG, ROOT, path, load_json, save_json
 from . import data, features, regime, research, meta, knowledge, paper, attribution, report, llm_review
@@ -86,14 +86,35 @@ def session_plan(last, newest):
     return plan[:next((i for i, x in enumerate(plan, 1) if x[1] == "wait"), None)]
 
 def _check_books(last):
-    """Trước phiên đầu tiên của lượt: sổ giấy không được đi trước ENGINE_STATE.as_of (lượt trước hỏng giữa chừng, chạy lại sẽ ghi
-    lặp NAV). ENGINE_STATE chưa có as_of thì sổ giấy phải trống."""
-    st, p = load_json("paper/state.json", {}), ROOT / "paper/nav.csv"
-    ends = [*(pd.read_csv(p, dtype=str)["date"].dropna() if p.exists() else []), *filter(None, [st.get("last_date")])]
-    if last is None and (ends or st.get("positions") or st.get("pending") is not None):
-        raise SystemExit("[cycle] ENGINE_STATE chưa có as_of nhưng sổ giấy không trống — dừng, không ghi thêm")
-    if last is not None and ends and max(ends) > last:
-        raise SystemExit(f"[cycle] sổ giấy đã có phiên {max(ends)}, sau phiên đã xử lý {last} — dừng, không ghi lặp")
+    """Trước khi tải giá: ENGINE_STATE.as_of phải là một phiên đúng dạng YYYY-MM-DD, vì robot đi tiếp từ đó; và các sổ trong paper/
+    không được đi trước nó (lượt trước hỏng giữa chừng, chạy lại sẽ ghi lặp). Chưa có as_of thì mọi sổ phải trống."""
+    st, ends = load_json("paper/state.json", {}), {}
+    for name in ("nav", "drawdown", "trades", "decisions"):
+        p = ROOT / f"paper/{name}.csv"
+        days = pd.read_csv(p, dtype=str)["date"].dropna() if p.exists() else []
+        if len(days):
+            ends[f"paper/{name}.csv"] = max(days)
+    book = st.get("last_date")
+    if book:
+        ends["paper/state.json"] = book
+    if last is None:
+        if ends or st.get("positions") or st.get("pending") is not None:
+            raise SystemExit("[cycle] ENGINE_STATE chưa có as_of nhưng sổ giấy không trống — dừng, không ghi thêm")
+        return
+    try:
+        day = pd.Timestamp(dt.date.fromisoformat(last))
+    except (TypeError, ValueError):
+        day = None
+    if day is None or str(day.date()) != last:
+        raise SystemExit(f"[cycle] ENGINE_STATE.as_of là {last!r}, không đúng dạng YYYY-MM-DD — dừng")
+    cal = risk_gate.load_calendar(ROOT)
+    if cal is not None and not risk_gate._future_sessions(day - pd.Timedelta(days=1), day, cal):
+        raise SystemExit(f"[cycle] ENGINE_STATE.as_of là {last}, lịch ghi không phải phiên — dừng")
+    for rel, end in ends.items():
+        if end > last:
+            raise SystemExit(f"[cycle] sổ giấy đã có phiên {end} ({rel}), sau phiên đã xử lý {last} — dừng, không ghi lặp")
+    if book and book != last:
+        raise SystemExit(f"[cycle] sổ giấy dừng ở phiên {book}, trước ENGINE_STATE.as_of {last} — dừng, không bỏ phiên")
 
 def _guard(day, missing, newest):
     """Chốt an toàn: sổ giấy có vị thế hay lệnh chờ, hoặc sổ mô hình khác rỗng, thì chỉ được xử lý phiên đủ giá và là phiên cuối đã
