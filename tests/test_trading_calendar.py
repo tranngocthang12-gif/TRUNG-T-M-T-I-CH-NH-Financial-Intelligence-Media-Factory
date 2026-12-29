@@ -1,7 +1,8 @@
 """Lịch phiên HOSE 2026–2027 (LỆNH D2a). Không mạng. Không ghi kho.
 
-Ngày nghỉ (is_session=0, ngoài thứ Bảy/Chủ nhật) chỉ được ghi khi một tin HOSE đã ghim nguyên byte ghi ngày đó. Năm 2027
-chưa có thông báo nghỉ: các ngày quanh ngày lễ giữ is_session=1 với source_id CHUA_CO_THONG_BAO, không đoán ngày nghỉ.
+Ngày nghỉ (is_session=0, ngoài thứ Bảy/Chủ nhật) chỉ được ghi khi một tin HOSE đã ghim nguyên byte ghi ngày đó. Lịch nghỉ cả
+năm 2027 theo tin 2520608 ngày 11/12/2026. Ngày chưa có thông báo (nay không còn) giữ is_session=1 với source_id
+CHUA_CO_THONG_BAO, không đoán ngày nghỉ.
 """
 import csv
 import datetime as dt
@@ -20,12 +21,12 @@ MANIFEST = EVIDENCE / "CALENDAR_EVIDENCE_MANIFEST.json"
 FIRST, LAST = dt.date(2026, 1, 1), dt.date(2027, 12, 31)
 SPECIAL = {"WEEKEND", "HOSE_DEFAULT", "CHUA_CO_THONG_BAO"}
 
-# Số phiên từng tháng, đếm từ data/trading_calendar.csv đã đối chiếu với ba tin HOSE. Đổi lịch thì phải sửa bảng này.
+# Số phiên từng tháng, đếm từ data/trading_calendar.csv đã đối chiếu với bốn tin HOSE. Đổi lịch thì phải sửa bảng này.
 SESSIONS = {
     "2026-01": 20, "2026-02": 15, "2026-03": 22, "2026-04": 20, "2026-05": 20, "2026-06": 22,
     "2026-07": 23, "2026-08": 20, "2026-09": 20, "2026-10": 22, "2026-11": 20, "2026-12": 23,
-    "2027-01": 21, "2027-02": 20, "2027-03": 23, "2027-04": 22, "2027-05": 21, "2027-06": 22,
-    "2027-07": 22, "2027-08": 22, "2027-09": 22, "2027-10": 21, "2027-11": 22, "2027-12": 23,
+    "2027-01": 20, "2027-02": 15, "2027-03": 23, "2027-04": 20, "2027-05": 20, "2027-06": 22,
+    "2027-07": 21, "2027-08": 22, "2027-09": 20, "2027-10": 21, "2027-11": 21, "2027-12": 23,
 }
 # Ngày nghỉ giao dịch thứ Hai–thứ Sáu năm 2026 theo tin HOSE (đọc tay từ JSON tin và PDF đính kèm, không từ báo chí).
 HOLIDAYS_2026 = {
@@ -35,6 +36,11 @@ HOLIDAYS_2026 = {
     "2026-04-30": "hose-2437411", "2026-05-01": "hose-2437411", "2026-08-31": "hose-2437411",
     "2026-09-01": "hose-2437411", "2026-09-02": "hose-2437411", "2026-11-24": "hose-2513531",
 }
+# Năm 2027 theo tin HOSE 2520608 (đọc tay từ JSON tin và công văn ký số 2356/TB-SGDHCM ngày 11/12/2026).
+HOLIDAYS_2027 = dict.fromkeys((
+    "2027-01-01", "2027-02-04", "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10", "2027-04-16", "2027-04-30",
+    "2027-05-03", "2027-07-27", "2027-09-02", "2027-09-03", "2027-11-24"), "hose-2520608")
+HOLIDAYS = {**HOLIDAYS_2026, **HOLIDAYS_2027}
 
 
 def rows(path=CSV):
@@ -113,8 +119,8 @@ class TradingCalendarTests(unittest.TestCase):
     def test_every_holiday_points_to_a_pinned_notice(self):
         man = manifest()
         holidays = {r[0]: r[2] for r in rows()[1:] if r[1] == "0" and r[2] != "WEEKEND"}
-        self.assertEqual(holidays, HOLIDAYS_2026)
-        self.assertEqual({h["date"]: h["source_id"] for h in man["holidays"]}, HOLIDAYS_2026)
+        self.assertEqual(holidays, HOLIDAYS)
+        self.assertEqual({h["date"]: h["source_id"] for h in man["holidays"]}, HOLIDAYS)
         pinned = {d["source_id"]: d for d in man["source_documents"]}
         for day, src in holidays.items():
             doc = pinned[src]
@@ -123,11 +129,12 @@ class TradingCalendarTests(unittest.TestCase):
             self.assertEqual(f"hose-{data['id']}", src)
             self.assertIn("lịch nghỉ giao dịch", data["title"])
             self.assertTrue(data["title"].startswith("HOSE:"), src)
-            # Ngày đầu và ngày cuối của mỗi đợt nghỉ manifest khai phải in (dd/mm/yyyy) trong chính nội dung tin đã ghim;
-            # tin ghi đợt nghỉ dạng "từ … đến hết …", nên ngày giữa đợt không in.
+            # Ngày đầu và ngày cuối của mỗi đợt nghỉ manifest khai phải in (dd/mm/yyyy, hoặc dd/m/yyyy như tin 2520608) trong
+            # chính nội dung tin đã ghim; tin ghi đợt nghỉ dạng "từ … đến hết …", nên ngày giữa đợt không in.
             for days in doc["declares"].values():
                 for end in (days[0], days[-1]):
-                    self.assertIn(dt.date.fromisoformat(end).strftime("%d/%m/%Y"), data["summary"], (end, src))
+                    d = dt.date.fromisoformat(end)
+                    self.assertTrue(any(x in data["summary"] for x in (f"{d:%d/%m/%Y}", f"{d:%d}/{d.month}/{d.year}")), (end, src))
                 span = (dt.date.fromisoformat(days[-1]) - dt.date.fromisoformat(days[0])).days + 1
                 self.assertEqual(span, len(days), (src, days))
 
@@ -140,15 +147,14 @@ class TradingCalendarTests(unittest.TestCase):
             got[day[:7]] = got.get(day[:7], 0) + int(ses)
         self.assertEqual(got, SESSIONS)
 
-    def test_2027_has_no_holiday_and_unannounced_days_are_flagged(self):
-        body = rows()[1:]
-        self.assertFalse([r for r in body if r[0] >= "2027" and r[1] == "0" and r[2] != "WEEKEND"])
-        flagged = [r for r in body if r[2] == "CHUA_CO_THONG_BAO"]
-        self.assertTrue(flagged)
-        self.assertTrue(all(r[1] == "1" for r in flagged))
-        days = {r[0] for r in flagged}
-        for must in ("2027-01-01", "2027-02-05", "2027-02-08", "2027-04-16", "2027-04-30", "2027-09-02", "2027-11-24"):
-            self.assertIn(must, days)
+    def test_2027_follows_the_notice_and_no_day_is_left_unannounced(self):
+        body = {r[0]: (r[1], r[2]) for r in rows()[1:]}
+        self.assertEqual({d for d, (ses, src) in body.items() if d >= "2027" and ses == "0" and src != "WEEKEND"},
+                         set(HOLIDAYS_2027))
+        self.assertEqual([d for d, (_, src) in body.items() if src == "CHUA_CO_THONG_BAO"], [])
+        self.assertEqual(manifest()["chua_co_thong_bao"]["dates"], [])
+        for day in ("2026-12-29", "2026-12-30", "2026-12-31", "2027-01-04", "2027-02-03", "2027-02-11"):    # sát ngày nghỉ
+            self.assertEqual(body[day], ("1", "HOSE_DEFAULT"), day)
 
     def test_rule_violations_are_caught(self):
         man, table = manifest(), rows()
@@ -159,13 +165,17 @@ class TradingCalendarTests(unittest.TestCase):
             "cuoi_tuan_co_phien": ("2026-01-03", "1", "HOSE_DEFAULT"),
             "nhan_la": ("2026-03-02", "1", "BAO_CHI"),
             "doan_nghi_2027": ("2027-02-08", "0", "CHUA_CO_THONG_BAO"),
-            "bo_co_2027": ("2027-02-08", "1", "HOSE_DEFAULT"),
+            "bo_ngay_nghi_2027": ("2027-07-27", "1", "HOSE_DEFAULT"),
+            "co_chua_thong_bao_ngoai_manifest": ("2027-02-11", "1", "CHUA_CO_THONG_BAO"),
         }
         for name, (day, ses, src) in cases.items():
             bad = [list(r) for r in table]
             i = next(k for k, r in enumerate(bad) if r[0] == day)
             bad[i] = [day, ses, src]
             self.assertTrue(calendar_errors(bad, man), name)
+        flagged = json.loads(json.dumps(man))              # manifest còn đánh dấu mà lịch đã bỏ cờ
+        flagged["chua_co_thong_bao"]["dates"] = [{"date": "2027-02-11", "near": ["giả"]}]
+        self.assertTrue(calendar_errors(table, flagged))
         missing = [list(r) for r in table if r[0] != "2026-06-15"]
         self.assertTrue(calendar_errors(missing, man))
         self.assertTrue(calendar_errors([["ngay", "phien", "nguon"]] + table[1:], man))
