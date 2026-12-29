@@ -918,6 +918,23 @@ def test_a_text_price_of_another_ticker_does_not_stop_the_liquidation(env, day):
     assert _rows(env, "trades.csv", "date", "side", "price") == [[E14, "SELL", "20929.05"]] and out["last_date"] == E14
 
 
+@pytest.mark.parametrize("cash, locked", [(560e6, True), (700e6, False)])
+def test_pending_buys_leave_a_trace_when_the_lock_meets_an_unpriced_holding(env, cash, locked):
+    """14/12: A, B 9.800, C 9.300 (chạm sàn) và rời bảng giá. Khóa thì năm lệnh mua chờ bị từ chối, có ghi; không khóa thì giữ nguyên."""
+    raw = pd.DataFrame(10_000.0, index=XD, columns=list("ABCDEFGH"))
+    raw.loc[E14:, ["A", "B", "C"]] = [9_800.0, 9_800.0, 9_300.0]
+    data.save_store(pd.DataFrame([{"date": d, "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": 1e8, "observed_at": "2026-12-20",
+                                   "source": "fixture"} for d in XD for t, p in raw.loc[d].items()], columns=data.COLS), root=env)
+    _state(env, E11, positions={t: 10_000 for t in "ABC"}, cash=cash, pending=list("HGFED"))
+    paper.run(E14, raw.drop(columns="C"), NONE_PREDS, {}, XD)
+    st, trd = _st(env), _rows(env, "trades.csv", "asset", "side")
+    assert ("risk_lock" in st) == locked and st["positions"] == {"C": 10_000} and st["pending"] == ([] if locked else list("HGFED"))
+    assert trd == [["A", "SELL"], ["B", "SELL"], ["C", "UNFILLED_LIMIT_DOWN" if locked else "UNFILLED_NO_PRICE"]] + \
+        [[t, "UNFILLED_RISK_LOCK"] for t in "HGFED" if locked]
+    note = _csv(env, "decisions.csv").query("action == 'NAV_UNPRICED'").models.item()
+    assert note.endswith("không giữ lệnh mua chờ vì khóa rủi ro" if locked else "mục tiêu mới, giữ lệnh chờ") and _csv(env, "nav.csv").empty
+
+
 @pytest.mark.parametrize("a, table_a, side, held_after", [
     ({}, {}, "SELL", {}),                                                                     # cả hai bán hết cùng phiên
     ({E14: 9_300.0}, {}, "UNFILLED_LIMIT_DOWN", {"A": 1_000}),                                # A còn cột, chạm sàn theo bảng: chờ

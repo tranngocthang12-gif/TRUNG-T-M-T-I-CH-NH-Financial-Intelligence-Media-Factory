@@ -9,7 +9,7 @@ trước: cổng từ chối, kể cả vì phiên đó thiếu dữ liệu than
 cho qua thì ghi UNFILLED_NO_PRICE, giữ lại và thử lại phiên sau. Kho lỗi ở mọi lần đọc thì cổng R1a cũng không đọc được nên từ chối
 lệnh mua, còn lệnh bán vẫn giữ. Định giá sổ vẫn dùng giá điền tiếp; mã đang giữ không còn cả giá
 điền tiếp (kể cả mã đã rời bảng giá) thì phiên đó không có NAV: ghi quyết định NAV_UNPRICED, không ghi nav.csv, không mua, không đặt
-mục tiêu mới, giữ lệnh chờ. Riêng thanh lý khi khóa khớp theo giá gốc của kho nên vẫn bán mã ấy; bán hết thì phiên đó có NAV.
+mục tiêu mới, giữ lệnh chờ (đang khóa thì từ chối lệnh mua chờ như mọi phiên khóa). Riêng thanh lý khi khóa khớp theo giá gốc của kho nên vẫn bán mã ấy; bán hết thì phiên đó có NAV.
 
 Cổng rủi ro trước khi mua (R1a, QĐ-5 của ADR-0016; engine/risk_gate.py), gọi ở hai thời điểm:
   - lúc ra quyết định, với các vị thế sẽ còn giữ sau kỳ (mã đang giữ thuộc mục tiêu): FAIL thì mục tiêu là TOÀN BỘ vị thế đang
@@ -354,11 +354,13 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
                                          "price": round(p, 2), "fees": round(cost, 0)})
         unpriced = [t for t in unpriced if t in st["positions"]]        # thanh lý đã bán hết: phiên này vẫn định giá được
         nav = np.nan if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
-        buys = [t for t in target if t not in st["positions"] and pd.notna(px.get(t)) and not unpriced]
+        buys = [t for t in target if t not in st["positions"] and pd.notna(px.get(t))]
         per = nav / max(1, len(target)) * 0.995
         refused = set()
         if buys and st.get("risk_lock"):    # R1b: khóa sụt giảm còn: không mua mã nào, không cần xét cổng R1a
             buys = _refuse(buys, refused, "UNFILLED_RISK_LOCK", d, px)
+        if unpriced:                        # không có NAV thì không mua; lệnh mua chờ giữ lại (đang khóa thì đã từ chối ở trên)
+            buys = []
         if buys:        # R1a: lệnh mua chờ qua lại cổng ở chính phiên khớp, sau lệnh bán, với mọi vị thế còn lại
             g = risk_gate.check(target, {"nav": nav, "positions": st["positions"]},
                                 _market(as_of, list(target) + list(st["positions"]), px, frozen), lim)
@@ -412,7 +414,7 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
     if unpriced:
         decision = {"date": d, "action": "NAV_UNPRICED", "targets": "",
                     "models": f"mã đang giữ không có giá để định giá: {', '.join(unpriced)} — không ghi NAV, không mua, không đặt "
-                              f"mục tiêu mới, giữ lệnh chờ"}
+                              f"mục tiêu mới, " + ("không giữ lệnh mua chờ vì khóa rủi ro" if st.get("risk_lock") else "giữ lệnh chờ")}
         _append("paper/decisions.csv", decision)
     if unverified is not None:          # R1b: mỗi lần chạy không đo được ghi một quyết định
         decision = {"date": d, "action": "DRAWDOWN_UNVERIFIED", "targets": "",

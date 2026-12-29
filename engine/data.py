@@ -85,9 +85,10 @@ def _days(x):
     không trọn): không đọc được.
     Quy về giây trước khi cắt giờ: cắt giờ ngay trên kiểu ns ở sát biên thì số tràn âm thầm sang đầu kia."""
     if not (isinstance(x.dtype, (np.dtype, pd.DatetimeTZDtype)) and x.dtype.kind == "M"):      # cột ngày của Arrow cũng khai kind M: xét từng ô
+        x = pd.Series([str(v) if isinstance(v, str) else v for v in x], index=x.index, dtype=object)     # to_datetime không nhận np.str_
         seen = [bool(_ISO_DAY.fullmatch(v)) if isinstance(v, str) else isinstance(v, _DAY_TYPE) and v == v for v in x]
         zoned = {getattr(v, "tzinfo", None) is not None for v, ok in zip(x, seen) if ok}
-        x = pd.to_datetime(x.astype(object).where(np.array(seen) & (len(zoned) < 2)), format="ISO8601", errors="coerce")
+        x = pd.to_datetime(x.where(np.array(seen) & (len(zoned) < 2)), format="ISO8601", errors="coerce")
     d = x.dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
     return d.where((d >= pd.Timestamp("1677-09-22")) & (d < pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
 
@@ -115,12 +116,13 @@ def _norm(q, t):
     lost = int(q["date"].isna().sum())
     if lost:                                    # dong khong ro ngay co the mau thuan voi chinh phien sap ghi: bo ca bang, hoi nguon sau
         raise RuntimeError(f"{lost}/{len(q)} dòng không đọc được ngày; từ chối cả bảng, chưa ghi dòng nào")
-    if q["close"].isna().all():                 # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
-        return None                             # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
+    raw = q["close"]
     for c in need[1:]:                          # cot so nguyen cua numpy giu kieu; con lai tung o ve float64 (float32 lam lech nguong va chu trong CSV)
         if not (isinstance(q[c].dtype, np.dtype) and q[c].dtype.kind in "iu"):
             q[c] = [_number(x) for x in q[c]]
-    if q["close"].isna().all():
+    if q["close"].isna().all():                 # chi mot so dong thieu: giu lai, _accept_sessions chan va bao loi
+        if raw.isna().all():                    # ca bang thieu gia dong cua: nhu khong co dong, hoi nguon ke tiep
+            return None
         raise RuntimeError("khong co gia dong cua nao la so")
     q["ticker"] = t
     return q
