@@ -17,12 +17,13 @@ Theo [ADR-0068](adr/ADR-0068-hoan-thanh-giai-doan-1.md). Đây là định nghĩ
 | Gói | Việc | Trạng thái ngày 30/12/2026 |
 |---|---|---|
 | G0 | Luật, ADR, đích | Trình gộp |
-| G1 | Thứ tự ghi của Q07, [#232](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/232) nguyên byte, chấm lại một lần. Gộp hay đóng thì các gói sau vẫn làm tiếp | Chờ G0 |
-| G2 | Q07 đọc lịch thu tiền, xuất khối giảm riêng, cắt lịch sử theo vị trí khóa | Chờ G1 gộp hoặc đóng |
+| G2 | Q07 đọc lịch thu tiền, xuất khối giảm riêng, kiểm xong mới ghi, cắt lịch sử theo vị trí khóa. Thay [#232](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/232) | Chờ G0 |
 | G3a, G3b | Q13 ghi tài sản, Q12 lập kế hoạch, làm song song | Chờ G0 |
-| G4 | Ghép bốn mắt và nghiệm thu | Chờ các gói trên |
+| G4 | Ghép bốn mắt và nghiệm thu | Chờ G2, G3a, G3b |
 
 **Không thuộc đích này:** ba hồ sơ chọn từ đủ VN30 theo [ADR-0060](adr/ADR-0060-vn30-ba-ho-so-dai-han.md) (mốc riêng sau Giai đoạn 1, **chưa được nghiệm thu**), bộ giải U, Q11, Q15–Q18, câu hỏi Q10 mới, hồ sơ thật, danh mục Giai đoạn 2. Mỗi gói vẫn cần lệnh BUILD riêng trên #148. Hết ngày 31/01/2027 giờ Việt Nam mà chưa đạt thì dừng và trình Chủ sở hữu.
+
+Đạt đích này chỉ nói phần mềm chạy đúng trên một doanh nghiệp giả không vay nợ. Chưa dùng được cho hồ sơ thật.
 
 ### A.1. CURRENT — bản vẽ vận hành Q01–Q18 (21/12/2026)
 
