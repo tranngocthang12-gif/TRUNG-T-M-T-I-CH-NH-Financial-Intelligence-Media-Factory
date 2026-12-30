@@ -17,7 +17,7 @@ Theo [ADR-0070](adr/ADR-0070-mot-ma-that-len-truoc.md) và [ADR-0069](adr/ADR-00
 | Bước | Việc | Trạng thái ngày 30/12/2026 |
 |---|---|---|
 | A1 | Phiếu bản đầu, ghế khác hãng đối chiếu số, Chủ sở hữu đọc và nói dùng được. Hạn 10/01/2027 | Bắt đầu soạn |
-| A2 | Phần mềm `real_card.py` tính lại phiếu và từ chối khi thiếu căn cứ. Hạn 31/01/2027 | Chờ A1 |
+| A2 | Phần mềm `real_card.py` tính lại phiếu và từ chối khi thiếu căn cứ. Ngoại lệ hữu hạn của A.1, một mã, theo ADR-0070 §4. Hạn 31/01/2027 | Chờ A1 và lệnh BUILD riêng |
 | A3 | Xem lại phiếu khi có báo cáo quý IV/2026, giữ nguyên bản đầu. Hạn 20/02/2027 | Chờ báo cáo |
 
 **Phần B: phần mềm trên doanh nghiệp giả (ADR-0069).** Đạt khi nghiệm thu kỹ thuật ở ADR-0069 phụ lục C đạt: một lịch sử trên doanh nghiệp giả `SYNTH_ISS3` đi trọn Q05 → Q06 → Q07 → Q12 → Q13 → chứng từ và báo cáo mới → Q07 → Q12 → Q13 → Q14, trên một commit, và một thay đổi ngày thu tiền truyền đúng tới quyết định, kế hoạch, tài sản và xét lại.

@@ -25,17 +25,36 @@ Giai đoạn 1 xong khi cả hai đạt. Một phần dừng thì phần kia v�
 | 7. Giá trị | Ba kịch bản xấu, cơ sở, tốt, và thị giá đang đòi hỏi điều gì. Số do mã tính. Nợ ròng lấy từ bảng cân đối. Phương pháp hợp với ngành. Phương pháp không dùng được thì ghi chưa định giá được, không ép |
 | 8. Kết luận | Mua, giữ, bán hoặc chờ, viết riêng cho hai trường hợp chưa có và đang có cổ phiếu, vì dự án không hỏi vị thế. Kèm mức giá, điều kiện, trường hợp bất lợi, dấu hiệu cho thấy kết luận sai, hạn dùng và mức kiểm chứng theo L-02 |
 
-**Quy tắc ra kết luận**, gồm biên an toàn và các ngưỡng, ghi vào phiếu trước khi tính giá trị. Chủ sở hữu đổi được quy tắc mà không cần cho biết số vốn. Đổi quy tắc thì ra phiếu bản mới, giữ bản cũ.
+**Quy tắc ra kết luận**, gồm biên an toàn và các ngưỡng, ghi vào phiếu trước khi tính giá trị. Chủ sở hữu đổi được quy tắc mà không cần cho biết số vốn. Đổi quy tắc thì ra phiếu bản mới, giữ bản cũ. Đúng bằng ngưỡng mua hay ngưỡng bán thì chưa mua, chưa bán.
 
-**Cổng rủi ro của phiếu.** Không được ghi mua, hay bán vì lý do giá trị, khi còn bất kỳ điều nào sau đây: số ở ô 1 thiếu nguồn hoặc chưa được ghế khác hãng đối chiếu; ô 7 chưa định giá được hoặc thiếu kịch bản xấu; giá dùng để kết luận cũ hơn năm ngày giao dịch; phiếu đã quá hạn dùng. Khi ấy kết luận là chờ hoặc chưa đủ căn cứ, nêu rõ còn thiếu gì. Cổng này không chặn cảnh báo rủi ro, cũng không chặn kết luận bán vì luận điểm đã bị bác bằng chứng từ gốc đã đối chiếu.
+**Cổng rủi ro của phiếu.** Còn bất kỳ điều nào dưới đây thì không được ghi mua, giữ, hay bán vì lý do giá trị. Kết luận là chờ hoặc chưa đủ căn cứ, nêu rõ còn thiếu gì.
+
+1. Số ở ô 1 thiếu nguồn hoặc chưa được ghế khác hãng đối chiếu.
+2. Ô 7 chưa định giá được hoặc thiếu kịch bản xấu.
+3. Có kịch bản không qua cổng ổn định của [ADR-0030](ADR-0030-nang-luc-quyet-dinh-dau-tu.md): lãi suất chiết khấu phải cao hơn tăng trưởng dài hạn ít nhất 0,01, và phần giá trị sau kỳ dự báo không quá 0,99 tổng giá trị doanh nghiệp. Một kịch bản trượt thì cả ô 7 chưa định giá được, không bỏ riêng kịch bản ấy. Phương pháp khác chiết khấu dòng tiền phải ghi ngưỡng ổn định của nó vào phiếu trước khi tính.
+4. Giá và giá trị mỗi cổ phần chưa cùng một nền quyền. Phiếu phải ghi phiên của giá, các lần chia tách, thưởng, phát hành, cổ tức từ ngày báo cáo tới phiên ấy, rồi quy số cổ phần, nợ ròng và giá về cùng một nền. Chưa kiểm được quyền thì coi như chưa cùng nền.
+5. Giá cũ hơn năm ngày giao dịch.
+
+Cổng này không chặn cảnh báo rủi ro. Kết luận bán vì luận điểm đã bị bác bằng chứng từ gốc đã đối chiếu được phép dù vướng điều 2 tới 5.
+
+**Hết hạn dùng thì phiếu không còn kết luận hành động nào**, kể cả bán, chỉ còn cảnh báo. Muốn kết luận lại phải lập phiếu mới và kiểm rằng chứng cứ vẫn còn đúng.
 
 ## 3. Ba bước
 
 | Bước | Việc | Đạt khi | Hạn |
 |---|---|---|---|
 | **A1** Phiếu bản đầu | Claude soạn bằng công cụ hiện có, không cần mã mới. Ghế khác hãng đối chiếu số và phản biện một lượt, sửa một lượt | Mọi số ở ô 1 khớp trang gốc, giá trị ở ô 7 tính lại không lệch, đủ tám ô, và Chủ sở hữu đọc xong nói dùng được | 10/01/2027 |
-| **A2** Phần mềm | Claude Code viết, GPT3 chấm. Một tệp mới `decision_support/real_card.py`, tệp kiểm `tests/test_real_card.py` và đúng tên ấy ở dòng `UNITTEST`: đọc sổ số liệu của mã và một mức giá, tính ô 7, áp quy tắc ô 8, thiếu hay quá hạn thì từ chối. Không đọc `data/store`, không nhận danh mục, không ra số lượng. Chỉ bắt đầu sau khi A1 đạt | Tính lại đúng số của phiếu A1, từ chối đủ các ca thiếu số, sai kỳ, sai đơn vị, quá hạn. Một PR, tối đa ba vòng chấm. Không sửa tệp nào của bốn gói phần B | 31/01/2027 |
+| **A2** Phần mềm | Claude Code viết `decision_support/real_card.py`, GPT3 chấm: đọc sổ số liệu của mã, một mức giá và quy tắc, tính ô 7, áp cổng rủi ro và quy tắc ô 8. Không đọc `data/store`, không nhận danh mục, không ra số lượng. Chỉ bắt đầu sau khi A1 đạt và có lệnh BUILD riêng trên #148 | Bốn điều kiện bên dưới. Một PR, tối đa ba vòng chấm | 31/01/2027 |
 | **A3** Xem lại | Khi doanh nghiệp ra báo cáo quý IV/2026: chạy lại phiếu, đặt cạnh bản đầu, ghi giả định nào đúng, giả định nào sai, kết luận có đổi không, bài học nào phải sửa. Không sửa bản đầu | Có bản xem lại, ghế khác hãng đối chiếu số | 20/02/2027 |
+
+**A2 đạt khi** đủ bốn điều:
+
+1. Tính lại đúng mọi số của phiếu A1, và ra đúng kết luận cùng lý do của phiếu ấy.
+2. Trên các ca dựng sẵn, ra đủ mua và chờ cho người chưa có, đủ giữ, bán và chờ cho người đang có. Mỗi ngưỡng thử ba điểm: ngay dưới, đúng bằng, ngay trên. Một bản luôn trả chờ phải trượt.
+3. Từ chối đúng lý do khi vướng từng điều của cổng rủi ro, khi sai kỳ, sai đơn vị, quá hạn.
+4. Chủ sở hữu tự đổi giá và quy tắc, nhận phiếu mới mà không gõ lệnh, không sửa mã.
+
+A2 chỉ được đụng: `real_card.py`, tệp kiểm `tests/test_real_card.py`, một tệp để Chủ sở hữu mở phiếu do lệnh BUILD đặt tên, và tên tệp kiểm ở dòng `UNITTEST` của `.github/workflows/tests.yml`. Dòng ấy các gói phần B cũng phải thêm, nên các PR gộp lần lượt, PR sau cập nhật theo `main` rồi mới chấm. Ngoài dòng ấy, A2 không sửa tệp nào của phần B.
 
 Phiếu bản đầu, kể cả kết luận chờ, được niêm phong bằng dấu băm trước khi có kết quả. Lãi hay lỗ của cổ phiếu không phải điều kiện đạt.
 
@@ -49,8 +68,9 @@ Chủ sở hữu thấy phiếu A1 chưa dùng được thì nêu chỗ thiếu 
 | ADR-0069 §4 «không mở ADR hay gói khác», hàng cuối phụ lục B, và đoạn Đích Giai đoạn 1 ở BOOT | Cho phép đúng phần A. Không mở việc thứ ba | Ngân sách, hạn và quy tắc một gói dừng thì bốn gói dừng, chỉ trong phần B |
 | [Q05-A](../../docs/Q05_A_MARKET_EVIDENCE.md) «hàm DCF không biến thành hành động đủ điều kiện cho mã thật» cho tới khi có bộ nối nguồn, ARCHITECTURE A.1 «REAL/PIT BLOCKED», chỉ cho phiếu này | Phiếu dùng hàm tính thuần trên số đã đối chiếu tay với trang gốc, kết luận theo §2 và cổng rủi ro của phiếu | `evaluate_case` và Q07 vẫn từ chối mọi mã thật. Không nhận là đã có bộ nối nguồn hay dữ liệu đúng thời điểm |
 | Trạng thái D1 «chưa cấp» ở [#148/7696757342](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7696757342), chỉ cho phiếu này | Đọc tay từng mức giá đóng cửa công khai, ghi nguồn, phiên và giờ đọc, giữ trong phiếu riêng. Ghế đối chiếu tự mở nguồn ấy | Không thu tự động, không lưu hàng loạt, không đưa giá vào kho công khai, không dùng `data/store` |
+| [ARCHITECTURE A.1](../ARCHITECTURE.md) `NO_NEW_PRODUCTION_BUILD`, [ADR-0055](ADR-0055-hai-ai-danh-muc-gia-lap.md) §1 không mở phần thi công mới, và [ADR-0060](ADR-0060-vn30-ba-ho-so-dai-han.md) «Không lập sổ dữ kiện hoặc hệ thống ra quyết định thứ hai» | Ngoại lệ hữu hạn cho đúng `real_card.py`, đúng một mã đã chọn ở A1, sau lệnh BUILD riêng. Tệp này đọc phiếu và áp quy tắc đã ghi trong phiếu, không gọi và không thay Q07 | Q07 vẫn là nơi quyết định duy nhất của danh mục giấy. Mã thứ hai, danh mục thật hay Q16 đều cần quyết định khác của Chủ sở hữu |
 
-Giữ nguyên: khóa mã thật ở `decision.py` và Q07; hồ sơ FPT, HPG, GAS đã niêm phong cùng việc hậu kiểm chúng; Ledger; L-03, L-05, L-06, L-09; mọi khóa lệnh thật, tiền, API trả phí và công bố. Phiếu thuộc làn `decision_support`, có mã và giờ riêng, không phải hồ sơ có phiếu máy ĐẠT. Phiếu và tài liệu gốc ở chỗ riêng của Chủ sở hữu, không vào kho công khai.
+Giữ nguyên: khóa mã thật ở `decision.py` và Q07; Q16 đóng; hồ sơ FPT, HPG, GAS đã niêm phong cùng việc hậu kiểm chúng; Ledger; L-03, L-05, L-06, L-09; mọi khóa lệnh thật, tiền, API trả phí và công bố. Phiếu thuộc làn `decision_support`, có mã và giờ riêng, không phải hồ sơ có phiếu máy ĐẠT. Phiếu và tài liệu gốc ở chỗ riêng của Chủ sở hữu, không vào kho công khai.
 
 ## 5. Không chứng minh điều gì
 
