@@ -348,16 +348,20 @@ def c17():                                             # hai dòng khác nhau ch
                     if mate == "hỏng": FEED["yahoo"]["S01"]["date"] = pd.Series(["x"], dtype=object)
                     r = ingest(at); s = data.load_store(); got = s.loc[(s["ticker"] == "S00") & (s["date"] == "2026-12-11"), col].tolist()
                     assert got == [n] and len(r["errors"]) == (mate == "hỏng"), f"float32 {col} {n}, mã bên {mate}: đọc lại {got}, {r['errors']}"
-    for v, ok in (("300", 1), ("300.5", 1), (str(big - 1), 1), (str(big), 0), ("999999999999.9998779296875", 0), ("999999999999.5", 0), ("NaN", 0), ("sNaN", 0), ("Infinity", 0), ("-1", 0), ("1e400", 0)):
-        for col in ("volume", "close"):                # Decimal: hữu hạn và trong miền thì nhận
-            before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0}); FEED["yahoo"]["S00"][col] = pd.Series([decimal.Decimal(v)], dtype=object)
-            r = ingest(at); s = data.load_store(); got = s.loc[(s["ticker"] == "S00") & (s["date"] == "2026-12-11"), col].tolist()
-            assert got == ([float(v)] if ok else []) and (ok or disk() == before), f"Decimal {col} {v}: {got}"
-            assert len(r["errors"]) == (not ok and (col, v) != ("close", "NaN")), f"Decimal {col} {v}: {r['errors']}"          # cả bảng thiếu close: như không có dòng
-    for col in ("volume", "close"):
-        seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0, "2026-12-14": 62.0})
-        FEED["yahoo"]["S00"][col] = pd.Series([decimal.Decimal("300"), decimal.Decimal("sNaN")], dtype=object); r = ingest(at)
-        assert r["new_rows"] == 1 and blocked(r, "S00", "2026-12-14", "không hợp lệ") == 1 == len(r["errors"]), f"sNaN ở {col} chỉ chặn dòng của nó: {r}"
+    for dtype, v in (("float32", 51.1), ("float16", 51.1), ("float32", 123_456_768)):      # cả cột float32, float16 của numpy: mọi ô là float, ghi đúng số cột giữ
+        for col in ("volume", "close"):
+            seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0}); FEED["yahoo"]["S00"][col] = np.array([v], dtype=dtype); r = ingest(at); s = data.load_store()
+            got = s.loc[(s["ticker"] == "S00") & (s["date"] == "2026-12-11"), col].item()          # 17 chữ số: read_csv có thể lệch vài đơn vị cuối
+            assert abs(got - float(np.array(v, dtype=dtype))) < 1e-12 and r["errors"] == [], f"cột {dtype} {col} {v}: {got}, {r}"
+    dec, table = decimal.Decimal, lambda col, cells, dtype=object: bars({"2026-12-11": 61.0, "2026-12-14": 62.0}).assign(**{col: pd.Series(cells, dtype=dtype)})
+    odd_kinds = [dec("300"), dec("300.5"), dec("NaN"), dec("sNaN"), dec("Infinity"), dec("1e400"), np.float32(51.1), np.float32(300), np.float16(300), np.longdouble(300)]
+    for col in ("volume", "close"):                    # ô không phải int, float hay số nguyên của numpy: đổi về float64 có thể lệch chữ số cuối, nên không ghi và có lỗi
+        for cell in odd_kinds:
+            seed("2026-12-10"); FEED["yahoo"]["S00"] = table(col, [300, cell]); r = ingest(at)
+            assert r["new_rows"] == 1 and blocked(r, "S00", "2026-12-14", "không hợp lệ") == 1 == len(r["errors"]), f"{type(cell).__name__} {cell} ở {col} chỉ chặn dòng của nó: {r}"
+        for cells, dtype in (([dec("300"), dec("301")], object), ([51.1, 52.0], "Float32"), ([np.longdouble(300)] * 2, "longdouble")):            # cả cột kiểu ấy: không dòng nào
+            before = seed("2026-12-10"); FEED["yahoo"]["S00"] = table(col, cells, dtype); r = ingest(at)
+            assert disk() == before and len(r["errors"]) == 1 and r["errors"][0]["ticker"] == "S00", f"cả cột {dtype} ở {col}: {r}"
         class Odd(int): __float__ = lambda self: None  # float() ném TypeError
         for cell in (np.timedelta64("NaT"), np.timedelta64(51, "ns"), np.timedelta64(1, "D"), Odd(51)):          # thời lượng nằm dưới np.integer: không phải số
             seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0, "2026-12-14": 62.0})
@@ -624,6 +628,14 @@ def c22():                                             # một ô ngày không �
             for shape in ({}, {"name": None}, {"name": "time"}, {"deep": 1}, {"deep": -1}):
                 start(); FEED["yahoo"]["S00"] = indexed(two(objs(*when)), **shape); r = ingest(at)
                 assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"chỉ mục {when!r}, {shape}: {dates('S00')}, {r['errors']}"
+        class Unnamed(datetime.tzinfo):                # múi giờ tự đặt tên "None": không được coi là ô không có múi giờ
+            utcoffset = dst = lambda self, d: datetime.timedelta(0)
+            __str__ = lambda self: "None"
+        clock = lambda tz, *d: [datetime.datetime(2026, 12, x, tzinfo=tz) for x in d]
+        for cells, ok in ((clock(None, 11) + clock(Unnamed(), 14), 0), (clock(Unnamed(), 11) + clock(None, 14), 0), (clock(Unnamed(), 11, 14), 1), (clock(None, 11, 14), 1)):
+            for shape in (None, {}, {"name": None}):
+                start(); q = two(objs(*cells)); FEED["yahoo"]["S00"] = q if shape is None else indexed(q, **shape); r = ingest(at); tag = f"múi giờ tên None {cells!r}, {shape}"
+                assert dates("S00") == ([D, "2026-12-14"] if ok else []) and blocked(r, "S00", "2/2 dòng không đọc được ngày") == 1 - ok == len(r["errors"]), f"{tag}: {dates('S00')}, {r['errors']}"
         VN, table = "Asia/Ho_Chi_Minh", lambda cells: pd.DataFrame({"date": objs(*cells), "open": 61.0, "high": 61.0, "low": 61.0, "close": 61.0, "volume": 300})
         utc, vn = (lambda x: T(x, tz="UTC")), (lambda x: T(x, tz=VN))
         # hai ô cùng thời điểm, khác ngày ghi trên ô; bộ nhớ đệm của to_datetime (từ 51 ô) từng gộp chúng (B2 của bản chấm vòng 2)

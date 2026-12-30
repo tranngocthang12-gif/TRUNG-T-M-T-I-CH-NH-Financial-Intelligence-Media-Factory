@@ -60,6 +60,7 @@ def _state(home, last, positions=None, cash=CASH0, pending=None, **extra):
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ROOT", tmp_path)
     monkeypatch.setattr(paper, "ROOT", tmp_path)
+    monkeypatch.setattr(adjust, "ROOT", tmp_path)                # tệp sự kiện quyền cũng ở thư mục tạm
     monkeypatch.setitem(config.CFG["paper"], "risk_lock_release", None)
     return tmp_path
 
@@ -902,12 +903,21 @@ def test_the_raw_floor_check_ignores_a_day_that_is_not_a_session(env):
     assert _rows(env, "trades.csv", "date", "side") == [[E14, "SELL"]] and out["risk_lock"]["liquidation"] == "DONE"
 
 
-def test_a_holding_unknown_to_the_store_does_not_stop_the_others(env):
+@pytest.mark.parametrize("extra", [["Q"], []])
+def test_a_holding_unknown_to_the_store_stops_the_book_only_when_nothing_loads_its_price(env, monkeypatch, extra):
+    """Kho không có dòng nào của Q. Q còn được tải giá: các mã khác vẫn chạy. Q ngoài cả hai danh sách: dừng, sổ không đổi byte nào."""
+    monkeypatch.setitem(config.CFG["data"], "ingest_extra", extra)
     raw = _prices()
     home = _home(env, raw)
     lock = {"since": D[24], "detected_on": D[24], "drawdown": 0.16, "peak": 1e9, "nav": 8.4e8, "threshold": 0.15, "max_exit_days": 3,
             "exit_sessions": 0, "liquidation": "PENDING"}
-    _state(home, D[25], positions={"A": SH0, "Q": 100}, pending=[], risk_lock=lock)              # kho không có dòng nào của Q
+    _state(home, D[25], positions={"A": SH0, "Q": 100}, pending=[], risk_lock=lock)
+    if not extra:
+        before = _paper_files(home)
+        with pytest.raises(RuntimeError, match=r"mã đang giữ Q .*data\.ingest_extra"):
+            _run(home, 26, raw)
+        assert _paper_files(home) == before and set(before) == {"state.json"}
+        return
     _, st = _run(home, 26, raw)
     assert dict(_rows(home, "trades.csv", "asset", "side")) == {"A": "SELL", "Q": "UNFILLED_NO_PRICE"} and st["positions"] == {"Q": 100}
 
@@ -918,14 +928,18 @@ def test_a_text_price_of_another_ticker_does_not_stop_the_liquidation(env, day):
     assert _rows(env, "trades.csv", "date", "side", "price") == [[E14, "SELL", "20929.05"]] and out["last_date"] == E14
 
 
-def _five_buys(env, cash, gone, c=9_300.0):
+def _paper_files(home):
+    return {p.name: p.read_bytes() for p in (home / "paper").iterdir()}
+
+
+def _five_buys(env, cash, gone, c=9_300.0, frozen=False, pending="HGFED"):
     """Chạy sổ ngày 14/12: giữ A, B, C mỗi mã 10.000, chờ mua H, G, F, E, D; A, B còn 9.800, C còn `c`; các mã `gone` rời bảng giá, kho vẫn đủ giá."""
     raw = pd.DataFrame(10_000.0, index=XD, columns=list("ABCDEFGH"))
     raw.loc[E14:, ["A", "B", "C"]] = [9_800.0, 9_800.0, c]
     data.save_store(pd.DataFrame([{"date": d, "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": 1e8, "observed_at": "2026-12-20",
                                    "source": "fixture"} for d in XD for t, p in raw.loc[d].items()], columns=data.COLS), root=env)
-    _state(env, E11, positions={t: 10_000 for t in "ABC"}, cash=cash, pending=list("HGFED"))
-    paper.run(E14, raw.drop(columns=list(gone)), NONE_PREDS, {}, XD)
+    _state(env, E11, positions={t: 10_000 for t in "ABC"}, cash=cash, pending=list(pending))
+    paper.run(E14, raw.drop(columns=list(gone)), NONE_PREDS, {}, XD, frozen=frozen)
     return _st(env)
 
 
@@ -957,6 +971,122 @@ def test_a_refused_buy_without_a_price_leaves_a_trace_when_every_holding_is_sold
     assert _csv(env, "nav.csv").date.tolist() == [E14]
 
 
+@pytest.mark.parametrize("gone", ["", "H", "CH"])
+def test_a_frozen_session_that_locks_leaves_a_trace_of_the_buys_it_drops(env, gone):
+    st = _five_buys(env, 555e6, gone, frozen=True, pending="AHGFED")               # dữ liệu lỗi: không khớp lệnh nào, vẫn đo và vẫn khóa
+    want = [[t, "UNFILLED_RISK_LOCK", "0" if t in gone else "10000.0"] for t in "HGFED"]
+    assert _rows(env, "trades.csv", "asset", "side", "price") == want
+    assert "risk_lock" in st and st["pending"] == [] and st["positions"] == {t: 10_000 for t in "ABC"}
+    raw = pd.DataFrame(10_000.0, index=XD, columns=list("ABCDEFGH"))
+    paper.run(E15, raw, NONE_PREDS, {}, XD, frozen=True)         # lần sau không ghi trùng
+    assert len(_rows(env, "trades.csv", "asset")) == 5
+
+
+def test_a_floor_price_without_volume_is_reported_as_no_price(env):
+    raw = pd.DataFrame(10_000.0, index=XD, columns=["A", "B"])
+    raw.loc[E14:, "A"] = 9_300.0
+    home = _home(env, raw)
+    s = data.load_store(root=home)
+    s.loc[(s["ticker"] == "A") & (s["date"] == E14), "volume"] = 0.0
+    shutil.rmtree(home / "data" / "store")
+    data.save_store(s, root=home)
+    _state(home, E11, positions={"A": 1_000}, cash=990e6, pending=[])
+    paper.run(E14, raw, NONE_PREDS, {}, XD)
+    assert _rows(home, "trades.csv", "asset", "side") == [["A", "UNFILLED_NO_PRICE"]]
+
+
+def test_a_repeated_pending_buy_is_handled_once(env):
+    st = _five_buys(env, 700e6, "", c=9_400.0, pending="HGFEDHG")
+    assert _rows(env, "trades.csv", "asset", "side") == [[t, "SELL"] for t in "ABC"] + [[t, "BUY"] for t in "HGFED"]
+    bought = {t: float(q) * float(p) for t, s, q, p in _rows(env, "trades.csv", "asset", "side", "quantity", "price") if s == "BUY"}
+    assert st["pending"] is None and st["cash"] == pytest.approx(700e6 + (2 * 98e6 + 94e6) * 0.999 * 0.9975 - sum(bought.values()) * 1.0015)
+
+
+def test_the_liquidation_note_names_a_holding_kept_by_an_older_target(env):
+    st = _five_buys(env, 555e6, "", pending="CHG")               # mục tiêu đặt trước khi khóa vẫn gồm C: phiên này không bán C
+    assert st["positions"] == {"C": 10_000} and st["risk_lock"]["liquidation"] == "PENDING"
+    note = _csv(env, "decisions.csv").query("action == 'LIQUIDATION_PENDING'").models.item()
+    assert "C: chưa bán vì thuộc mục tiêu đặt trước khi khóa" in note and "A:" not in note and "B:" not in note
+
+
+# Quyền của mã đang giữ khi mã rời rổ, hoặc giá của nó về muộn, đúng ngày giao dịch không hưởng quyền (11/12/2026). Lỗ hổng cũ: sổ đã qua phiên
+# mà sự kiện chưa được áp, nên tiền cổ tức mất hẳn và NAV đo thiếu 21%, khóa sai.
+def _entitled(home, monkeypatch, kind, locked, mode):
+    """Chạy load_market và sổ thật 10/12 → 16/12. mode: "in" không rời rổ; "extra" 11/12 chuyển sang ingest_extra; "out" 11/12 ngoài cả hai danh sách,
+    kho chưa có giá; "late" vẫn trong rổ, giá 11/12 tới hôm sau mới có. Từ phiên sau mọi thứ như cũ. → (trạng thái cuối, các dòng quyền)"""
+    monkeypatch.setattr(data, "MIN_HISTORY_ROWS", 5)
+    monkeypatch.setitem(config.CFG["data"], "ingest_extra", [])
+    monkeypatch.setitem(config.CFG, "universe", ["VNM", "FPT", "ACB"])
+    for m in (config, paper, adjust):
+        monkeypatch.setattr(m, "ROOT", home)
+    cash_dividend = kind == "cash_dividend"
+    after = 43_000.0 if cash_dividend else 29_000.0
+    px = lambda t, d: 70_000.0 if t == "FPT" else 58_000.0 if d < E11 else after
+    (home / "data").mkdir(parents=True)
+    div = lambda t, d, c: {"ticker": t, "ex_date": d, "type": "cash_dividend", "ratio": np.nan, "cash_per_share": c, "source": "thử"}
+    # VNM: một lần đã qua, một lần chưa tới; FPT: một lần cùng ngày, một lần bất thường (không được áp); ACB: không giữ, từ 11/12 không có giá.
+    events = [div("VNM", "2026-12-07", 100.0), div("VNM", "2026-12-25", 100.0), div("FPT", E11, 200.0), div("FPT", E14, 60_000.0), div("ACB", E11, 100.0)]
+    event = div("VNM", E11, 15_000.0) if cash_dividend else {"ticker": "VNM", "ex_date": E11, "type": kind, "ratio": 2.0, "source": "yahoo"}
+    (home / "data" / "derived").mkdir()
+    pd.DataFrame(events + [event] * cash_dividend).to_csv(home / "data" / "corporate_actions.csv", index=False)
+    pd.DataFrame([event]).to_csv(home / "data" / "derived" / "yahoo_actions.csv", index=False)       # cổ tức có ở cả hai tệp: chỉ áp một lần
+    lock = {"risk_lock": {"since": E10, "detected_on": E10, "drawdown": 0.16, "peak": 1.2e9, "nav": 1e9, "threshold": 0.15, "max_exit_days": 3,
+                          "exit_sessions": 0, "liquidation": "PENDING"}} if locked else {}
+    _state(home, E10, positions={"VNM": 15_000, "FPT": 1_000}, cash=130e6, pending=[] if locked else None, **lock)
+    days, wait = [str(d.date()) for d in XD], []
+    for d in days[:days.index(E10) + 1] + [E11, E14, E15, E16]:
+        wait += [(d, t) for t in ("VNM", "FPT", "ACB")[:2 if d >= E11 else 3]]
+        now = [k for k in wait if not (k[1] == "VNM" and d == E11 and mode in ("out", "late"))]
+        wait = [k for k in wait if k not in now]
+        data.save_store(pd.DataFrame([{"date": x, "ticker": t, "open": px(t, x), "high": px(t, x), "low": px(t, x), "close": px(t, x), "volume": 1e8,
+                                       "observed_at": d, "source": "fixture"} for x, t in now], columns=data.COLS), root=home)
+        if d < E11:
+            continue
+        gone = d == E11 and mode in ("extra", "out")
+        config.CFG["universe"][:] = ["FPT", "ACB"] if gone else ["VNM", "FPT", "ACB"]
+        config.CFG["data"]["ingest_extra"][:] = ["VNM"] if gone and mode == "extra" else []
+        mk = data.load_market(d)
+        before = _paper_files(home)
+        try:
+            paper.run(d, mk["close"], NONE_PREDS, {}, mk["close"].index, events=mk["events"])
+        except RuntimeError as e:
+            assert gone and mode == "out" and "VNM" in str(e) and _paper_files(home) == before
+        else:
+            assert not (gone and mode == "out")
+            assert _st(home)["dd"]["runs"][-1].get("ca_wait") == (["VNM 2026-12-11"] if mode == "late" and d == E11 else None)
+    rights = sorted(_rows(home, "trades.csv", "asset", "side", "quantity"))
+    rights = [r for r in rights if r[1] in ("CASH_DIVIDEND", "STOCK_ADJUST")]
+    return _st(home), rights
+
+
+@pytest.mark.parametrize("mode", ["extra", "out", "late"])
+@pytest.mark.parametrize("locked", [False, True])
+@pytest.mark.parametrize("kind", ["cash_dividend", "stock_split"])
+def test_an_entitlement_reaches_the_book_when_the_holding_is_away_on_the_ex_date(tmp_path, monkeypatch, kind, locked, mode):
+    want, one = _entitled(tmp_path / "in", monkeypatch, kind, locked, "in")
+    got, rights = _entitled(tmp_path / mode, monkeypatch, kind, locked, mode)
+    assert one == rights == [["FPT", "CASH_DIVIDEND", "1000"], ["VNM", "CASH_DIVIDEND" if kind == "cash_dividend" else "STOCK_ADJUST", "15000"]]      # đúng một lần
+    assert (got["cash"], got["positions"]) == (pytest.approx(want["cash"]), want["positions"])
+    assert ("risk_lock" in got) == ("risk_lock" in want) == locked and (locked or got["dd"]["peak"] == want["dd"]["peak"])
+    assert got["dd"]["checked_through"] == E16 and got["dd"]["nav"] == pytest.approx(want["dd"]["nav"])
+    assert not any("ca_wait" in r for r in got["dd"]["runs"]) and want["positions"] == ({} if locked else {"VNM": 15_000 if kind == "cash_dividend" else 30_000, "FPT": 1_000})
+
+
+@pytest.mark.parametrize("given", [False, True])
+def test_the_drawdown_of_an_old_session_counts_the_entitlement_of_a_holding_sold_since(env, given):
+    """Phiên 11/12 chưa đo được nên còn đo từ nền 10/12, lúc đó sổ giữ A. Nay A đã bán và đã rời bảng: vẫn phải tính cổ tức ngày 11/12."""
+    raw = pd.DataFrame({"A": np.where(XD < E11, 10_000.0, 8_000.0), "B": 10_000.0}, index=XD)
+    home = _home(env, raw)
+    ev = pd.DataFrame([{"ticker": "A", "ex_date": pd.Timestamp(E11), "type": "cash_dividend", "ratio": np.nan, "cash_per_share": 2_000.0, "source": "thử"}])
+    ev.to_csv(home / "data" / "corporate_actions.csv", index=False)
+    base = [{"date": E10, "positions": {"A": 50_000}, "cash": 500e6}, {"date": E14, "positions": {"B": 1_000}, "cash": 985e6}]
+    _state(home, E14, positions={"B": 1_000}, cash=985e6, pending=None, dd={"peak": 1e9, "peak_date": E10, "checked_through": E10, "runs": base})
+    events = adjust.build_events(raw, None, adjust.load_manual(), adjust.load_yahoo())                            # còn sẵn sự kiện của mã đã rời: không áp hai lần
+    paper.run(E15, raw[["B"]], NONE_PREDS, {}, XD, events=events if given else None)
+    assert _rows(home, "drawdown.csv", "date", "nav") == [[E11, "995000000.0"], [E14, "995000000.0"], [E15, "995000000.0"]]
+    assert "risk_lock" not in _st(home)
+
+
 @pytest.mark.parametrize("a, table_a, side, held_after", [
     ({}, {}, "SELL", {}),                                                                     # cả hai bán hết cùng phiên
     ({E14: 9_300.0}, {}, "UNFILLED_LIMIT_DOWN", {"A": 1_000}),                                # A còn cột, chạm sàn theo bảng: chờ
@@ -980,16 +1110,20 @@ def _store_unreadable_in(monkeypatch, *callers):
     monkeypatch.setattr(data, "load_store", load_store)
 
 
+@pytest.mark.parametrize("lock", [{}, {"risk_lock": {"since": D[24], "detected_on": D[24], "drawdown": 0.16, "peak": 1e9, "nav": 8.4e8, "threshold": 0.15,
+                                                      "max_exit_days": 3, "exit_sessions": 0, "liquidation": "PENDING"}}])
 @pytest.mark.parametrize("callers", [("_no_price",), ()])
-def test_an_unreadable_store_finishes_the_session_without_a_fill(env, monkeypatch, callers):
+def test_an_unreadable_store_finishes_the_session_without_a_fill(env, monkeypatch, callers, lock):
     raw = _prices()
     home = _home(env, raw)
-    _state(home, D[25], pending=[])
+    _state(home, D[25], pending=[], **lock)
     with monkeypatch.context() as m:
         _store_unreadable_in(m, *callers)
         _, st = _run(home, 26, raw)
     trd = _csv(home, "trades.csv")
     assert trd[["asset", "side", "quantity"]].values.tolist() == [["A", "UNFILLED_NO_PRICE", "0"]]
+    if lock:                                                     # ghi chú thanh lý nêu lỗi đọc kho, không nói kho thiếu giá
+        assert _csv(home, "decisions.csv").query("action == 'LIQUIDATION_PENDING'").models.item().endswith("A: OSError: đọc kho hỏng")
     assert st["last_date"] == D[26] and st["pending"] == [] and st["positions"] == {"A": SH0} and st["cash"] == CASH0
     _, st = _run(home, 27, raw)                                  # đọc được lại: khớp một lần, mỗi phiên đo đúng một dòng
     assert _csv(home, "trades.csv").side.tolist() == ["UNFILLED_NO_PRICE", "SELL"] and st["positions"] == {}
@@ -1011,7 +1145,7 @@ def test_a_price_needs_a_finite_positive_close_and_volume(env):
     data.save_store(pd.DataFrame([{"date": D[0], "ticker": t, "open": p, "high": p, "low": p, "close": p, "volume": v,
                                    "observed_at": "2026-04-20", "source": "fixture"} for t, (p, v) in rows.items()],
                                  columns=data.COLS), root=env)
-    assert paper._no_price(D[0], [*rows, "G"]) == set("BCDEFG")
+    assert paper._no_price(D[0], [*rows, "G"]) == (set("BCDEFG"), None)
 
 
 # ---------- 11. phiên không có NAV đi qua cả lượt chạy (TTC-GD1-Q05 vòng sửa 3, P4) ----------
@@ -1085,6 +1219,17 @@ def test_a_session_without_nav_goes_through_the_whole_cycle(tmp_path):
 def test_engine_state_numbers_are_strict_json():
     got = report._strict({"a": [np.nan, np.inf, 1.5], "b": {"c": np.float64("nan"), "d": "x", "e": None, "f": 3}, "g": (True, -np.inf)})
     assert got == {"a": [None, None, 1.5], "b": {"c": None, "d": "x", "e": None, "f": 3}, "g": [True, None]}
+    assert report._strict([np.float32("nan"), np.float16("inf"), np.longdouble("-inf"), np.float32(1.5)]) == [None, None, None, 1.5]
+
+
+def test_the_last_nav_date_never_comes_after_the_session(env):
+    (env / "paper").mkdir()
+    pd.DataFrame({"date": [E14], "action": ["NAV_UNPRICED"], "models": ["vì sao"]}).to_csv(env / "paper" / "decisions.csv", index=False)
+    for rows, last in (([E10, E11, E15, E16], E11), ([E15], None), ([None, E10], E10)):          # chạy lại phiên cũ: sổ đã có NAV của phiên sau
+        pd.DataFrame({"date": rows, "nav": 1e9}).to_csv(env / "paper" / "nav.csv", index=False)
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(report, "ROOT", env)
+            assert report.nav_missing(E14) == {"reason": "vì sao", "last_nav_date": last} and report.nav_missing(E15) is None
 
 
 _NO_NEW_SESSION = """
@@ -1135,6 +1280,8 @@ def test_attribution_is_paused_and_reads_neither_the_book_nor_prices(env):
         if nav is not None:                                      # sổ hỏng, rồi sổ 30 phiên tăng đều và đủ lần tái cơ cấu
             (env / "paper" / "nav.csv").write_text(nav, encoding="utf-8")
             config.save_json("paper/state.json", {"n_rebalance": 99, "costs_paid": 5.0})
-        assert attribution.run() == PAUSED
+        got = attribution.run()
+        assert got == PAUSED
+        got["status"] = "nơi gọi sửa"                            # không đổi nội dung của lượt sau
         seen.append(out.read_bytes())
     assert len(set(seen)) == 1 and json.loads(seen[0]) == PAUSED and not any(c.isdigit() for c in seen[0].decode("utf-8"))

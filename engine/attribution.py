@@ -7,4 +7,4 @@ PAUSED = {"status": "TẠM NGỪNG",
 
 def run():
     save_json("reports/attribution_latest.json", PAUSED)
-    return PAUSED
+    return dict(PAUSED)

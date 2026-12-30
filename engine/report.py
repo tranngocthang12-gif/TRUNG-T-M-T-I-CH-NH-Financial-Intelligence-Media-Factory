@@ -1,6 +1,5 @@
 """Báo cáo chu kỳ dạng markdown + ENGINE_STATE cho AI/Owner đọc."""
-import math
-import pandas as pd
+import numpy as np, pandas as pd
 from .config import CFG, ROOT, save_json, path
 from .research import nav_drawdown
 
@@ -22,15 +21,15 @@ def paper_drawdown():
         return None
 
 def nav_missing(as_of):
-    """Phiên sổ giấy không định giá được → {lý do của quyết định NAV_UNPRICED, ngày NAV chốt gần nhất}; không phải thì None."""
+    """Phiên sổ giấy không định giá được → {lý do của quyết định NAV_UNPRICED, ngày NAV chốt gần nhất tới phiên đó}; không phải thì None."""
     try:
         dec = pd.read_csv(ROOT / "paper" / "decisions.csv", dtype=str)
         why = dec.loc[(dec["date"] == as_of) & (dec["action"] == "NAV_UNPRICED"), "models"]
         p = ROOT / "paper" / "nav.csv"
-        days = pd.read_csv(p, dtype=str).dropna(subset=["nav"])["date"] if p.exists() else []
+        days = [x for x in pd.read_csv(p, dtype=str).dropna(subset=["nav", "date"])["date"] if x <= as_of] if p.exists() else []
     except (OSError, KeyError, ValueError):
         return None
-    return {"reason": str(why.iloc[-1]), "last_nav_date": max(days) if len(days) else None} if len(why) else None
+    return {"reason": str(why.iloc[-1]), "last_nav_date": max(days, default=None)} if len(why) else None
 
 def _strict(x):
     """Số không hữu hạn → None, để JSON đọc được bằng bộ đọc nghiêm ngặt."""
@@ -38,7 +37,7 @@ def _strict(x):
         return {k: _strict(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
         return [_strict(v) for v in x]
-    return None if isinstance(x, float) and not math.isfinite(x) else x
+    return None if isinstance(x, (float, np.floating)) and not np.isfinite(x) else x
 
 def _quality_lines(q):
     if not q:

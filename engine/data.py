@@ -9,7 +9,6 @@ import hashlib
 import json
 import pathlib
 import re
-from decimal import Decimal
 import numpy as np, pandas as pd
 from . import config
 from .config import CFG, path
@@ -70,29 +69,25 @@ def append_rows(store, new):
     return allr.sort_values("observed_at").drop_duplicates(["date", "ticker"], keep="first")
 
 def _number(x):
-    """Mot o gia hay khoi luong -> float; nhan ca Decimal. bool, None, pd.NA, chu, so phuc, thoi luong, danh sach, so tran -> NaN
-    (_accept_sessions chan). np.timedelta64 nam duoi np.integer nen phai loai rieng."""
-    if isinstance(x, (bool, np.timedelta64)) or not isinstance(x, (int, float, Decimal, np.integer, np.floating)):
-        return np.nan
+    """Mot o gia hay khoi luong: int, float, so nguyen cua numpy -> float; moi kieu khac -> NaN (_accept_sessions chan). O Decimal, float32,
+    float16, longdouble doi ve float64 co the lech chu so cuoi ma khong bao. bool la int va np.timedelta64 la np.integer nen loai rieng."""
     try:
-        return float(x)
-    except (OverflowError, TypeError, ValueError):         # ValueError: Decimal("sNaN")
+        return float(x) if isinstance(x, (int, float, np.integer)) and not isinstance(x, (bool, np.timedelta64)) else np.nan
+    except (OverflowError, TypeError):
         return np.nan
 
 _ISO_DAY = re.compile(r"\d{4}-\d\d-\d\d([T ]\d\d(:\d\d(:\d\d(\.\d+)?)?)?)?", re.ASCII)
 _DAY_TYPE = dt.date     # ô ngày giờ thật: date, datetime, pd.Timestamp. np.datetime64 lẻ thì không: đơn vị nhiều ngày làm đổi ngày
 
 def _days(x):
-    """Cột ngày → 0 giờ của ngày đó, kiểu datetime64[ns]; ô không đọc được → NaT. Ô chữ chỉ nhận YYYY-MM-DD, có hay không kèm giờ;
-    kèm múi giờ, dạng khác, số trần: không đoán. Cột có hai múi giờ, hay lẫn ô có và không có múi giờ, ngày ngoài 1677-09-22..2262-04-10
-    (miền ns, bỏ ngày cuối không trọn): không đọc được.
-    Xét từng ô thì lấy CHỮ của ngày ghi trên chính ô, không đưa giờ có múi vào to_datetime: bộ nhớ đệm của nó (từ 51 ô) gộp hai ô cùng thời
-    điểm nhưng khác ngày.
-    Quy về giây trước khi cắt giờ: cắt giờ ngay trên kiểu ns ở sát biên thì số tràn âm thầm sang đầu kia."""
+    """Cột ngày → 0 giờ của ngày đó, kiểu datetime64[ns]; ô không đọc được → NaT. Ô chữ chỉ nhận YYYY-MM-DD, có hay không kèm giờ; kèm múi
+    giờ, dạng khác, số trần: không đoán. Cột có hai múi giờ, hay lẫn ô có và không có múi giờ, ngày ngoài 1677-09-22..2262-04-10 (miền ns, bỏ
+    ngày cuối không trọn): không đọc được. Xét từng ô thì lấy CHỮ của ngày ghi trên chính ô, không đưa giờ có múi vào to_datetime: bộ nhớ đệm
+    của nó (từ 51 ô) gộp hai ô cùng thời điểm nhưng khác ngày. Quy về giây trước khi cắt giờ: cắt ngay trên kiểu ns ở sát biên thì số tràn."""
     if not (isinstance(x.dtype, (np.dtype, pd.DatetimeTZDtype)) and x.dtype.kind == "M"):      # cột ngày của Arrow cũng khai kind M: xét từng ô
         text = [str(v) if isinstance(v, str) and _ISO_DAY.fullmatch(v) else             # str: to_datetime không nhận np.str_
                 f"{v.year:04d}-{v.month:02d}-{v.day:02d}" if isinstance(v, _DAY_TYPE) and v == v else None for v in x]        # v == v: bỏ pd.NaT
-        zones = {str(getattr(v, "tzinfo", None)) for v, s in zip(x, text) if s}
+        zones = {(z is None, str(z)) for z in (getattr(v, "tzinfo", None) for v, s in zip(x, text) if s)}       # múi giờ có thể tự đặt tên "None"
         x = pd.Series(pd.to_datetime(text if len(zones) < 2 else [None] * len(text), format="ISO8601", errors="coerce"), index=x.index)
     d = x.dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
     return d.where((d >= pd.Timestamp("1677-09-22")) & (d < pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
@@ -178,19 +173,17 @@ TOP = 10 ** 12 - 1  # số lớn nhất được ghi; không phiên HOSE nào c�
                     # load_store không đổi; số lẻ trên mức này read_csv đọc thành 10^12; sát 2^53 đọc lệch, từ 2^53 float64 ghép hai số khác nhau
 
 def _accept_sessions(new, store):
-    """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau
-    hỏi lại được. Nên thiếu bằng chứng thì dừng ở đó.
-    1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
-       giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn có khối lượng > 0. Có giao dịch: một dòng khối lượng > 0 đã
-       nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
-       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 10^12 − 1], khối lượng không nằm trong [0, 10^12 − 1], ngày trước
-       data.start: không ghi, không làm bằng chứng.
-    2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi
-       ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của chính
-       mã trong kho. Kho đã có dữ liệu mà mã chưa có dòng nào: loại mã đó trước khi xét, không làm bằng chứng cho mã khác
-       (_new_tickers). Kho rỗng: mốc là ngày muộn hơn giữa ngày trước ngày đầu của lịch và ngày liền trước dòng đầu tiên nguồn trả
-       (kể cả dòng hỏng, trừ ngày trước data.start); không có tệp lịch thì không đòi nối liền.
-    Xét từng ngày theo thứ tự tăng: bằng chứng của một ngày chỉ phụ thuộc các ngày trước nó. Mỗi lần chặn là một lỗi nêu ngày."""
+    """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau hỏi lại được.
+    Dòng hỏng: hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 10^12 − 1], khối lượng không nằm trong [0, 10^12 − 1], ngày
+    trước data.start. Dòng hỏng không được ghi và không làm bằng chứng nào.
+    1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có giao dịch: một
+       dòng khối lượng > 0 đã nằm trong kho hoặc được ghi ở chính lượt này; và nguồn vừa trả cho chính mã đó một phiên muộn hơn có khối lượng
+       > 0: chỉ cần dòng ấy không hỏng, dù chính nó chưa được ghi. Mã ngừng giao dịch chờ tới khi giao dịch lại.
+    2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi ngày nào sau
+       D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của chính mã trong kho; mã chưa có
+       dòng nào trong kho đang chạy bị loại trước khi xét (_new_tickers). Kho rỗng: mốc là ngày muộn hơn giữa ngày trước ngày đầu của lịch và
+       ngày liền trước dòng đầu tiên nguồn trả (kể cả dòng hỏng, trừ ngày trước data.start); không có tệp lịch thì không đòi nối liền.
+    Xét từng ngày theo thứ tự tăng. Mỗi lần chặn là một lỗi nêu ngày."""
     from . import risk_gate
     known = new["ticker"].isin(set(store["ticker"])) | (len(store) == 0)
     errors, new = [_new_ticker_error(t) for t in new.loc[~known, "ticker"].unique()], new[known]
@@ -255,9 +248,8 @@ def ingest(end=None):
     Chi nhan dong cua ngay lich VN (UTC+7) DA QUA tinh theo dong ho cua lo (`now`): dong cua hom nay (phien chua xong) va
     cua ngay tuong lai bi bo truoc khi ghi, ke ca khi nguon tra vuot `end`. `end` chi la gioi han gui cho nguon.
     Bang co du chi mot o ngay khong doc duoc: tu choi ca bang (_norm), mot loi, hoi nguon ke tiep.
-    Truoc khi ghi con hai cong cua _accept_sessions: dong khoi luong 0 chua ro, va phien khong noi lien; ngay bi chan nam trong
-    `errors`, ma khong con dong nao de ghi nam trong `tickers_no_new_data`. Ma chua co dong nao trong kho dang chay: khong hoi
-    gia, khong hoi su kien quyen, mot loi neu ma (_new_tickers)."""
+    Truoc khi ghi con hai cong cua _accept_sessions; ngay bi chan nam trong `errors`, ma khong con dong nao de ghi nam trong
+    `tickers_no_new_data`. Ma chua co dong nao trong kho dang chay: khong hoi gia hay su kien quyen, mot loi neu ma (_new_tickers)."""
     store = load_store()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
     vn_today = (now + pd.Timedelta(hours=7)).normalize()
