@@ -77,6 +77,14 @@ def _canon(x):
     raise StatePaperError("Giá trị không viết được thành JSON")
 
 
+def _key(x):
+    """Khóa để so mã chưa qua kiểm kiểu: 1, true, "1", [1], [true] đều khác nhau. Không viết được thì None."""
+    try:
+        return _canon(x)
+    except (ValueError, RecursionError):
+        return None
+
+
 def _parse(text):
     return json.loads(text, parse_int=lambda digits: int(Decimal(digits)))
 
@@ -332,9 +340,10 @@ class StatePaper:
             _require(_canon(self._registered[at]) == text, "Giờ này đã có quyết định khác")
             return
         name = decision.get("decision_id")
+        key = _key(name) if "decision_id" in decision else None  # vắng mã thì không có gì để so trùng
         _require(all(at > earlier for earlier in self._registered), "Giờ quyết định không muộn hơn lần trước")
+        _require(key not in self._decisions, "Mã quyết định đã đăng ký ở giờ khác")
         if _is_id(name):
-            _require(name not in self._decisions, "Mã quyết định đã đăng ký ở giờ khác")
             _require("O/P/" + name not in self._book.orders, "Mã lệnh trùng lệnh mở đầu")
         kept = _parse(text)
         row = {"seq": self._book.seq, "head": self._book.head, "kind": "DECISION", "at": at,
@@ -343,8 +352,8 @@ class StatePaper:
         self._lines.append(_canon(row))
         self._decision_hash = row["hash"]
         self._registered[at] = kept
-        if _is_id(name):
-            self._decisions[name] = kept
+        if key is not None:
+            self._decisions[key] = {"at": at, "decision": kept}
 
     def dump(self):
         """Toàn bộ sổ. Bản lưu sau luôn bắt đầu bằng đúng các byte của bản lưu trước."""
@@ -398,7 +407,7 @@ class StatePaper:
 
         after = deepcopy(book)
         after.seq, after.at = book.seq + 1, at
-        after.head = HALT_PREFIX + str(after.seq) if taken else event_id
+        after.head = HALT_PREFIX + _canon(after.seq) if taken else event_id
         after.events[event_id] = written
         order_id = None
         if verdict == HALTED:
@@ -432,7 +441,8 @@ class StatePaper:
         used = book.used.get(m["decision_id"])
         if used is not None:
             return (REPLAY, "SAME_PLAN") if used == _canon(m) else (REFUSED, "DECISION_ALREADY_USED")
-        decision = self._decisions.get(m["decision_id"])
+        found = self._decisions.get(_key(m["decision_id"]))
+        decision = None if found is None else found["decision"]
         if decision is None or any(m[k] != v for k, v in self._lineage(decision).items()):
             return REFUSED, "LINEAGE_MISMATCH"
         if at > m["expires_at"]:
@@ -560,7 +570,7 @@ class StatePaper:
     def _due(self, matched_at):
         """09:00 của phiên khớp cộng hai. K4: phiên ấy ngoài bảng `sessions` thì hạn chưa biết, None."""
         number = self._session_of[matched_at[:10]] + self._rules["settlement_lag_sessions"]
-        day = self._rules["sessions"].get(str(number))
+        day = self._rules["sessions"].get(_canon(number))
         return None if day is None else day + "T" + self._rules["settlement_time"]
 
     def _record_fill(self, book, six):
@@ -648,17 +658,20 @@ class StatePaper:
 
     def decision(self, decision_id):
         """Quyết định đã đăng ký dưới mã này, kèm giờ của nó, hoặc None. Mã sai kiểu vẫn tìm được: 7 khác "7"."""
-        for at, kept in self._registered.items():
-            if "decision_id" in kept and type(kept["decision_id"]) is type(decision_id) and kept["decision_id"] == decision_id:
-                return {"at": at, "decision": deepcopy(kept)}
-        return None
+        return deepcopy(self._decisions.get(_key(decision_id)))
 
     def answer(self, decision_id, at):
-        """Hai ô `reads` (C7). Có N dương thì hỏi `deliverable_by`, có `buy` thì hỏi `buy_bound`."""
+        """Hai ô `reads` (C7). Có N dương thì hỏi `deliverable_by`, có `buy` thì hỏi `buy_bound`.
+
+        K7: hỏi trước giờ đã đăng ký thì quyết định coi như chưa có, dù nhánh mở sẵn cả danh sách.
+        """
         self._clock(at)
         reads, book = {"deliverable_by": None, "buy_bound": None}, self._book
-        d = self._decisions.get(decision_id) if type(decision_id) is str else None
-        if d is None or d.get("voluntary_sell_qty") is not None:  # V3: Q12 không hỏi Q13 câu nào
+        found = self._decisions.get(_key(decision_id)) if _is_id(decision_id) else None
+        if found is None or at < found["at"]:
+            return reads
+        d = found["decision"]
+        if d.get("voluntary_sell_qty") is not None:  # V3: Q12 không hỏi Q13 câu nào
             return reads
         base = {"history_id": self._opening["history_id"], "branch_id": self._opening["branch_id"],
                 "state_ref": book.head, "decision_id": decision_id}
@@ -702,8 +715,9 @@ def grade_deadlines(rows, T, head_T, seq_T):
     first, events = ledger[0], ledger[1:]
     _require(ledger[-1]["seq"] == seq_T and ledger[-1]["head"] == head_T
              and all(r["at"] <= T for r in events), "Vị trí khóa không khớp sổ")
-    known = {r["decision"].get("decision_id") for r in registered}
-    _require(all(r["payload"]["decision_id"] in known for r in events
+    # Quyết định của giờ sau T không được động tới kết quả tại T, kể cả khi mã của nó sai kiểu.
+    known = {_key(r["decision"]["decision_id"]) for r in registered if r["at"] <= T and "decision_id" in r["decision"]}
+    _require(all(_key(r["payload"]["decision_id"]) in known for r in events
                  if r["kind"] == "MESSAGE" and r["receipt"]["verdict"] != HALTED), "Thiếu dòng quyết định đã dùng")
     halted = any(r["receipt"]["verdict"] == HALTED for r in events)
     certified = [r for r in events if r["receipt"]["reason"] == "FEED_CERTIFIED"]
