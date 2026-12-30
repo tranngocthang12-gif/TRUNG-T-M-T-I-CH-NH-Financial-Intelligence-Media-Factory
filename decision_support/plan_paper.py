@@ -9,7 +9,7 @@ Hợp đồng: docs/hop_dong_gd1/G3b/QUY_PHAM_Q12_B3.md, khóa tại #148/822340
 * Tiền và giá so bằng Fraction. Giá giới hạn giữ nguyên từng ký tự.
 """
 
-from decision_support.state_paper import _is_count, _is_id, _is_lots, _is_price, _is_time, _number
+from decision_support.state_paper import _is_count, _is_id, _is_lots, _is_number, _is_price, _is_time, _number
 
 INPUT_INVALID, STATE_UNAVAILABLE = "Q07_INPUT_INVALID", "STATE_UNAVAILABLE"
 NO_ANSWER = {"deliverable_by": None, "buy_bound": None}
@@ -25,7 +25,8 @@ class PlanPaperError(ValueError):
 
 
 class ReadLinkError(Exception):
-    """Câu trả lời của Q13 thuộc nhánh, ảnh, quyết định hay lượng khác. Lớp riêng để G4 nhận ra và dừng chu kỳ."""
+    """Câu trả lời của Q13 sai khuôn, hoặc thuộc nhánh, ảnh, quyết định hay lượng khác. Lớp riêng để G4 nhận ra
+    và dừng chu kỳ. Q13 không trả lời thì không phải lỗi này."""
 
 
 def _require(condition, message):
@@ -180,7 +181,7 @@ def plan(state, decision, position, at, answers):
 
     `state` là `StatePaper.state()`, None khi không có ảnh đã xác nhận. `position` là vị trí trong
     `decision_schedule` của giờ đã đăng ký. `answers` là hai ô của `StatePaper.answer()`, ô null nghĩa là Q13
-    không trả lời.
+    không trả lời. `decision` là bản `StatePaper.decision()` trả ra, không phải bản người gọi tự giữ.
     """
     _require(state is None or (type(position) is int and 0 <= position < len(state["decision_schedule"])),
              "Vị trí ngoài lịch quyết định")
@@ -188,10 +189,8 @@ def plan(state, decision, position, at, answers):
     if error is not None:
         return {"reads": dict(NO_ANSWER), "message": None, "error": error}
 
-    asked, answer = _question(decision), None
-    if asked is not None and answers[asked] is not None:
-        answer = dict(answers[asked])
-        _check_answer(asked, answer, state, decision)
+    asked = _question(decision)
+    answer = None if asked is None else _read_answer(asked, answers, state, decision)
     if asked == "deliverable_by":
         outcome, reason, qty, left = _reduce(decision, state, position, answer)
     elif decision.get("voluntary_sell_qty") is not None:
@@ -214,16 +213,26 @@ def plan(state, decision, position, at, answers):
     return {"reads": {**NO_ANSWER, **({asked: answer} if asked else {})}, "message": message}
 
 
-def _check_answer(asked, answer, state, decision):
-    """Câu trả lời phải là của đúng nhánh, đúng ảnh, đúng quyết định và đúng lượng đang xét."""
+def _read_answer(asked, answers, state, decision):
+    """Bản sao câu trả lời, None khi Q13 không trả lời. Phải đúng khuôn `reads`, đúng nhánh, ảnh, quyết định và lượng."""
+    shaped = type(answers) is dict and answers.keys() == NO_ANSWER.keys()
+    if shaped and answers[asked] is None:
+        return None
     want = {"history_id": state["history_id"], "branch_id": state["branch_id"], "state_ref": state["head"],
             "decision_id": decision["decision_id"]}
     if asked == "deliverable_by":
         want.update(qty=decision["authorized_reduce_qty"], by=decision["by"])
+        found = {"status": lambda x: type(x) is str and x in ("ENOUGH", "SHORT", "UNCLEAR"),
+                 "S": _is_count, "due_by_qty": _is_count, "source_shortfall_qty": _is_count}
     else:
         want.update(qty=decision["buy"], limit_price=decision["limit_price"])
-    if any(type(answer.get(k)) is not type(v) or answer[k] != v for k, v in want.items()):
-        raise ReadLinkError("Câu trả lời của Q13 không thuộc quyết định này")
+        found = {"buy_bound": _is_number}
+    answer = answers[asked] if shaped else None
+    if not (type(answer) is dict and answer.keys() == want.keys() | found.keys()
+            and all(type(answer[k]) is type(v) and answer[k] == v for k, v in want.items())
+            and all(fits(answer[k]) for k, fits in found.items())):
+        raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc không thuộc quyết định này")
+    return dict(answer)
 
 
 def submit(paper, decision_id, event_id, at, answers=None):

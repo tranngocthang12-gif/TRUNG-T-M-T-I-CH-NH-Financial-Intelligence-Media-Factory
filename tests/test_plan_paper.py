@@ -377,7 +377,11 @@ OWN_MUTANTS = {
     "Bỏ riêng phép kiểm N khi không có trần": ("need_without_cap", [(NO_CAP, "if by is not None:")]),
     "M4 mã rỗng xét trước ảnh": ("m4", [("type(at) is str\n", 'type(at) is str and d["decision_id"] != ""\n')]),
     "M4 nhận mã rỗng": ("m4", [('_is_id(d["decision_id"]) and ', "")]),
-    "Nhận câu trả lời của việc khác": ("foreign_answer", [("        _check_answer(asked, answer, state, decision)\n", "")]),
+    "Nhận câu trả lời của việc khác": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v for k, v in want", "True for k, v in want")]),
+    "So câu trả lời không xét kiểu": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v", "answer[k] == v")]),
+    "Nhận câu trả lời sai khuôn": ("broken_answer", [("            and all(fits(answer[k]) for k, fits in found.items())", "")]),
+    "Nhận câu trả lời thừa hoặc thiếu khóa": ("broken_answer", [("answer.keys() == want.keys() | found.keys()", "answer.keys() >= want.keys()")]),
+    "Coi câu trả lời hỏng là không trả lời": ("broken_answer", [("    if shaped and answers[asked] is None:", "    if not shaped or type(answers[asked]) is not dict:")]),
 }
 
 
@@ -492,6 +496,51 @@ def extra_m4(pp, sp):
         paper, decision = start(sp, **changes)
         expect(outcome(pp, paper, name), "Q07_INPUT_INVALID")
         expect(pp.plan(None, decision, 0, D0, pp.NO_ANSWER)["error"], "STATE_UNAVAILABLE")
+
+
+def extra_broken_answer(pp, sp):
+    """Câu trả lời sai khuôn ở bất kỳ ô nào là ReadLinkError, không gửi gì. Ô null mới là Q13 không trả lời."""
+    deep, loop = 1, []
+    for _ in range(3000):
+        deep = [deep]
+    loop.append(loop)
+    junk = (5, -1, 1.5, True, "x", "", [], {}, [1], (), b"x", deep, loop, float("nan"))
+    for name, asked in (("C01", "buy_bound"), ("B01", "deliverable_by")):
+        paper, _ = start(sp, name)
+        good, before = paper.answer("D0", D0), paper.dump()
+        broken = [*junk, {}, {asked: good[asked]}, {**good, "note": None}]
+        broken += [{**good, asked: value} for value in junk]
+        broken += [{**good, asked: {**good[asked], "note": 1}}]
+        for key, right in good[asked].items():
+            broken.append({**good, asked: {k: v for k, v in good[asked].items() if k != key}})
+            broken += [{**good, asked: {**good[asked], key: value}} for value in (None, *junk)
+                       if not (type(value) is int and value >= 0 and type(right) is int and key in ("S", "due_by_qty", "source_shortfall_qty"))]
+        for answers in broken:
+            try:
+                pp.submit(paper, "D0", "E1", D0, answers)
+            except pp.ReadLinkError:
+                expect(paper.dump() == before, True)
+            else:
+                raise AssertionError(f"nhận câu trả lời hỏng: {answers!r:.200}")
+        expect(outcome(pp, paper), "BUY_WITHIN_CASH_BOUND" if name == "C01" else outcome(pp, start(sp, name)[0]))
+
+
+def extra_wrong_types_everywhere(pp, sp):
+    """Quyết định sai kiểu hay lồng sâu ở bất kỳ ô nào: dừng ở cửa một, sổ nạp lại trả như sổ đang chạy."""
+    deep = 1
+    for _ in range(30):
+        deep = [deep]
+    for name in ("C01", "B01"):
+        _, good = start(sp, name)
+        for key in (*good, "voluntary_sell_qty", "note"):
+            for value in (deep, {}, 1.5, True, "\ud83d\ude00" if key in ("buy", "cap", "authorized_reduce_qty", "voluntary_sell_qty", "info") else [None]):
+                paper, decision = start(sp, name, **{key: value})
+                asked = decision["decision_id"] if key == "decision_id" else "D0"
+                twin = sp.StatePaper.load(paper.dump())
+                got = pp.submit(paper, asked, "E1", D0)
+                expect([got["error"], pp.submit(twin, asked, "E1", D0)], ["Q07_INPUT_INVALID", got])
+                expect(twin.dump() == paper.dump(), True)
+                expect(pp.plan(None, paper.decision(asked)["decision"], 0, D0, pp.NO_ANSWER)["error"], "Q07_INPUT_INVALID")
 
 
 def extra_odd_text(pp, sp):
