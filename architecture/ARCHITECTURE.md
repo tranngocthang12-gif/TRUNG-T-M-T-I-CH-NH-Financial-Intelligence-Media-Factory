@@ -10,20 +10,30 @@ Mục tiêu là kiểm chứng liệu hệ thống giúp quyết định tốt h
 
 ### A.0. Đích Giai đoạn 1
 
-Theo [ADR-0069](adr/ADR-0069-dich-giai-doan-1.md). Đây là định nghĩa duy nhất của việc hoàn thành Giai đoạn 1 và thay mọi điều kiện kết thúc khác trong tệp này.
+Theo [ADR-0070](adr/ADR-0070-mot-ma-that-len-truoc.md) và [ADR-0069](adr/ADR-0069-dich-giai-doan-1.md). Đây là định nghĩa duy nhất của việc hoàn thành Giai đoạn 1 và thay mọi điều kiện kết thúc khác trong tệp này. Giai đoạn 1 xong khi cả hai phần đạt. Hai phần làm song song, không chờ nhau, một phần dừng thì phần kia vẫn đi.
 
-**Xong khi** nghiệm thu kỹ thuật ở ADR-0069 phụ lục C đạt: một lịch sử trên doanh nghiệp giả `SYNTH_ISS3` đi trọn Q05 → Q06 → Q07 → Q12 → Q13 → chứng từ và báo cáo mới → Q07 → Q12 → Q13 → Q14, trên một commit, và một thay đổi ngày thu tiền truyền đúng tới quyết định, kế hoạch, tài sản và xét lại.
+**Phần A, ưu tiên: phiếu mã thật (ADR-0070).** Một doanh nghiệp niêm yết thật, đi từ báo cáo gốc qua vĩ mô, vi mô, kinh nghiệm và giả thuyết đột phá tới giá trị và kết luận mua, giữ, bán hoặc chờ có điều kiện, gửi riêng Chủ sở hữu theo L-02.
+
+| Bước | Việc | Trạng thái ngày 30/12/2026 |
+|---|---|---|
+| A1 | Phiếu bản đầu, ghế khác hãng đối chiếu số, Chủ sở hữu đọc và nói dùng được. Hạn 10/01/2027 | Bắt đầu soạn |
+| A2 | Phần mềm `real_card.py` tính lại phiếu và từ chối khi thiếu căn cứ. Ngoại lệ hữu hạn của A.1, một mã, theo ADR-0070 §4. Hạn 31/01/2027 | Chờ A1 và lệnh BUILD riêng |
+| A3 | Xem lại phiếu khi có báo cáo quý IV/2026, giữ nguyên bản đầu. Hạn 20/02/2027 | Chờ báo cáo |
+
+**Phần B: phần mềm trên doanh nghiệp giả (ADR-0069).** Đạt khi nghiệm thu kỹ thuật ở ADR-0069 phụ lục C đạt: một lịch sử trên doanh nghiệp giả `SYNTH_ISS3` đi trọn Q05 → Q06 → Q07 → Q12 → Q13 → chứng từ và báo cáo mới → Q07 → Q12 → Q13 → Q14, trên một commit, và một thay đổi ngày thu tiền truyền đúng tới quyết định, kế hoạch, tài sản và xét lại.
 
 | Gói | Việc | Trạng thái ngày 30/12/2026 |
 |---|---|---|
-| G0 | Luật, ADR, đích | Trình gộp |
-| G2 | Q07 đọc lịch thu tiền, xuất khối giảm riêng, kiểm xong mới ghi, cắt lịch sử theo vị trí khóa. Thay [#232](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/232) | Chờ G0 |
-| G3a, G3b | Q13 ghi tài sản, Q12 lập kế hoạch, làm song song | Chờ G0 |
+| G0 | Luật, ADR, đích | Đã gộp, [#237](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/237) |
+| G2 | Q07 đọc lịch thu tiền, xuất khối giảm riêng, kiểm xong mới ghi, cắt lịch sử theo vị trí khóa. Thay [#232](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/232) | Đang viết hợp đồng kỹ thuật |
+| G3a, G3b | Q13 ghi tài sản, Q12 lập kế hoạch, làm song song | Đang viết hợp đồng kỹ thuật |
 | G4 | Ghép bốn mắt và nghiệm thu | Chờ G2, G3a, G3b |
 
-**Không thuộc đích này:** ba hồ sơ chọn từ đủ VN30 theo [ADR-0060](adr/ADR-0060-vn30-ba-ho-so-dai-han.md) (mốc riêng sau Giai đoạn 1, **chưa được nghiệm thu**), bộ giải U, Q11, Q15–Q18, câu hỏi Q10 mới, hồ sơ thật, danh mục Giai đoạn 2. Mỗi gói cần hợp đồng kỹ thuật đã khóa và lệnh BUILD riêng trên #148. Hết ngày 31/01/2027 giờ Việt Nam mà chưa đạt thì dừng và trình Chủ sở hữu.
+Mỗi gói cần hợp đồng kỹ thuật đã khóa và lệnh BUILD riêng trên #148. Hết ngày 31/01/2027 giờ Việt Nam mà phần B chưa đạt thì dừng phần B và trình Chủ sở hữu.
 
-Đạt đích này chỉ nói phần mềm chạy đúng trên một doanh nghiệp giả không vay nợ. Chưa dùng được cho hồ sơ thật.
+**Không thuộc đích này:** ba hồ sơ chọn từ đủ VN30 theo [ADR-0060](adr/ADR-0060-vn30-ba-ho-so-dai-han.md) (mốc sau, chỉ mở khi phần A đạt, **chưa được nghiệm thu**), bộ giải U, Q11, Q15–Q18, câu hỏi Q10 mới, bộ nối nguồn thật tự động, danh mục Giai đoạn 2.
+
+Đạt đích này nói rằng có một phiếu mã thật dùng được, đã xem lại một lần, và phần mềm chạy đúng trên một doanh nghiệp giả không vay nợ. Không nói dự án chọn cổ phiếu giỏi hơn thị trường.
 
 ### A.1. CURRENT — bản vẽ vận hành Q01–Q18 (21/12/2026)
 
