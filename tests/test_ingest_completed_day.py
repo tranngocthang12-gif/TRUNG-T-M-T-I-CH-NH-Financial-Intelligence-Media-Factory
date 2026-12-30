@@ -6,7 +6,7 @@ có giao dịch; mã chưa có dòng nào trong kho đang chạy thì không t�
 bảng có dù chỉ một ô ngày không đọc được thì bị từ chối cả bảng; mỗi lần chặn phải nêu ngày trong `errors`.
 Nguồn giá và sự kiện quyền là hàm giả, đồng hồ lô cố định, kho tạm riêng, dữ liệu bịa; không gọi mạng, không đụng kho thật.
 Chạy: python -m tests.test_ingest_completed_day"""
-import datetime, decimal, os, pathlib, random, shutil, sys, tempfile, types, yaml
+import datetime, decimal, os, pathlib, random, zoneinfo, shutil, sys, tempfile, types, yaml
 from unittest import mock
 home = pathlib.Path(tempfile.mkdtemp(prefix="ttc_ingest_completed_day_"))
 repo = pathlib.Path(__file__).resolve().parents[1]
@@ -325,7 +325,8 @@ def c17():                                             # hai dòng khác nhau ch
                     assert disk() == before and r["new_rows"] == 0, f"{tag}: {added(before)}"
                     whys = [w for w in ("giá hoặc khối lượng không hợp lệ", "hai dòng khác nhau") if blocked(r, "S00", "2026-12-11", w, "tới 2026-12-14") == 1]
                     assert len(whys) == 1 == len(r["errors"]) - (not alone) and (max(a, b) >= big or "khác nhau" in whys[0]), f"{tag}: {r['errors']}"
-    for day in ((61.0, big), (float(big), 300), (61.0, F53 - 1)):                # một dòng, từ trần trở lên: không ghi
+    for day in ((61.0, big), (float(big), 300), (61.0, F53 - 1), (61.0, big - 0.5), (big - 0.5, 300), (61.0, 999_999_999_999.9999), (999_999_999_999.9999, 300)):
+        # một dòng, trên trần 10^12 − 1: không ghi. 999999999999.9999 từng được ghi rồi đọc lại thành 10^12
         before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": day}); r = ingest(at)
         assert disk() == before and blocked(r, "S00", "2026-12-11", "không hợp lệ") == 1, f"{day}: {r['errors']}"
     for n in (big - 1, big - 2, 123_456_789_013, 4_221_402_277):                 # dưới trần: đúng từng đơn vị khi đọc lại kho, đứng riêng hay đi cùng mã khác
@@ -347,7 +348,7 @@ def c17():                                             # hai dòng khác nhau ch
                     if mate == "hỏng": FEED["yahoo"]["S01"]["date"] = pd.Series(["x"], dtype=object)
                     r = ingest(at); s = data.load_store(); got = s.loc[(s["ticker"] == "S00") & (s["date"] == "2026-12-11"), col].tolist()
                     assert got == [n] and len(r["errors"]) == (mate == "hỏng"), f"float32 {col} {n}, mã bên {mate}: đọc lại {got}, {r['errors']}"
-    for v, ok in (("300", 1), ("300.5", 1), (str(big - 1), 1), (str(big), 0), ("NaN", 0), ("sNaN", 0), ("Infinity", 0), ("-1", 0), ("1e400", 0)):
+    for v, ok in (("300", 1), ("300.5", 1), (str(big - 1), 1), (str(big), 0), ("999999999999.9998779296875", 0), ("999999999999.5", 0), ("NaN", 0), ("sNaN", 0), ("Infinity", 0), ("-1", 0), ("1e400", 0)):
         for col in ("volume", "close"):                # Decimal: hữu hạn và trong miền thì nhận
             before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0}); FEED["yahoo"]["S00"][col] = pd.Series([decimal.Decimal(v)], dtype=object)
             r = ingest(at); s = data.load_store(); got = s.loc[(s["ticker"] == "S00") & (s["date"] == "2026-12-11"), col].tolist()
@@ -357,7 +358,15 @@ def c17():                                             # hai dòng khác nhau ch
         seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0, "2026-12-14": 62.0})
         FEED["yahoo"]["S00"][col] = pd.Series([decimal.Decimal("300"), decimal.Decimal("sNaN")], dtype=object); r = ingest(at)
         assert r["new_rows"] == 1 and blocked(r, "S00", "2026-12-14", "không hợp lệ") == 1 == len(r["errors"]), f"sNaN ở {col} chỉ chặn dòng của nó: {r}"
-    for cells, text in (([None, float("nan")], None), ([decimal.Decimal("NaN")] * 2, None), (["x", "y"], "khong co gia dong cua"), (["x", None], "khong co gia dong cua")):
+        class Odd(int): __float__ = lambda self: None  # float() ném TypeError
+        for cell in (np.timedelta64("NaT"), np.timedelta64(51, "ns"), np.timedelta64(1, "D"), Odd(51)):          # thời lượng nằm dưới np.integer: không phải số
+            seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0, "2026-12-14": 62.0})
+            FEED["yahoo"]["S00"][col] = pd.Series([300, cell], dtype=object); r = ingest(at)
+            assert r["new_rows"] == 1 and blocked(r, "S00", "2026-12-14", "không hợp lệ") == 1 == len(r["errors"]), f"{cell!r} ở {col} chỉ chặn dòng của nó: {r}"
+            before = seed("2026-12-10"); FEED["yahoo"]["S00"] = two({"2026-12-11": 61.0}, {"2026-12-11": 61.0})
+            FEED["yahoo"]["S00"][col] = pd.Series([cell, 51], dtype=object); r = ingest(at)         # không được coi là trùng y hệt với số 51
+            assert disk() == before and blocked(r, "S00", "2026-12-11", "hai dòng khác nhau") == 1 == len(r["errors"]), f"{cell!r} và 51 ở {col}: {r}"
+    for cells, text in (([None, float("nan")], None), ([np.timedelta64("NaT")] * 2, None), ([decimal.Decimal("NaN")] * 2, None), (["x", "y"], "khong co gia dong cua"), (["x", None], "khong co gia dong cua")):
         before = seed("2026-12-10"); FEED["yahoo"]["S00"] = bars({"2026-12-11": 61.0, "2026-12-14": 62.0})
         FEED["yahoo"]["S00"]["close"] = pd.Series(cells, dtype=object); r = ingest(at)         # cả cột không có số: trống thì như không có dòng, có chữ thì là lỗi
         assert disk() == before and [text in e["error"] for e in r["errors"]] == [True] * (text is not None), f"close {cells}: {r['errors']}"
@@ -615,6 +624,17 @@ def c22():                                             # một ô ngày không �
             for shape in ({}, {"name": None}, {"name": "time"}, {"deep": 1}, {"deep": -1}):
                 start(); FEED["yahoo"]["S00"] = indexed(two(objs(*when)), **shape); r = ingest(at)
                 assert dates("S00") == [D, "2026-12-14"] and r["errors"] == [], f"chỉ mục {when!r}, {shape}: {dates('S00')}, {r['errors']}"
+        VN, table = "Asia/Ho_Chi_Minh", lambda cells: pd.DataFrame({"date": objs(*cells), "open": 61.0, "high": 61.0, "low": 61.0, "close": 61.0, "volume": 300})
+        utc, vn = (lambda x: T(x, tz="UTC")), (lambda x: T(x, tz=VN))
+        # hai ô cùng thời điểm, khác ngày ghi trên ô; bộ nhớ đệm của to_datetime (từ 51 ô) từng gộp chúng (B2 của bản chấm vòng 2)
+        for lot, ok in (([utc("2262-04-10 17:00"), vn("2262-04-11"), utc(D)], 0), ([utc("2026-12-10 17:00"), vn(D), utc("2026-12-14")], 0), ([vn(D), vn("2262-04-11"), vn("2026-12-14")], 0),
+                        ([vn(D), T(D, tz=zoneinfo.ZoneInfo(VN)), vn("2026-12-14")], 1), ([T(D), datetime.date(2026, 12, 11), D, "2026-12-14 15:00"], 1)):
+            for n in (3, 50, 51, 52):
+                for as_index in (False, True):
+                    start(); cells = lot[:1] * (n - len(lot) + 1) + lot[1:]; q = table(cells)
+                    FEED["yahoo"]["S00"] = q.drop(columns="date").set_axis(pd.Index(cells, dtype=object, name="Date")) if as_index else q
+                    r = ingest(at); tag = f"{lot!r}, {n} dòng, chỉ mục {as_index}"
+                    assert dates("S00") == ([D, "2026-12-14"] if ok else []) and blocked(r, "S00", "không đọc được ngày") == 1 - ok == len(r["errors"]), f"{tag}: {dates('S00')}, {r['errors']}"
         s = np.str_
         for cells, ok in (([s(D), s("2026-12-14")], 1), ([s(D), "2026-12-14 07:00:00"], 1), ([s(D), T("2026-12-14")], 1), ([s("11/12/2026"), s("2026-12-14")], 0)):
             for as_index in (False, True):             # chữ của numpy đọc như chữ thường

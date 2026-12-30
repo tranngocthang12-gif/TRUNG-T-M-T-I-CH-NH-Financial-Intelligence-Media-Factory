@@ -70,10 +70,13 @@ def append_rows(store, new):
     return allr.sort_values("observed_at").drop_duplicates(["date", "ticker"], keep="first")
 
 def _number(x):
-    """Mot o gia hay khoi luong -> float; nhan ca Decimal. bool, None, pd.NA, chu, so phuc, danh sach, so tran -> NaN (_accept_sessions chan)."""
+    """Mot o gia hay khoi luong -> float; nhan ca Decimal. bool, None, pd.NA, chu, so phuc, thoi luong, danh sach, so tran -> NaN
+    (_accept_sessions chan). np.timedelta64 nam duoi np.integer nen phai loai rieng."""
+    if isinstance(x, (bool, np.timedelta64)) or not isinstance(x, (int, float, Decimal, np.integer, np.floating)):
+        return np.nan
     try:
-        return float(x) if isinstance(x, (int, float, Decimal, np.integer, np.floating)) and not isinstance(x, bool) else np.nan
-    except (OverflowError, ValueError):         # ValueError: Decimal("sNaN")
+        return float(x)
+    except (OverflowError, TypeError, ValueError):         # ValueError: Decimal("sNaN")
         return np.nan
 
 _ISO_DAY = re.compile(r"\d{4}-\d\d-\d\d([T ]\d\d(:\d\d(:\d\d(\.\d+)?)?)?)?", re.ASCII)
@@ -81,14 +84,16 @@ _DAY_TYPE = dt.date     # ô ngày giờ thật: date, datetime, pd.Timestamp. n
 
 def _days(x):
     """Cột ngày → 0 giờ của ngày đó, kiểu datetime64[ns]; ô không đọc được → NaT. Ô chữ chỉ nhận YYYY-MM-DD, có hay không kèm giờ;
-    kèm múi giờ, dạng khác, số trần: không đoán. Cột lẫn ô có và không có múi giờ, ngày ngoài 1677-09-22..2262-04-10 (miền ns, bỏ ngày cuối
-    không trọn): không đọc được.
+    kèm múi giờ, dạng khác, số trần: không đoán. Cột có hai múi giờ, hay lẫn ô có và không có múi giờ, ngày ngoài 1677-09-22..2262-04-10
+    (miền ns, bỏ ngày cuối không trọn): không đọc được.
+    Xét từng ô thì lấy CHỮ của ngày ghi trên chính ô, không đưa giờ có múi vào to_datetime: bộ nhớ đệm của nó (từ 51 ô) gộp hai ô cùng thời
+    điểm nhưng khác ngày.
     Quy về giây trước khi cắt giờ: cắt giờ ngay trên kiểu ns ở sát biên thì số tràn âm thầm sang đầu kia."""
     if not (isinstance(x.dtype, (np.dtype, pd.DatetimeTZDtype)) and x.dtype.kind == "M"):      # cột ngày của Arrow cũng khai kind M: xét từng ô
-        x = pd.Series([str(v) if isinstance(v, str) else v for v in x], index=x.index, dtype=object)     # to_datetime không nhận np.str_
-        seen = [bool(_ISO_DAY.fullmatch(v)) if isinstance(v, str) else isinstance(v, _DAY_TYPE) and v == v for v in x]
-        zoned = {getattr(v, "tzinfo", None) is not None for v, ok in zip(x, seen) if ok}
-        x = pd.to_datetime(x.where(np.array(seen) & (len(zoned) < 2)), format="ISO8601", errors="coerce")
+        text = [str(v) if isinstance(v, str) and _ISO_DAY.fullmatch(v) else             # str: to_datetime không nhận np.str_
+                f"{v.year:04d}-{v.month:02d}-{v.day:02d}" if isinstance(v, _DAY_TYPE) and v == v else None for v in x]        # v == v: bỏ pd.NaT
+        zones = {str(getattr(v, "tzinfo", None)) for v, s in zip(x, text) if s}
+        x = pd.Series(pd.to_datetime(text if len(zones) < 2 else [None] * len(text), format="ISO8601", errors="coerce"), index=x.index)
     d = x.dt.tz_localize(None).astype("datetime64[s]").dt.normalize()
     return d.where((d >= pd.Timestamp("1677-09-22")) & (d < pd.Timestamp("2262-04-11"))).astype("datetime64[ns]")
 
@@ -169,8 +174,8 @@ def _unannounced_days():
     t = pd.read_csv(p, dtype=str, keep_default_na=False) if p.is_file() else pd.DataFrame()
     return set(pd.to_datetime(t.loc[t["source_id"] == UNANNOUNCED, "date"])) if "source_id" in t.columns else set()
 
-TOO_BIG = 10 ** 12  # không phiên HOSE nào có giá hay khối lượng lớn tới đây. Dưới mức này số nguyên đi trọn ingest → CSV → load_store không đổi;
-                    # sát 2^53 read_csv đọc lệch, từ 2^53 float64 ghép hai số khác nhau thành một, khóa trùng mâu thuẫn không còn thấy được
+TOP = 10 ** 12 - 1  # số lớn nhất được ghi; không phiên HOSE nào có giá hay khối lượng tới đây. Số nguyên tới mức này đi trọn ingest → CSV →
+                    # load_store không đổi; số lẻ trên mức này read_csv đọc thành 10^12; sát 2^53 đọc lệch, từ 2^53 float64 ghép hai số khác nhau
 
 def _accept_sessions(new, store):
     """Hai cổng trước khi ghi → (dòng được ghi, lỗi). Kho không ghi đè: ghi sai thì không tự sửa được, chưa ghi thì lượt sau
@@ -178,7 +183,7 @@ def _accept_sessions(new, store):
     1. Dòng khối lượng 0 có thể là dòng giữ chỗ (nguồn lặp giá phiên trước khi chưa có số của phiên). Chỉ ghi khi ngày đó đã có
        giao dịch, và nguồn đã trả cho chính mã đó một phiên muộn hơn có khối lượng > 0. Có giao dịch: một dòng khối lượng > 0 đã
        nằm trong kho hoặc được ghi ở chính lượt này; dòng bị chặn không làm bằng chứng. Mã ngừng giao dịch chờ tới khi giao dịch
-       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 10^12), khối lượng không nằm trong [0, 10^12), ngày trước
+       lại. Hai dòng khác nhau cho cùng (ngày, mã), giá không nằm trong (0, 10^12 − 1], khối lượng không nằm trong [0, 10^12 − 1], ngày trước
        data.start: không ghi, không làm bằng chứng.
     2. Mỗi mã chỉ được ghi các phiên nối liền sau mốc của mã, theo risk_gate.load_calendar. Phiên D chưa ghi được thì không ghi
        ngày nào sau D. Ngày CHUA_CO_THONG_BAO tính là phiên: dừng chờ lịch, không tự coi là ngày nghỉ. Mốc là ngày cuối của chính
@@ -194,7 +199,7 @@ def _accept_sessions(new, store):
     new = new.drop_duplicates(COLS)             # trùng y hệt: một dòng
     px, v, bad = new[["open", "high", "low", "close"]], new["volume"], {}          # bad: (mã, ngày) không dùng được → lý do
     early = new["date"] < pd.Timestamp(CFG["data"]["start"])
-    for mask, text in ((~((px > 0) & (px < TOO_BIG)).all(axis=1) | ~((v >= 0) & (v < TOO_BIG)), "giá hoặc khối lượng không hợp lệ"),
+    for mask, text in ((~((px > 0) & (px <= TOP)).all(axis=1) | ~((v >= 0) & (v <= TOP)), "giá hoặc khối lượng không hợp lệ"),
                        (new.duplicated(["ticker", "date"], keep=False), "nguồn trả hai dòng khác nhau"),
                        (early, "ngày trước data.start")):
         bad.update(dict.fromkeys(zip(new.loc[mask, "ticker"], new.loc[mask, "date"]), text))

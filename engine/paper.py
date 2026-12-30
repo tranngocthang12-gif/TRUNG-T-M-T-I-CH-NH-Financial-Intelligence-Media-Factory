@@ -110,7 +110,7 @@ def _refuse(buys, refused, side, d, px):
     for t in buys:
         refused.add(t)
         _append("paper/trades.csv", {"date": d, "mode": "PAPER", "asset": t, "side": side,
-                                     "quantity": 0, "price": round(float(px[t]), 2), "fees": 0})
+                                     "quantity": 0, "price": round(float(px[t]), 2) if pd.notna(px.get(t)) else 0, "fees": 0})
     return []
 
 def _dd_state(st, P):
@@ -354,13 +354,12 @@ def run(as_of, close, preds_today, reg, udates, events=None, frozen=False):
                                          "price": round(p, 2), "fees": round(cost, 0)})
         unpriced = [t for t in unpriced if t in st["positions"]]        # thanh lý đã bán hết: phiên này vẫn định giá được
         nav = np.nan if unpriced else st["cash"] + sum(s * px[t] for t, s in st["positions"].items())
-        buys = [t for t in target if t not in st["positions"] and pd.notna(px.get(t))]
+        buys = [t for t in target if t not in st["positions"]]
         per = nav / max(1, len(target)) * 0.995
         refused = set()
-        if buys and st.get("risk_lock"):    # R1b: khóa sụt giảm còn: không mua mã nào, không cần xét cổng R1a
+        if st.get("risk_lock"):     # R1b: khóa sụt giảm còn: không mua mã nào, không cần xét cổng R1a; mã bảng không còn giá cũng ghi
             buys = _refuse(buys, refused, "UNFILLED_RISK_LOCK", d, px)
-        if unpriced:                        # không có NAV thì không mua; lệnh mua chờ giữ lại (đang khóa thì đã từ chối ở trên)
-            buys = []
+        buys = [t for t in buys if pd.notna(px.get(t)) and not unpriced]      # không có NAV thì không mua: lệnh chờ giữ lại
         if buys:        # R1a: lệnh mua chờ qua lại cổng ở chính phiên khớp, sau lệnh bán, với mọi vị thế còn lại
             g = risk_gate.check(target, {"nav": nav, "positions": st["positions"]},
                                 _market(as_of, list(target) + list(st["positions"]), px, frozen), lim)
