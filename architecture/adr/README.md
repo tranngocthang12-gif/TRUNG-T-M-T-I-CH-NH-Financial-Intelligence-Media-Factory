@@ -94,5 +94,6 @@ ADR-0030 chỉ thay phạm vi được liệt kê cho làn `decision_support`; h
 | [ADR-0064](ADR-0064-mot-lich-su-quyet-dinh-ke-hoach-tai-san.md) | Một lịch sử giả lập đi trọn quyết định, kế hoạch, tài sản và xét lại, chia năm gói | PROPOSED · DESIGN ONLY · NO BUILD |
 | [ADR-0065](ADR-0065-rut-va-dinh-chinh-gia-quan-sat-sai.md) | Cách ly 597 dòng giá quan sát sai, thu hồi số đang công bố, khóa bốn cửa dùng giá; giữ nguyên kho gốc | PROPOSED · DESIGN ONLY · NOT IMPLEMENTED |
 | [ADR-0069](ADR-0069-dich-giai-doan-1.md) | Đích, phạm vi và hạn dừng của Giai đoạn 1: bốn mắt Q07, Q12, Q13, Q14 trên một lịch sử giả lập, tách VN30 thành mốc sau. Thay dự thảo ADR-0068 đã đóng ở [#236](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/236) | PROPOSED · DESIGN ONLY · NO BUILD |
+| [ADR-0070](ADR-0070-mot-ma-that-len-truoc.md) | Đưa một cổ phiếu thật lên trước trong Giai đoạn 1: phiếu tám ô, ba bước A1–A3, song song bốn gói của ADR-0069 | PROPOSED · NOT IMPLEMENTED · NOT VALIDATED |
 
 B.6 trong [ARCHITECTURE.md](../ARCHITECTURE.md) đã gộp thiết kế tư vấn qua [#197](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/197) (merge `545c3d23`), DESIGN_ONLY / NOT_IMPLEMENTED / NOT_VALIDATED; không phải ADR mới hay năng lực native. Trạng thái thực thi hiện hành xem A.1.
