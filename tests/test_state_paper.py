@@ -931,7 +931,9 @@ class StoreTests(unittest.TestCase):
         paper = state_paper.StatePaper.open(opening, rules, decisions)
         receipt = paper.apply("MESSAGE", "E1", T("09:05:00"), payload)
         want = deepcopy([paper.rows(), paper.state(), paper.snapshot(T("09:05:00"))])
-        for thing in (opening, rules, decisions[0], payload["message"], receipt, paper.rows()[0], paper.state()["balances"]):
+        state = paper.state()
+        for thing in (opening, rules, decisions[0], payload["message"], receipt, paper.rows()[0], state["balances"],
+                      state["markets"]["M0"], state["decision_schedule"], state["match_windows"][0]):
             thing.clear()
         self.assertEqual([paper.rows(), paper.state(), paper.snapshot(T("09:05:00"))], want)
         self.assertEqual(state_paper.StatePaper.load(paper.dump()).rows(), want[0])
@@ -975,7 +977,33 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(first["controls"], {"real_case_authorized": False, "execution_available": False,
                                              "actual_executable_quantity": 0})
         self.assertNotIn(b"NAV", self.data)
-        self.assertEqual(set(paper.state()), {"head", "seq", "balances", "pending_buys", "feed_complete_through"})
+        state, opening, rules = paper.state(), first["opening"], first["rules"]
+        self.assertEqual(set(state), {
+            "history_id", "branch_id", "rule_id", "lot_shares", "decision_schedule", "match_windows", "markets",
+            "head", "seq", "balances", "pending_buys", "feed_complete_through"})
+        self.assertEqual({k: state[k] for k in ("history_id", "branch_id", "decision_schedule", "markets")},
+                         {k: opening[k] for k in ("history_id", "branch_id", "decision_schedule", "markets")})
+        self.assertEqual((state["rule_id"], state["lot_shares"], state["match_windows"]),
+                         (rules["rule_id"], rules["lot_shares"], rules["match_calendars"][opening["match_calendar"]]))
+
+    def test_registered_decision_is_found_by_exact_id(self):
+        opening, rules, (d0,) = base()
+        first, second = (slot["at"] for slot in opening["decision_schedule"])
+        paper = state_paper.StatePaper.open(opening, rules)
+        self.assertIsNone(paper.decision("D0"))
+        paper.register({**d0, "decision_id": 1}, first)
+        paper.register(d0, second)
+        before = paper.dump()
+        self.assertEqual(paper.decision(1), {"at": first, "decision": {**d0, "decision_id": 1}})
+        self.assertEqual(paper.decision("D0"), {"at": second, "decision": d0})
+        for name in ("1", 1.0, True, None, [], {}, "D1"):
+            self.assertIsNone(paper.decision(name))
+        paper.decision("D0")["decision"].clear()
+        paper.state()["markets"].clear()
+        self.assertEqual(paper.decision("D0")["decision"], d0)
+        self.assertEqual(paper.state()["markets"], opening["markets"])
+        self.assertEqual(paper.dump(), before)
+        self.assertEqual(state_paper.StatePaper.load(before).decision(1), paper.decision(1))
 
     def test_bad_openings(self):
         def change(path, value):

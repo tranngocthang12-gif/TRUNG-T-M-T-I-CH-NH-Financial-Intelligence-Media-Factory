@@ -633,11 +633,25 @@ class StatePaper:
         return {**book.balances(), "Q": book.Q, "S": book.S, "cash_available": _text(book.cash)}
 
     def state(self):
-        """Bản chụp cho Q12. `head` là `state_ref`. Khoản mua đang chờ có `due_at` null khi hạn chưa biết."""
-        book = self._book
-        return {"head": book.head, "seq": book.seq, "balances": self._read_balances(),
+        """Bản chụp cho Q12. `head` là `state_ref`. Khoản mua đang chờ có `due_at` null khi hạn chưa biết.
+
+        Kèm phần cố định của nhánh mà Q12 cần: mã nhánh và quy tắc, lô, lịch, cửa khớp, ảnh giá.
+        """
+        book, opening = self._book, self._opening
+        fixed = {"history_id": opening["history_id"], "branch_id": opening["branch_id"],
+                 "rule_id": self._rules["rule_id"], "lot_shares": self._lot,
+                 "decision_schedule": opening["decision_schedule"], "match_windows": self._windows,
+                 "markets": opening["markets"]}
+        return {**deepcopy(fixed), "head": book.head, "seq": book.seq, "balances": self._read_balances(),
                 "pending_buys": [{k: f[k] for k in ("fill_id", "qty", "due_at")} for f in book.owed("BUY")],
                 "feed_complete_through": book.feed}
+
+    def decision(self, decision_id):
+        """Quyết định đã đăng ký dưới mã này, kèm giờ của nó, hoặc None. Mã sai kiểu vẫn tìm được: 7 khác "7"."""
+        for at, kept in self._registered.items():
+            if "decision_id" in kept and type(kept["decision_id"]) is type(decision_id) and kept["decision_id"] == decision_id:
+                return {"at": at, "decision": deepcopy(kept)}
+        return None
 
     def answer(self, decision_id, at):
         """Hai ô `reads` (C7). Có N dương thì hỏi `deliverable_by`, có `buy` thì hỏi `buy_bound`."""
