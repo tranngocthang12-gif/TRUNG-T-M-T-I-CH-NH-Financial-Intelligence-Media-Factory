@@ -32,7 +32,7 @@ Hợp đồng kỹ thuật chi tiết hóa mười điều này, không được
 3. **Đủ tiền từng ngày.** Theo chứng từ đã khóa và trong từng kịch bản, doanh nghiệp thiếu tiền ở bất kỳ ngày nào từ sau quyết định tới hết kỳ dự báo thì cấm tăng, dù khoản phải thu đã dời hay chưa. Khoản thu tới sau không che được ngày đã thiếu.
 4. **Chứng cứ hỏng thì cấm tăng.** Chứng từ về khoản phải thu, tiền hoặc nợ bị thiếu, bị rút, mâu thuẫn hay sai liên kết thì cấm tăng. Việc ấy không đổi tài sản, không hoãn tất toán nghĩa vụ cũ, không chặn giảm rủi ro có căn cứ riêng.
 5. **Nghiệm ngược chỉ để ghi.** Vẫn tính và ghi đúng trạng thái, không là điều kiện mua hay bán.
-6. **Hai loại giảm.** Vượt hạn mức hoặc luận điểm bị bác là giảm bắt buộc, có trần và hạn khóa trước. Hết dư địa giá trị là bán tự nguyện, không có hạn. Nhiều căn cứ bắt buộc thì theo trần chặt nhất, và từng căn cứ vẫn được ghi và chấm riêng.
+6. **Hai loại giảm.** Vượt hạn mức hoặc luận điểm bị bác là giảm bắt buộc, có trần và hạn khóa trước. Hết dư địa giá trị là bán tự nguyện, không có hạn. Mỗi quyết định được đăng ký đúng một hạn giảm, chỉ dùng khi có căn cứ bắt buộc và chung cho mọi căn cứ ấy, khóa trước quyết định đầu tiên. Bản đăng ký mang hai hạn cho một quyết định thì bị bác lúc khóa. Q07 gửi trần nhỏ nhất cùng hạn ấy và ghi đủ từng căn cứ kèm trần của nó. Q14 chấm riêng từng căn cứ.
 7. **Một nơi ghi tài sản, một lần dùng.** Chỉ Q13 đổi tài sản. Vị thế, tiền và tổng tài sản gửi Q07 lấy từ Q13, không nhập tay. Mỗi quyết định dùng tối đa một lần, mỗi nghĩa vụ tất toán đúng một lần.
 8. **Kiểm xong mới ghi.** Lượt bị từ chối ở bước kiểm tra không để lại bản ghi dở. Bản ghi từ chối hợp lệ vẫn được ghi như hiện nay.
 9. **Chấm đúng hạn.** Q14 chỉ đọc lịch sử tới vị trí đã khóa và chấm mọi yêu cầu giảm bắt buộc tại đúng hạn. Giảm trễ là quá hạn, dù cuối kỳ cùng vị thế.
@@ -40,11 +40,11 @@ Hợp đồng kỹ thuật chi tiết hóa mười điều này, không được
 
 ## 4. Ngân sách, dừng, hoàn tác
 
-- Mỗi gói tối đa ba vòng chấm L-09, tính cả sửa sau nghiệm thu, cộng dồn qua mọi PR, nhánh, tác giả và cách chia việc. Hết vòng thì gói dừng, và một gói dừng thì cả bốn gói dừng, báo Chủ sở hữu.
+- Mỗi gói tối đa ba vòng chấm L-09, tính cả sửa sau nghiệm thu, cộng dồn qua mọi PR, nhánh, tác giả và cách chia việc. Hết vòng mà chưa đạt thì gói dừng, và một gói dừng thì cả bốn gói dừng, báo Chủ sở hữu.
 - Hết ngày 12/01/2027 mà G2 chưa gộp thì báo Chủ sở hữu nguyên nhân và ngày dự kiến mới.
 - Hết ngày 31/01/2027 giờ Việt Nam mà chưa công bố đủ kết quả đạt và nhật ký thì dừng, trình Chủ sở hữu một trang: đã có gì, vướng đâu, nên tiếp tục hay không.
 - Trong thời gian này không mở ADR hay gói khác, trừ lỗi làm hỏng `main` và nghĩa vụ có hạn ([ADR-0026](ADR-0026-cong-bang-chung-va-thu-gon.md), NL07).
-- Hoàn tác từng gói bằng PR đảo riêng. Không sửa dấu hay bản ghi cũ. Đảo ADR này thì đảo cùng đoạn LAWS, ARCHITECTURE A.0 và đoạn trỏ ở BOOT.
+- Hoàn tác từng gói bằng PR đảo riêng. Không sửa dấu hay bản ghi cũ. Đảo ADR này thì đảo cùng đoạn LAWS, ARCHITECTURE A.0, đoạn trỏ ở BOOT và dòng ADR-0069 ở chỉ mục.
 
 ## 5. Không chứng minh điều gì
 
@@ -59,15 +59,15 @@ Giữ `real_case_authorized=false`, `execution_available=false`, `actual_executa
 Chưa khóa hợp đồng của gói nào thì chưa có lệnh BUILD cho gói ấy. *Quy tắc* là một công thức, một ngưỡng hoặc một lý do từ chối làm đổi hành động, lượng, tiền, quyền hay trạng thái. Hợp đồng được khóa khi đủ sáu điều.
 
 1. Mỗi quy tắc có công thức, đơn vị, thứ tự kiểm và lý do trả về.
-2. Mỗi quy tắc có một cặp ca chỉ khác một đầu vào, sát hai bên chỗ kết quả phải đổi, không cổng nào khác che kết quả. Quy tắc áp trên một khoảng thời gian hay một danh sách thì có ca vi phạm chỉ ở phần tử đầu, chỉ ở phần tử giữa và chỉ ở phần tử cuối.
+2. Mỗi quy tắc có một cặp ca chỉ khác một đầu vào, sát hai bên chỗ kết quả phải đổi, không cổng nào khác che kết quả. Quy tắc luôn đứng sau một cổng khác thì thử thẳng ở hàm của nó. Quy tắc áp trên một khoảng thời gian hay một danh sách thì có ca vi phạm chỉ ở phần tử đầu, chỉ ở phần tử giữa và chỉ ở phần tử cuối. Miền chỉ cho dưới ba phần tử thì thử riêng từng vị trí có thể có và dẫn căn cứ của giới hạn ấy, không tạo phần tử ngoài hợp đồng.
 3. Mỗi quy tắc có một bản sai bỏ đúng quy tắc ấy, và bộ ca làm bản sai trượt.
-4. Mọi phản ví dụ bằng số trong bốn bản chấm ở PR #236 là ca bắt buộc của gói liên quan.
+4. Mọi phản ví dụ bằng số trong các bản chấm ở PR #236 và ở PR của ADR này là ca bắt buộc của gói liên quan. Mọi quy tắc, ví dụ và bản sai ở §2 và §5 của [dự thảo ADR-0068 bản cuối](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/blob/41db50a/architecture/adr/ADR-0068-hoan-thanh-giai-doan-1.md) là danh mục phải xét hết. Hợp đồng bỏ hay đổi mục nào thì ghi tên mục ấy và lý do. Dự thảo ấy tự nó không có hiệu lực.
 5. Người viết hợp đồng và ít nhất một ghế khác tính riêng mọi đáp số. So bằng máy, lệch 0. Cả hai không viết mã.
 6. Không điều nào trái §3, §4, phụ lục B, phụ lục C. Người chấm L-09 của gói kiểm cả điều này.
 
-Q12, Q13 lấy nền là giao diện đã khóa ([#148/8179998568](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-8179998568), biên nhận [#148/8182941913](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-8182941913)) và phụ lục bán tự nguyện. Không đổi chữ đã khóa, trừ trường hợp ở đoạn sau, chỉ bổ sung ca cho đủ điều 2 và 3.
+Q12, Q13 lấy nền là giao diện đã khóa ([#148/8179998568](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-8179998568), biên nhận [#148/8182941913](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-8182941913)) và phụ lục bán tự nguyện, phụ lục này phải khóa trên #148 và được dẫn đúng bản trước lệnh BUILD của G3a, G3b. Không đổi chữ đã khóa, trừ trường hợp ở đoạn sau, chỉ bổ sung ca cho đủ điều 2, 3 và 4.
 
-Mỗi hợp đồng tối đa ba bản, tính từ khi ADR này có hiệu lực. Sau khi khóa chỉ sửa khi có lỗi số học hoặc hai cách hiểu, sửa thì tính lại mọi ca và tính vào ba bản ấy. Hết ba bản thì gói dừng, báo Chủ sở hữu. Đề nghiệm thu đã khóa thì hợp đồng không sửa nữa, lỗi hợp đồng lộ ra sau đó xử như đề hỏng.
+Mỗi hợp đồng tối đa ba bản, tính từ khi ADR này có hiệu lực. Sau khi khóa chỉ sửa khi có lỗi số học hoặc hai cách hiểu, sửa thì tính lại mọi ca và tính vào ba bản ấy. Hết ba bản mà chưa khóa được hoặc còn phải sửa thì gói dừng, báo Chủ sở hữu. Đề nghiệm thu đã khóa thì hợp đồng không sửa nữa, lỗi hợp đồng lộ ra sau đó xử như đề hỏng.
 
 | Gói | Trần tệp trong `decision_support/` và `tests/` |
 |---|---|
@@ -100,8 +100,8 @@ Ngoại lệ của [ADR-0064](ADR-0064-mot-lich-su-quyet-dinh-ke-hoach-tai-san.m
 Chạy ở tiến trình mới, trên một commit, một môi trường, một bộ dấu, sau khi cả bốn gói đã gộp. Đạt khi cả phần công khai và phần kín đạt.
 
 1. **Phần công khai.** Mọi ca của bốn hợp đồng đạt, mọi bản sai của chúng trượt.
-2. **Phần kín.** Sau khi bốn hợp đồng đã khóa và trước khi viết mã G4, GPT4 khóa cùng lúc: đề 1, đề 2 tương đương, một đề dự phòng, đáp số từng trường, máy chấm. Công bố dấu băm và thứ tự dùng. Không đổi sau đó. Đề và đáp số không gửi cho người viết mã hay điều phối trước khi chạy.
-3. Mỗi đề có bốn cặp lịch sử, hai nhánh chỉ khác một đầu vào: ngày thu làm đổi mua hay giữ; ngày thu làm đổi giữ hay bán tự nguyện; ngày thu khác nhau mà một cổng khác chặn nên hành động như nhau; bán nốt trước hay sau hạn. Ở hai cặp đầu, mọi cổng khác thông ở cả hai nhánh, kể cả phép kiểm đủ tiền.
-4. Mỗi đề có, cho từng điều ở §3, ít nhất một cặp ca theo điều 2 của phụ lục A với số khác ca công khai, kể cả vi phạm chỉ ở đầu, chỉ ở giữa và chỉ ở cuối khi điều ấy áp trên một khoảng thời gian hay một danh sách. Riêng điều 5 cần cặp có trạng thái nghiệm ngược khác nhau mà hành động như nhau, riêng điều 10 so với kết quả của nền `600c19e`. Cặp ca được nhỏ hơn một lịch sử. Trước khi khóa, máy chấm phải cho một bản đúng đạt và làm trượt ít nhất một bản sai bỏ đúng từng điều.
+2. **Phần kín.** Sau khi bốn hợp đồng đã khóa và G2, G3a, G3b đã gộp, trước khi viết mã G4, GPT4 khóa cùng lúc: đề 1, đề 2 tương đương, một đề dự phòng, đáp số từng trường, máy chấm. Công bố dấu băm và thứ tự dùng. Không đổi sau đó. Đáp số tính từ hợp đồng, không lấy từ đầu ra của mã. Đề và đáp số không gửi cho người viết mã hay điều phối trước khi chạy.
+3. Mỗi đề có bốn cặp lịch sử, hai nhánh chỉ khác một đầu vào: ngày thu làm đổi mua hay giữ; ngày thu làm đổi giữ hay bán tự nguyện; ngày thu khác nhau mà một cổng khác chặn nên hành động như nhau; bán nốt trước hay sau hạn. Ở hai cặp đầu, mọi cổng khác thông ở cả hai nhánh, kể cả phép kiểm đủ tiền. Ở cặp đầu, nhánh mua phải có ít nhất một lần khớp tăng, nên vị thế hai nhánh khác nhau.
+4. Mỗi đề có, cho từng điều ở §3, ít nhất một cặp ca theo điều 2 của phụ lục A với số khác ca công khai, kể cả vi phạm theo từng vị trí như điều 2 ấy quy định. Riêng điều 5 cần cặp có trạng thái nghiệm ngược khác nhau mà hành động như nhau, riêng điều 10 so với kết quả của nền `600c19e`. Cặp ca được nhỏ hơn một lịch sử. Trước khi khóa, máy chấm phải cho một bản đúng đạt và làm trượt ít nhất một bản sai bỏ đúng từng điều.
 5. Đề 1 chạy một lần. Trượt thật thì sửa một lần qua L-09, rồi chạy đề 2 một lần. Trượt nữa thì dừng. Mọi ca hợp lệ đã lộ, kể cả từ đề hỏng, thành hồi quy bắt buộc và phải đạt trước khi mở đề kế.
 6. Đề hỏng khi ghế không viết mã, không giữ đề, không điều phối chứng minh không hành vi nào thỏa đề ấy. Đề dự phòng thay đúng vị trí đề hỏng, tối đa một lần. Không còn đề dùng được thì dừng. Ứng viên sai ở chỗ không liên quan lỗi đề thì vẫn là trượt thật và mất lượt. Biên nhận ghi mọi lần chạy.
