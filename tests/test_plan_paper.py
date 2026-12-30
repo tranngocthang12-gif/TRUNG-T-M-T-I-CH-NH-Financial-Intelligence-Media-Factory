@@ -494,6 +494,16 @@ def extra_m4(pp, sp):
         expect(pp.plan(None, decision, 0, D0, pp.NO_ANSWER)["error"], "STATE_UNAVAILABLE")
 
 
+def extra_odd_text(pp, sp):
+    """K8: mã có cặp thay thế tách đôi thì hỏi, lập và gửi vẫn khớp nhau, viết tách hay viết liền đều như một."""
+    for name in ("C01", "B01"):
+        made = []
+        for asked in ("D\ud83d\ude00", "D\U0001f600"):
+            made.append(pp.submit(start(sp, name, decision_id="D\ud83d\ude00")[0], asked, "E" + asked, D0))
+            expect([made[-1]["message"]["decision_id"], made[-1]["receipt"]["committed"]], ["D\U0001f600", True])
+        expect(made[0], made[1])
+
+
 def extra_need_without_cap(pp, sp):
     """N dương không có trần, đủ giá: chỉ phép kiểm liên kết với `cap` chặn được."""
     expect(outcome(pp, start(sp, "E10", limit_price="10000")[0]), "Q07_INPUT_INVALID")
