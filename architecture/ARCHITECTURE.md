@@ -8,6 +8,22 @@ Tệp này là bản kiến trúc hợp nhất duy nhất. Phần B mô tả là
 
 Mục tiêu là kiểm chứng liệu hệ thống giúp quyết định tốt hơn một AI độc lập có ngân sách và dữ kiện tương xứng. Chưa có kết quả chứng minh ưu thế đầu tư, chưa có quyền gọi hệ thống là vượt mọi con người, không có tuyên bố lợi nhuận bảo đảm hoặc tính mới toàn cầu. Phản biện đa tác tử là công cụ tìm lỗi; số tác tử và khác biệt thương hiệu không đo được kỹ năng đầu tư.
 
+### A.0. Đích Giai đoạn 1
+
+Theo [ADR-0068](adr/ADR-0068-hoan-thanh-giai-doan-1.md). Đây là định nghĩa duy nhất của việc hoàn thành Giai đoạn 1 và thay mọi điều kiện kết thúc khác trong tệp này.
+
+**Xong khi** nghiệm thu kỹ thuật ở ADR-0068 §5 đạt: một lịch sử trên doanh nghiệp giả `SYNTH_ISS3` đi trọn Q05 → Q06 → Q07 → Q12 → Q13 → chứng từ và báo cáo mới → Q07 → Q12 → Q13 → Q14, trên một commit, và một thay đổi ngày thu tiền truyền đúng tới quyết định, kế hoạch, tài sản và xét lại.
+
+| Gói | Việc | Trạng thái ngày 30/12/2026 |
+|---|---|---|
+| G0 | Luật, ADR, đích | Trình gộp |
+| G1 | Thứ tự ghi của Q07, [#232](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/pull/232) nguyên byte, chấm lại một lần. Gộp hay đóng thì các gói sau vẫn làm tiếp | Chờ G0 |
+| G2 | Q07 đọc lịch thu tiền, xuất khối giảm riêng, cắt lịch sử theo vị trí khóa | Chờ G1 gộp hoặc đóng |
+| G3a, G3b | Q13 ghi tài sản, Q12 lập kế hoạch, làm song song | Chờ G0 |
+| G4 | Ghép bốn mắt và nghiệm thu | Chờ các gói trên |
+
+**Không thuộc đích này:** ba hồ sơ chọn từ đủ VN30 theo [ADR-0060](adr/ADR-0060-vn30-ba-ho-so-dai-han.md) (mốc riêng sau Giai đoạn 1, **chưa được nghiệm thu**), bộ giải U, Q11, Q15–Q18, câu hỏi Q10 mới, hồ sơ thật, danh mục Giai đoạn 2. Mỗi gói vẫn cần lệnh BUILD riêng trên #148. Hết ngày 31/01/2027 giờ Việt Nam mà chưa đạt thì dừng và trình Chủ sở hữu.
+
 ### A.1. CURRENT — bản vẽ vận hành Q01–Q18 (21/12/2026)
 
 Nền [9ba9fa1e](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/commit/9ba9fa1e477d74a697ae75ce01c97d382b11d09f), cây `905a506785ed7991a2c5f2c661f3b2f6eff0f62a`, [Tests trên main](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/actions/runs/50786480613) đạt. Kiểm mọi thay đổi sau đó trên main, PR và [hàng đợi #148](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148). Lệnh gần nhất tại mốc này là [#148/7885478260](https://github.com/tranngocthang12-gif/TRUNG-T-M-T-I-CH-NH-Financial-Intelligence-Media-Factory/issues/148#issuecomment-7885478260), chỉ cho một lượt A1 trên `e3e63486`. Không mang quyền ấy sang nền mới. Tra [chỉ mục ADR](adr/README.md), [luật](../governance/LAWS.md), [trạng thái vận hành](../state/PROJECT_STATE.yaml), [quyền giấy](../governance/DECISION_POLICY.yaml) và [khóa an toàn](../governance/SAFETY_STATE.yaml). [13 mục kỹ thuật](../state/DECISION_CAPABILITIES.yaml) gồm cả lệnh thật bị khóa, khác 12 năng lực mục tiêu. Đánh giá ngày 08/12 và L-09 của #147 giữ nguyên phạm vi. Mốc lịch sử phần B/C và các nhãn lúc soạn không thay thế biên nhận mới. Bảng này không cấp quyền hay nâng hạng.
