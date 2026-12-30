@@ -360,7 +360,7 @@ MUTANTS = {
 MUTANTS["P41"] = MUTANTS["P24"]  # cùng một chỗ trong mã, hợp đồng đòi bắt ở đường bán tự nguyện
 MUTANTS = {f"{rule}.{side}": edits for rule, pair in sorted(MUTANTS.items()) for side, edits in zip("AB", pair)}
 
-# Bản sai ở nơi gọi mà lệnh 172 nêu riêng, và các cách đọc M1–M4. Tên -> (ca hoặc ca thêm phải bắt, các lần thay chữ).
+# Bản sai ở nơi gọi mà lệnh 172 nêu riêng, và các cách đọc M1–M5. Tên -> (ca hoặc ca thêm phải bắt, các lần thay chữ).
 OWN_MUTANTS = {
     "Bỏ lời gọi sang Q13": ("C01", [(SEND, "    receipt = None\n")]),
     "Bỏ qua câu trả lời": ("C01", [("            answers = paper.answer(decision_id, at)\n", "            paper.answer(decision_id, at)\n")]),
@@ -377,6 +377,8 @@ OWN_MUTANTS = {
     "Bỏ riêng phép kiểm N khi không có trần": ("need_without_cap", [(NO_CAP, "if by is not None:")]),
     "M4 mã rỗng xét trước ảnh": ("m4", [("type(at) is str\n", 'type(at) is str and d["decision_id"] != ""\n')]),
     "M4 nhận mã rỗng": ("m4", [('_is_id(d["decision_id"]) and ', "")]),
+    "M5 thấy quyết định trước giờ": ("m5", [(' and not (_is_time(at) and at < found["at"])', "")]),
+    "M5 không thấy quyết định đúng giờ": ("m5", [('(_is_time(at) and at < found', '(_is_time(at) and at <= found')]),
     "Nhận câu trả lời của việc khác": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v for k, v in want", "True for k, v in want")]),
     "So câu trả lời không xét kiểu": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v", "answer[k] == v")]),
     "Nhận câu trả lời sai khuôn": ("broken_answer", [("            and all(fits(answer[k]) for k, fits in found.items())", "")]),
@@ -431,7 +433,7 @@ def caught_at(name):
     return None
 
 
-# --- Ca thêm: M1–M4, K7, câu trả lời của việc khác -------------------------------------------------
+# --- Ca thêm: M1–M5, K7, câu trả lời của việc khác -------------------------------------------------
 
 def expect(got, want):
     if not same(got, want):
@@ -551,6 +553,32 @@ def extra_odd_text(pp, sp):
             made.append(pp.submit(start(sp, name, decision_id="D\ud83d\ude00")[0], asked, "E" + asked, D0))
             expect([made[-1]["message"]["decision_id"], made[-1]["receipt"]["committed"]], ["D\U0001f600", True])
         expect(made[0], made[1])
+
+
+def extra_m5(pp, sp):
+    """Gửi D1 trước giờ đã đăng ký một giây: như chưa có, dù mở trọn danh sách hay đăng ký dần. Muộn hơn thì Q12 báo lỗi."""
+    rules, case = find("C01")
+    slot = case["opening"]["decision_schedule"][1]["at"]
+    expect(slot, D1)
+    first = {**case["q07_decisions"][0], "decision_id": "D0"}
+    later = {**first, "decision_id": "D1", "intent_expires_at": case["opening"]["decision_schedule"][1]["intent_expires_at"]}
+    full = sp.StatePaper.open(case["opening"], rules, [first, later])
+    slow = sp.StatePaper.open(case["opening"], rules, [first])
+    for paper in (full, slow, sp.StatePaper.load(full.dump())):
+        before = paper.dump()
+        for early in (D0, D1.replace("09:05:00", "09:04:59")):
+            for answers in (None, pp.NO_ANSWER):
+                try:
+                    pp.submit(paper, "D1", "E1", early, answers)
+                except pp.PlanPaperError:
+                    expect(paper.dump() == before, True)
+                else:
+                    raise AssertionError("thấy quyết định trước giờ đăng ký")
+    slow.register(later, slot)
+    expect(outcome(pp, full, "D1", D1.replace("09:05:00", "09:05:01")), "Q07_INPUT_INVALID")
+    expect([outcome(pp, full, "D1", D1), outcome(pp, slow, "D1", D1)], ["BUY_WITHIN_CASH_BOUND"] * 2)
+    # `plan` nhận thẳng quyết định thì giữ mã lỗi của hợp đồng khi `at` khác giờ trong lịch.
+    expect(pp.plan(full.state(), later, 1, D1.replace("09:05:00", "09:04:59"), pp.NO_ANSWER)["error"], "Q07_INPUT_INVALID")
 
 
 def extra_need_without_cap(pp, sp):
@@ -699,7 +727,7 @@ class MutantTests(unittest.TestCase):
         for name, (where, edits) in OWN_MUTANTS.items():
             with self.subTest(mutant=name):
                 pp, sp = mutant(edits)
-                with self.assertRaises((AssertionError, KeyError, TypeError)):  # ném lỗi ra ngoài cũng là sai
+                with self.assertRaises((AssertionError, KeyError, TypeError, ValueError)):  # ném lỗi ra ngoài cũng là sai
                     EXTRA[where](pp, sp) if where in EXTRA else run_case(pp, sp, *find(where))
 
 

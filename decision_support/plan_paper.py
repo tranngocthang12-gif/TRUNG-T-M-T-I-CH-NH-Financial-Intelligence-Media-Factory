@@ -1,6 +1,6 @@
 """G3b · Q12 · Chọn đúng một kết quả cho một quyết định Q07 và lập đúng một thông điệp gửi Q13.
 
-Hợp đồng: docs/hop_dong_gd1/G3b/QUY_PHAM_Q12_B3.md, khóa tại #148/8223403486 kèm các cách đọc M1–M4. Số mục
+Hợp đồng: docs/hop_dong_gd1/G3b/QUY_PHAM_Q12_B3.md, khóa tại #148/8223403486 kèm các cách đọc M1–M5. Số mục
 (A.1, §3.1, V3) trong tệp này là của hợp đồng ấy.
 
 * Không đổi tài sản. `plan` là hàm thuần: cùng đầu vào cho cùng đầu ra, không đọc đồng hồ, mạng, kho giá, tệp.
@@ -21,7 +21,7 @@ _POINTS, _PERMITS = ("budget_points", "work_points", "delay_points"), ("allow_re
 
 
 class PlanPaperError(ValueError):
-    """Người gọi vi phạm tiền điều kiện: quyết định chưa đăng ký, vị trí ngoài lịch."""
+    """Người gọi vi phạm tiền điều kiện: quyết định chưa đăng ký hoặc chưa tới giờ, vị trí ngoài lịch."""
 
 
 class ReadLinkError(Exception):
@@ -242,7 +242,8 @@ def submit(paper, decision_id, event_id, at, answers=None):
     kèm `receipt`, None khi không gửi.
     """
     found, state = paper.decision(decision_id), paper.state()
-    _require(found is not None, "Quyết định chưa đăng ký")
+    # M5: trước giờ đã đăng ký thì coi như chưa có, để mở trọn danh sách và đăng ký dần cho cùng kết quả.
+    _require(found is not None and not (_is_time(at) and at < found["at"]), "Quyết định chưa đăng ký")
     decision, position = found["decision"], None
     if state is not None:
         position = [slot["at"] for slot in state["decision_schedule"]].index(found["at"])
