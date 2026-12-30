@@ -72,9 +72,10 @@ class Desk:
 
     def __init__(self, paper):
         self.paper, self.seen, self.sent = paper, [], []
-        self.asked, self.no_state, self.no_answer = 0, False, False
+        self.asked, self.looked, self.no_state, self.no_answer = 0, 0, False, False
 
     def state(self):
+        self.looked += 1
         return None if self.no_state else self.paper.state()
 
     def decision(self, decision_id):
@@ -106,12 +107,15 @@ def run_case(pp, sp, rules, case, lost_on_the_way=False):
                 check(step, "after", paper.snapshot(at), want["after"])
                 continue
             missing = given.get("q13_answer") == "MISSING"
-            asked, sent = desk.asked, len(desk.sent)
+            asked, looked, sent = desk.asked, desk.looked, len(desk.sent)
             desk.no_state, desk.no_answer = given.get("state") == "UNAVAILABLE", missing and lost_on_the_way
             got = pp.submit(desk, given["decision_id"], event_id, at,
                             pp.NO_ANSWER if missing and not lost_on_the_way else None)
             for field in ("reads", "message", "error", "receipt"):
                 check(step, field, got.get(field), want.get(field))
+            # A.1: sai kiểu thì chưa đòi ảnh. Thiếu ảnh mà vẫn ra Q07_INPUT_INVALID là sai kiểu, như nhóm Z.
+            if want.get("error") != "Q07_INPUT_INVALID" or desk.no_state:
+                check(step, "lần đọc ảnh", desk.looked - looked, int(want.get("error") != "Q07_INPUT_INVALID"))
             check(step, "tập khóa", sorted([*got, "after"]), sorted(want))
             check(step, "after", paper.snapshot(at), want["after"])
             message = want["message"]
@@ -173,7 +177,9 @@ def run_image(pp, sp, image):
 # --- Bản sai của hợp đồng ------------------------------------------------------------------------
 
 V, N, LIMIT = "voluntary_sell_qty", "authorized_reduce_qty", "limit_price"
-GIVEN = '    decision, position = found["decision"], None\n'
+GIVEN = "    position = None\n"
+READ = "paper.state() if _well_typed(decision, at) else None"
+ASK_AGAIN = " and not _same(answers, paper.answer(decision_id, at))"
 SEND = '    receipt = None if made["message"] is None else paper.apply("MESSAGE", event_id, at, {"message": made["message"]})\n'
 MADE = "    made = plan(state, decision, position, at, answers)\n"
 TYPED = "    if not _well_typed(d, at):\n"
@@ -245,7 +251,7 @@ MUTANTS = {
             [(GIVEN, GIVEN + '    decision = {k: v for k, v in decision.items() if k != "voluntary_sell_qty"}\n')]),
     "P08": ([(INTS, INTS.replace(', "voluntary_sell_qty"', ""))], given(("info", '{**decision["info"], "allow_wait": True}'))),
     "P09": (before_state('d.get("voluntary_sell_qty") is not None and d["voluntary_sell_qty"] % 100'),
-            [("paper.decision(decision_id), paper.state()", "paper.decision(decision_id), paper.state() or paper.seen[0]")]),
+            [(READ, READ.replace("paper.state()", "(paper.state() or paper.seen[0])"))]),
     "P10": ([("_is_lots(own, lot)", "own % lot == 0")], given((V, 'decision.get("voluntary_sell_qty") or None'))),
     "P11": ([("_is_lots(own, lot)", "own > 0")], given((V, 'decision["voluntary_sell_qty"] // 100 * 100'))),
     "P12": ([("own <= held", "own < held")], [("own <= held", 'own <= state["balances"]["S"]')]),
@@ -280,7 +286,7 @@ MUTANTS = {
     "P35": ([("    if any(able):\n", "    if any(able) or answer is None:\n")], [(MADE, f'    if answers == NO_ANSWER:\n        state["pending_buys"] = []\n{MADE}')]),
     "P36": ([('        if answer is None:\n            return "UNKNOWN", "SOURCE_ANSWER_MISSING", 0, None\n', "")], [('"min_excess_qty": left', '"min_excess_qty": left or 0')]),
     "P37": ([(NO_STATE, NO_STATE.replace("return STATE_UNAVAILABLE", "return INPUT_INVALID"))],
-            [("paper.decision(decision_id), paper.state()", "paper.decision(decision_id), paper.state() or paper.seen[-2]")]),
+            [(READ, READ.replace("paper.state()", "(paper.state() or paper.seen[-2])"))]),
     "P38": ([('own = d["voluntary_sell_qty"]', 'own = min(d["voluntary_sell_qty"], state["balances"]["S"])')], [(SHORT_OWN, SHORT_OWN.replace('"S"', '"Q"'))]),
     "P39": ([(SHORT_OWN, SHORT_OWN[:-1] + f" and {OWN_WINDOW}:")], [(SHORT_OWN, SHORT_OWN.replace("<", '+ sum(f["qty"] for f in state["pending_buys"]) <'))]),
     "P40": ([(OWN_WINDOW, "_window_open(state, at)"), ("min(closes, *limits)", "min((closes, *limits))")], [(OWN_WINDOW, '_window_open(state, "", d["intent_expires_at"])')]),
@@ -363,7 +369,7 @@ MUTANTS = {f"{rule}.{side}": edits for rule, pair in sorted(MUTANTS.items()) for
 # Bản sai ở nơi gọi mà lệnh 172 nêu riêng, và các cách đọc M1–M5. Tên -> (ca hoặc ca thêm phải bắt, các lần thay chữ).
 OWN_MUTANTS = {
     "Bỏ lời gọi sang Q13": ("C01", [(SEND, "    receipt = None\n")]),
-    "Bỏ qua câu trả lời": ("C01", [("            answers = paper.answer(decision_id, at)\n", "            paper.answer(decision_id, at)\n")]),
+    "Bỏ qua câu trả lời": ("C01", [("else paper.answer(decision_id, at)\n", "else paper.answer(decision_id, at) and NO_ANSWER\n")]),
     "Truyền thiếu trường": ("C01", [(SEND, SEND.replace('{"message": made["message"]}', '{"message": {k: v for k, v in made["message"].items() if k != "warning"}}'))]),
     "Gửi lại thông điệp cũ": ("G19", [(SEND, SEND.replace('{"message": made["message"]}', '(paper.sent or [[0, 0, 0, {"message": made["message"]}]])[-1][3]'))]),
     "Sửa thông điệp sau khi lập": ("C01", [(SEND, SEND.replace('{"message": made["message"]}', '{"message": {**made["message"], "reason": "OK"}}'))]),
@@ -380,10 +386,9 @@ OWN_MUTANTS = {
     "M4 nhận mã ảnh giá rỗng": ("m4", [('_is_id(d["price_ref"]) and _is_time(at)', "_is_time(at)")]),
     "M5 thấy quyết định trước giờ": ("m5", [(' and not (_is_time(at) and at < found["at"])', "")]),
     "M5 không thấy quyết định đúng giờ": ("m5", [('(_is_time(at) and at < found', '(_is_time(at) and at <= found')]),
-    "Nhận câu trả lời của việc khác": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v for k, v in want", "True for k, v in want")]),
-    "So câu trả lời không xét kiểu": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v", "answer[k] == v")]),
-    "Nhận câu trả lời sai khuôn": ("broken_answer", [("            and all(fits(answer[k]) for k, fits in found.items())", "")]),
-    "Nhận câu trả lời thừa hoặc thiếu khóa": ("broken_answer", [("answer.keys() == want.keys() | found.keys()", "answer.keys() >= want.keys()")]),
+    "So câu trả lời không xét kiểu": ("foreign_answer", [("if not _same(answer, want):", "if answer != want:")]),
+    "Nhận cận chi sai khuôn": ("broken_answer", [('_is_number(answer.get("buy_bound"))', '"buy_bound" in answer')]),
+    "Nhận câu trả lời thừa khóa": ("broken_answer", [("else x.keys() == y.keys() and", "else x.keys() >= y.keys() and")]),
     "Coi câu trả lời hỏng là không trả lời": ("broken_answer", [("    if asked is None or answers[asked] is None:", "    if asked is None or type(answers[asked]) is not dict:")]),
     "Coi câu trả lời của việc khác là không trả lời": ("other_question", [('        raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc trả lời câu không hỏi")\n', "        return None\n")]),
     "Không nhìn ô không hỏi": ("other_question", [("            and all(answers[k] is None for k in NO_ANSWER if k != asked)):", "            ):")]),
@@ -391,7 +396,19 @@ OWN_MUTANTS = {
     "Chỉ nhìn ô không hỏi khi có hỏi": ("other_question", [("for k in NO_ANSWER if k != asked)", "for k in NO_ANSWER if asked and k != asked)")]),
     "Chỉ nhìn ô không hỏi ở chiều mua": ("other_question", [("for k in NO_ANSWER if k != asked)", 'for k in NO_ANSWER if k != asked and asked != "deliverable_by")')]),
     "Chỉ nhìn ô không hỏi ở chiều giảm": ("other_question", [("for k in NO_ANSWER if k != asked)", 'for k in NO_ANSWER if k != asked and asked != "buy_bound")')]),
+    "Đòi ảnh trước khi kiểm kiểu": ("Z012", [(READ, "paper.state()")]),
+    "Đòi ảnh trước khi kiểm kiểu, có ảnh": ("wrong_types_everywhere", [(READ, "paper.state()")]),
+    "Không đối chiếu câu trả lời với sổ": ("other_fee", [(ASK_AGAIN, " and False")]),
+    "Đối chiếu với sổ mà bỏ qua cận chi": ("other_fee", [(ASK_AGAIN, ASK_AGAIN.replace("_same(answers, ", "_same({k: v and {**v, 'buy_bound': None} for k, v in answers.items()}, ").replace(
+        "paper.answer(decision_id, at)", "{k: v and {**v, 'buy_bound': None} for k, v in paper.answer(decision_id, at).items()}"))]),
+    "Lặng lẽ thay câu người gọi đưa bằng câu của sổ": ("other_fee", [('        raise ReadLinkError("Câu trả lời đưa vào khác câu sổ này trả")\n', "        answers = paper.answer(decision_id, at)\n")]),
+    "Sổ không trả lời được thì tin người gọi": ("silent_book", [(ASK_AGAIN, " and paper.answer(decision_id, at) not in (NO_ANSWER, answers)")]),
+    "Đòi đối chiếu cả khi Q13 không trả lời": ("silent_book", [(" and not _same(answers, NO_ANSWER)", "")]),
+    "Đối chiếu cả khi quyết định không hỏi gì": ("other_question", [("elif asked is not None and", "elif")]),
 }
+for _field in ("history_id", "branch_id", "state_ref", "decision_id", "qty", "by", "limit_price", "S", "due_by_qty", "source_shortfall_qty", "status"):
+    OWN_MUTANTS[f"Tin ô {_field} của câu trả lời"] = ("foreign_answer", [("    if not _same(answer, want):\n", (
+        f'    if "{_field}" in want:\n        want["{_field}"] = answer["{_field}"]\n    if not _same(answer, want):\n'))])
 
 
 def mutant(edits):
@@ -462,6 +479,24 @@ def outcome(pp, paper, name="D0", at=D0):
     return got["message"]["reason"]
 
 
+def refused(pp, paper, answers, name="D0", at=D0, plan_sees=True):
+    """`submit` ném ReadLinkError, không gửi, sổ nguyên từng byte. `plan` nhận cùng câu ấy cũng ném, trừ cận chi của sổ khác."""
+    found, state, before = paper.decision(name), paper.state(), paper.dump()
+    position = [slot["at"] for slot in state["decision_schedule"]].index(found["at"])
+    calls = {"submit": lambda: pp.submit(paper, name, "E1", at, answers),
+             "plan": lambda: pp.plan(state, found["decision"], position, at, answers)}
+    for way, call in calls.items():
+        if way == "plan" and not plan_sees:
+            expect(call()["message"]["decision_id"], name)
+            continue
+        try:
+            call()
+        except pp.ReadLinkError as error:
+            expect([isinstance(error, ValueError), paper.dump() == before], [False, True])
+        else:
+            raise AssertionError(f"{way} nhận câu trả lời không phải của việc này: {answers!r:.200}")
+
+
 def extra_m1(pp, sp):
     """Giá giới hạn không dùng tới thì chỉ kiểm kiểu."""
     for price in ("10000.0", "x", "", "0", None):
@@ -524,31 +559,30 @@ def extra_other_question(pp, sp):
     for name, asked, changes in (("C01", "buy_bound", {}), ("B01", "deliverable_by", {}), ("C01", None, nothing),
                                  ("B01", None, {**nothing, "voluntary_sell_qty": 100})):
         paper, _ = start(sp, name, **changes)
-        good, before = paper.answer("D0", D0), paper.dump()
+        good = paper.answer("D0", D0)
         expect([k for k, v in good.items() if v is not None], [asked] if asked else [])
         for slot in {other[asked], *(() if asked else real)}:
             for value in (real[slot], {}, [], 0, False, ""):
                 for answers in ({**good, slot: value}, {**pp.NO_ANSWER, slot: value}):
-                    try:
-                        pp.submit(paper, "D0", "E1", D0, answers)
-                    except pp.ReadLinkError:
-                        expect(paper.dump() == before, True)
-                    else:
-                        raise AssertionError(f"nhận câu trả lời của việc khác ở ô {slot}: {value!r}")
-        expect(pp.submit(paper, "D0", "E1", D0, good)["receipt"]["committed"], True)
+                    refused(pp, paper, answers)
+        desk = Desk(paper)
+        expect(pp.submit(desk, "D0", "E1", D0, good)["receipt"]["committed"], True)
+        expect([desk.looked, desk.asked], [1, int(asked is not None)])
+    # Không hỏi gì thì cũng không hỏi Q13 để đối chiếu. Đã sai ở một cửa thì trả mã lỗi của cửa ấy, không xét câu trả lời.
+    for changes, want in (({"buy": None}, None), ({"limit_price": "0"}, "Q07_INPUT_INVALID"), ({"info": None}, "Q07_INPUT_INVALID")):
+        desk = Desk(start(sp, **changes)[0])
+        try:
+            got = pp.submit(desk, "D0", "E1", D0, {**pp.NO_ANSWER, **{"deliverable_by": real["deliverable_by"]}})["error"]
+        except pp.ReadLinkError:
+            got = None
+        expect([got, desk.asked, desk.sent], [want, 0, []])
     # Đúng cảnh người săn lỗi nêu: kỳ đầu giảm, kỳ sau mua, đưa nhầm câu trả lời của kỳ đầu vào kỳ sau.
     rules, case = find("B01")
     slots = case["opening"]["decision_schedule"]
     first = {**case["q07_decisions"][0], "decision_id": "D0"}
     second = {**find("C01")[1]["q07_decisions"][0], "decision_id": "D1", "intent_expires_at": slots[1]["intent_expires_at"]}
     paper = sp.StatePaper.open(case["opening"], rules, [first, second])
-    stale, before = paper.answer("D0", D0), paper.dump()
-    try:
-        pp.submit(paper, "D1", "E1", slots[1]["at"], stale)
-    except pp.ReadLinkError:
-        expect(paper.dump() == before, True)
-    else:
-        raise AssertionError("D1 dùng câu trả lời của D0")
+    refused(pp, paper, paper.answer("D0", D0), "D1", slots[1]["at"])
     expect(paper.answer("D1", slots[1]["at"])["buy_bound"] is not None, True)
 
 
@@ -561,21 +595,15 @@ def extra_broken_answer(pp, sp):
     junk = (5, -1, 1.5, True, "x", "", [], {}, [1], (), b"x", deep, loop, float("nan"))
     for name, asked in (("C01", "buy_bound"), ("B01", "deliverable_by")):
         paper, _ = start(sp, name)
-        good, before = paper.answer("D0", D0), paper.dump()
+        good = paper.answer("D0", D0)
         broken = [*junk, {}, {asked: good[asked]}, {**good, "note": None}]
         broken += [{**good, asked: value} for value in junk]
         broken += [{**good, asked: {**good[asked], "note": 1}}]
         for key, right in good[asked].items():
             broken.append({**good, asked: {k: v for k, v in good[asked].items() if k != key}})
-            broken += [{**good, asked: {**good[asked], key: value}} for value in (None, *junk)
-                       if not (type(value) is int and value >= 0 and type(right) is int and key in ("S", "due_by_qty", "source_shortfall_qty"))]
+            broken += [{**good, asked: {**good[asked], key: value}} for value in (None, *junk, [right], {key: right})]
         for answers in broken:
-            try:
-                pp.submit(paper, "D0", "E1", D0, answers)
-            except pp.ReadLinkError:
-                expect(paper.dump() == before, True)
-            else:
-                raise AssertionError(f"nhận câu trả lời hỏng: {answers!r:.200}")
+            refused(pp, paper, answers)
         expect(outcome(pp, paper), "BUY_WITHIN_CASH_BOUND" if name == "C01" else outcome(pp, start(sp, name)[0]))
 
 
@@ -591,8 +619,10 @@ def extra_wrong_types_everywhere(pp, sp):
                 paper, decision = start(sp, name, **{key: value})
                 asked = decision["decision_id"] if key == "decision_id" else "D0"
                 twin = sp.StatePaper.load(paper.dump())
-                got = pp.submit(paper, asked, "E1", D0)
+                desk = Desk(paper)
+                got = pp.submit(desk, asked, "E1", D0)
                 expect([got["error"], pp.submit(twin, asked, "E1", D0)], ["Q07_INPUT_INVALID", got])
+                expect([desk.looked, desk.asked, desk.sent], [0, 0, []])
                 expect(twin.dump() == paper.dump(), True)
                 expect(pp.plan(None, paper.decision(asked)["decision"], 0, D0, pp.NO_ANSWER)["error"], "Q07_INPUT_INVALID")
 
@@ -650,21 +680,88 @@ def extra_skipped_period(pp, sp):
 
 
 def extra_foreign_answer(pp, sp):
-    """Câu trả lời của nhánh, ảnh, quyết định hay lượng khác là lỗi của người gọi. Không gửi gì."""
+    """Đổi riêng từng ô của câu trả lời thật, kể cả đổi mỗi kiểu số, thì cả `submit` lẫn `plan` đều phải thấy."""
+    changed = {"history_id": "other", "branch_id": "other", "state_ref": "other", "decision_id": "other", "qty": 100000,
+               "by": D1, "limit_price": "9999", "S": 123400, "due_by_qty": 123400, "source_shortfall_qty": 123400}
     for name, asked in (("C01", "buy_bound"), ("B01", "deliverable_by")):
-        paper, decision = start(sp, name)
-        good, before = paper.answer("D0", D0), paper.dump()
-        for key, value in (("history_id", "other"), ("branch_id", "other"), ("state_ref", "other"), ("decision_id", "other"),
-                           ("qty", 100000), ("qty", float(good[asked]["qty"])), ("qty", None)):
-            wrong = {**good, asked: {**good[asked], key: value}}
-            try:
-                pp.submit(paper, "D0", "E1", D0, wrong)
-            except pp.ReadLinkError as error:
-                expect(isinstance(error, ValueError), False)
-                expect(paper.dump() == before, True)
-            else:
-                raise AssertionError("nhận câu trả lời của việc khác: " + key)
+        paper, _ = start(sp, name)
+        good = paper.answer("D0", D0)
+        for key, right in good[asked].items():
+            values = [changed[key]] if key in changed else {"ENOUGH", "SHORT", "UNCLEAR"} - {right} if key == "status" else []
+            for value in (*values, *((float(right), str(right)) if type(right) is int else ())):
+                refused(pp, paper, {**good, asked: {**good[asked], key: value}})
         expect(pp.submit(paper, "D0", "E1", D0, good)["receipt"]["committed"], True)
+
+
+def two_books(sp, first, second):
+    """Hai sổ mở cùng tên nhánh, cùng quyết định, chỉ khác mở đầu hoặc quy tắc. Đầu chuỗi đều là H0."""
+    papers = [sp.StatePaper.open(opening, rules, decisions) for opening, rules, decisions in (first, second)]
+    expect(papers[0].state()["head"], papers[1].state()["head"])
+    return papers
+
+
+def extra_other_image(pp, sp):
+    """C2 vòng 1: hai ảnh cùng `head` mà khác nội dung. Câu trả lời của ảnh kia đúng mọi nhãn nhưng không phải của ảnh này."""
+    rules, case = find("C01")
+    due, early, late = "2031-01-08T09:00:00+07:00", "2031-01-08T09:05:00+07:00", "2031-01-08T09:05:01+07:00"
+    rules = {**rules, "match_calendars": {"DAY": [["2031-01-07T09:00:00+07:00", "2031-01-07T15:00:00+07:00"], [late, late]]}}
+    seed = case["opening"]
+    opening = {**seed, "decision_schedule": [{"at": early, "intent_expires_at": early}, {"at": late, "intent_expires_at": late}],
+               "balances": {**seed["balances"], "Qs": 0, "S": 0, "Q": 100, "NAV": "0"}}
+    decision = {**case["q07_decisions"][0], "decision_id": "D0", "intent_expires_at": early, "buy": None,
+                "cap": 0, "by": late, "authorized_reduce_qty": 100}
+    # Một sổ ghi tất toán, sổ kia chỉ chứng nhận nguồn, cùng mã sự kiện: S khác nhau.
+    ready, waiting = two_books(sp, *[(opening, rules, [decision])] * 2)
+    ready.apply("SETTLE", "E", due, {"fill_id": "A"})
+    waiting.apply("FEED_COMPLETE", "E", due, {"through": due, "fills": []})
+    expect([ready.state()["head"], waiting.state()["head"]], ["E", "E"])
+    answers = [paper.answer("D0", early) for paper in (ready, waiting)]
+    expect([a["deliverable_by"]["status"] for a in answers], ["ENOUGH", "UNCLEAR"])
+    refused(pp, ready, answers[1], at=early)
+    refused(pp, waiting, answers[0], at=early)
+    for paper, answer, reason in ((ready, answers[0], "WINDOW_AT_LATER_DECISION_ONLY"), (waiting, answers[1], "DELIVERY_UNCLEAR_BY_DEADLINE")):
+        expect(pp.submit(paper, "D0", "E1", early, answer)["message"]["reason"], reason)
+    # Cùng S, khác ngày khoản mua về: chỉ B(H) và trạng thái khác nhau.
+    fill = {**opening["fills"][0], "matched_at": "2031-01-07T09:00:00+07:00", "due_at": "2031-01-09T09:00:00+07:00"}
+    soon, later = two_books(sp, (opening, rules, [decision]), ({**opening, "fills": [fill]}, rules, [decision]))
+    answers = [paper.answer("D0", early) for paper in (soon, later)]
+    expect([(a["deliverable_by"]["S"], a["deliverable_by"]["due_by_qty"]) for a in answers], [(0, 100), (0, 0)])
+    refused(pp, soon, answers[1], at=early)
+    refused(pp, later, answers[0], at=early)
+
+
+def extra_other_fee(pp, sp):
+    """C3 vòng 1: hai sổ cùng nhãn, khác mức phí. `submit` đối chiếu cận chi với sổ. `plan` không có mức phí nên không thấy."""
+    rules, case = find("C01")
+    decision = {**case["q07_decisions"][0], "decision_id": "D0"}
+    balances = {**case["opening"]["balances"], "C": "1001000", "P": "0", "Qb": 0, "Q": 100, "NAV": "0"}
+    opening = {**case["opening"], "fills": [], "balances": balances}
+    cheap, dear = two_books(sp, *[(opening, {**rules, "rule_id": name, "fee_rate": fee}, [decision])
+                                  for name, fee in (("R1", "0.001"), ("R2", "0.002"))])
+    answers = [paper.answer("D0", D0) for paper in (cheap, dear)]
+    expect([a["buy_bound"]["buy_bound"] for a in answers], ["1001000", "1002000"])
+    refused(pp, cheap, answers[1], plan_sees=False)
+    refused(pp, dear, answers[0], plan_sees=False)
+    for paper, answer, reason in ((cheap, answers[0], "BUY_WITHIN_CASH_BOUND"), (dear, answers[1], "CASH_BELOW_BOUND_WAIT_AUTHORIZED")):
+        got = pp.submit(paper, "D0", "E1", D0, answer)
+        expect([got["message"]["reason"], got["receipt"]["committed"]], [reason, True])
+
+
+def extra_silent_book(pp, sp):
+    """Sổ không trả lời được thì không có gì để đối chiếu: câu người gọi đưa vào bị từ chối, còn hai ô null vẫn là thiếu trả lời."""
+    for name in ("C01", "B01"):
+        paper, _ = start(sp, name)
+        desk, good, before = Desk(paper), paper.answer("D0", D0), paper.dump()
+        desk.no_answer = True
+        try:
+            pp.submit(desk, "D0", "E1", D0, good)
+        except pp.ReadLinkError:
+            expect([paper.dump() == before, desk.sent], [True, []])
+        else:
+            raise AssertionError("tin câu trả lời mà sổ không xác nhận")
+        desk.asked = 0
+        expect(pp.submit(desk, "D0", "E1", D0, dict(pp.NO_ANSWER))["message"]["reason"], "SOURCE_ANSWER_MISSING")
+        expect(desk.asked, 0)
 
 
 EXTRA = {k.removeprefix("extra_"): v for k, v in list(globals().items()) if k.startswith("extra_")}

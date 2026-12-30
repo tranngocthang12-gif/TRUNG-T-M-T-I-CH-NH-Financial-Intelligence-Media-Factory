@@ -25,7 +25,7 @@ class PlanPaperError(ValueError):
 
 
 class ReadLinkError(Exception):
-    """Câu trả lời của Q13 sai khuôn, hoặc thuộc nhánh, ảnh, quyết định hay lượng khác. Lớp riêng để G4 nhận ra
+    """M4: câu trả lời của Q13 sai khuôn, hoặc thuộc nhánh, ảnh, quyết định hay lượng khác. Lớp riêng để G4 nhận ra
     và dừng chu kỳ. Q13 không trả lời thì không phải lỗi này."""
 
 
@@ -183,6 +183,9 @@ def plan(state, decision, position, at, answers):
     `state` là `StatePaper.state()`, None khi không có ảnh đã xác nhận. `position` là vị trí trong
     `decision_schedule` của giờ đã đăng ký. `answers` là hai ô của `StatePaper.answer()`, ô null nghĩa là Q13
     không trả lời. `decision` là bản `StatePaper.decision()` trả ra, không phải bản người gọi tự giữ.
+
+    Hàm này không có sổ nên chỉ kiểm được câu trả lời theo ảnh và quyết định. Ảnh không ghi mức phí, vì vậy cận chi
+    `buy_bound` được dùng như người gọi đưa. Muốn cận được đối chiếu với sổ thì gọi `submit`.
     """
     _require(state is None or (type(position) is int and 0 <= position < len(state["decision_schedule"])),
              "Vị trí ngoài lịch quyết định")
@@ -214,50 +217,62 @@ def plan(state, decision, position, at, answers):
     return {"reads": {**NO_ANSWER, **({asked: answer} if asked else {})}, "message": message}
 
 
+def _same(x, y):
+    """Bằng nhau cả kiểu của từng giá trị: 100 khác 100.0, 1 khác true."""
+    if type(x) is not type(y):
+        return False
+    return x == y if type(x) is not dict else x.keys() == y.keys() and all(_same(x[k], y[k]) for k in y)
+
+
 def _read_answer(asked, answers, state, decision):
     """Bản sao câu trả lời, None khi không hỏi hoặc Q13 không trả lời.
 
     Đúng khuôn `reads`, ô không hỏi phải null: ô ấy có gì thì câu trả lời là của việc khác, không phải bị thiếu.
-    Ô được hỏi phải đúng nhánh, ảnh, quyết định và lượng.
+    Ô được hỏi phải đúng nhánh, ảnh, quyết định, lượng, và khớp những gì tính được từ ảnh: hai ảnh khác nhau vẫn có
+    thể cùng `head`, nên nhãn đúng chưa đủ. Cận chi thì ảnh không có mức phí để kiểm, `submit` đối chiếu với sổ.
     """
     if not (type(answers) is dict and answers.keys() == NO_ANSWER.keys()
             and all(answers[k] is None for k in NO_ANSWER if k != asked)):
         raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc trả lời câu không hỏi")
     if asked is None or answers[asked] is None:
         return None
+    answer = answers[asked]
     want = {"history_id": state["history_id"], "branch_id": state["branch_id"], "state_ref": state["head"],
             "decision_id": decision["decision_id"]}
     if asked == "deliverable_by":
-        want.update(qty=decision["authorized_reduce_qty"], by=decision["by"])
-        found = {"status": lambda x: type(x) is str and x in ("ENOUGH", "SHORT", "UNCLEAR"),
-                 "S": _is_count, "due_by_qty": _is_count, "source_shortfall_qty": _is_count}
+        need, by, ready = decision["authorized_reduce_qty"], decision["by"], state["balances"]["S"]
+        due = _arriving(state, by)
+        want.update(qty=need, by=by, S=ready, due_by_qty=due, source_shortfall_qty=max(0, need - ready - due),
+                    status="ENOUGH" if ready >= need else "SHORT" if ready + due < need else "UNCLEAR")
     else:
-        want.update(qty=decision["buy"], limit_price=decision["limit_price"])
-        found = {"buy_bound": _is_number}
-    answer = answers[asked]
-    if not (type(answer) is dict and answer.keys() == want.keys() | found.keys()
-            and all(type(answer[k]) is type(v) and answer[k] == v for k, v in want.items())
-            and all(fits(answer[k]) for k, fits in found.items())):
-        raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc không thuộc quyết định này")
+        if not (type(answer) is dict and _is_number(answer.get("buy_bound"))):
+            raise ReadLinkError("Cận chi của Q13 sai khuôn")
+        want.update(qty=decision["buy"], limit_price=decision["limit_price"], buy_bound=answer["buy_bound"])
+    if not _same(answer, want):
+        raise ReadLinkError("Câu trả lời của Q13 sai khuôn, không thuộc quyết định này hoặc không khớp ảnh")
     return dict(answer)
 
 
 def submit(paper, decision_id, event_id, at, answers=None):
     """Lập kế hoạch từ sổ Q13 rồi gửi đúng thông điệp ấy, đúng một lần. Lỗi thì không hỏi, không gửi.
 
-    `answers` là None thì hỏi Q13 khi cần. Đưa `NO_ANSWER` khi Q13 không trả lời được. Kết quả là của `plan`
+    `answers` là None thì hỏi Q13 khi cần. Đưa `NO_ANSWER` khi Q13 không trả lời được. Đưa câu trả lời lấy từ trước
+    thì nó phải bằng đúng câu sổ này trả lúc `at`, khác một giá trị cũng là `ReadLinkError`. Kết quả là của `plan`
     kèm `receipt`, None khi không gửi.
     """
-    found, state = paper.decision(decision_id), paper.state()
+    found = paper.decision(decision_id)
     # M5: trước giờ đã đăng ký thì coi như chưa có, để mở trọn danh sách và đăng ký dần cho cùng kết quả.
     _require(found is not None and not (_is_time(at) and at < found["at"]), "Quyết định chưa đăng ký")
-    decision, position = found["decision"], None
+    decision = found["decision"]
+    state = paper.state() if _well_typed(decision, at) else None  # sai kiểu thì dừng ở cửa một, chưa đòi ảnh
+    position = None
     if state is not None:
         position = [slot["at"] for slot in state["decision_schedule"]].index(found["at"])
+    asked = _question(decision) if _refusal(decision, state, position, at) is None else None
     if answers is None:
-        answers = NO_ANSWER
-        if _refusal(decision, state, position, at) is None and _question(decision) is not None:
-            answers = paper.answer(decision_id, at)
+        answers = NO_ANSWER if asked is None else paper.answer(decision_id, at)
+    elif asked is not None and not _same(answers, NO_ANSWER) and not _same(answers, paper.answer(decision_id, at)):
+        raise ReadLinkError("Câu trả lời đưa vào khác câu sổ này trả")
     made = plan(state, decision, position, at, answers)
     receipt = None if made["message"] is None else paper.apply("MESSAGE", event_id, at, {"message": made["message"]})
     return {**made, "receipt": receipt}
