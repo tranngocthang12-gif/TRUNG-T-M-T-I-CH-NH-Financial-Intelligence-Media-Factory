@@ -35,7 +35,7 @@ Giai đoạn 1 xong khi cả hai đạt. Một phần dừng thì phần kia v�
 4. Giá và giá trị mỗi cổ phần chưa cùng một nền quyền. Phiếu phải ghi phiên của giá, các lần chia tách, thưởng, phát hành, cổ tức từ ngày báo cáo tới phiên ấy, rồi quy số cổ phần, nợ ròng và giá về cùng một nền. Chưa kiểm được quyền thì coi như chưa cùng nền.
 5. Giá cũ hơn năm ngày giao dịch.
 
-Cổng này không chặn cảnh báo rủi ro. Kết luận bán vì luận điểm đã bị bác bằng chứng từ gốc đã đối chiếu được phép dù vướng điều 2 tới 5.
+Cổng này không chặn cảnh báo rủi ro. Khi luận điểm đã bị bác bằng chứng từ gốc đã đối chiếu, kết luận bán chỉ được miễn những điều từ 2 tới 5 đã chứng minh không ảnh hưởng tới căn cứ bác luận điểm và mọi điều kiện bán đã ghi. Điều kiện bán có dùng giá thì phải qua điều 4 và 5, có dùng giá trị thì phải qua cả điều 2 và 3. Chưa chứng minh được thì chỉ cảnh báo.
 
 **Hết hạn dùng thì phiếu không còn kết luận hành động nào**, kể cả bán, chỉ còn cảnh báo. Muốn kết luận lại phải lập phiếu mới và kiểm rằng chứng cứ vẫn còn đúng.
 
@@ -49,9 +49,9 @@ Cổng này không chặn cảnh báo rủi ro. Kết luận bán vì luận đi
 
 **A2 đạt khi** đủ bốn điều:
 
-1. Tính lại đúng mọi số của phiếu A1, và ra đúng kết luận cùng lý do của phiếu ấy.
+1. Phát lại phiếu A1 tại đúng thời điểm gốc của nó, tính lại đúng mọi số, ra đúng kết luận cùng lý do của phiếu ấy.
 2. Trên các ca dựng sẵn, ra đủ mua và chờ cho người chưa có, đủ giữ, bán và chờ cho người đang có. Mỗi ngưỡng thử ba điểm: ngay dưới, đúng bằng, ngay trên. Một bản luôn trả chờ phải trượt.
-3. Từ chối đúng lý do khi vướng từng điều của cổng rủi ro, khi sai kỳ, sai đơn vị, quá hạn.
+3. Từ chối đúng lý do khi vướng từng điều của cổng rủi ro, khi sai kỳ, sai đơn vị, quá hạn. Với kết luận bán vì luận điểm bị bác, thử cả ca được miễn và ca không được miễn từng điều 2 tới 5.
 4. Chủ sở hữu tự đổi giá và quy tắc, nhận phiếu mới mà không gõ lệnh, không sửa mã.
 
 A2 chỉ được đụng: `real_card.py`, tệp kiểm `tests/test_real_card.py`, một tệp để Chủ sở hữu mở phiếu do lệnh BUILD đặt tên, và tên tệp kiểm ở dòng `UNITTEST` của `.github/workflows/tests.yml`. Dòng ấy các gói phần B cũng phải thêm, nên các PR gộp lần lượt, PR sau cập nhật theo `main` rồi mới chấm. Ngoài dòng ấy, A2 không sửa tệp nào của phần B.
