@@ -515,8 +515,9 @@ def extra_foreign_answer(pp, sp):
     for name, asked in (("C01", "buy_bound"), ("B01", "deliverable_by")):
         paper, decision = start(sp, name)
         good, before = paper.answer("D0", D0), paper.dump()
-        for key in ("history_id", "branch_id", "state_ref", "decision_id", "qty"):
-            wrong = {**good, asked: {**good[asked], key: 100000 if key == "qty" else "other"}}
+        for key, value in (("history_id", "other"), ("branch_id", "other"), ("state_ref", "other"), ("decision_id", "other"),
+                           ("qty", 100000), ("qty", float(good[asked]["qty"])), ("qty", None)):
+            wrong = {**good, asked: {**good[asked], key: value}}
             try:
                 pp.submit(paper, "D0", "E1", D0, wrong)
             except pp.ReadLinkError as error:

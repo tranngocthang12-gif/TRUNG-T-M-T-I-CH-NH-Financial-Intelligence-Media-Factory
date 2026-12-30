@@ -222,7 +222,7 @@ def _check_answer(asked, answer, state, decision):
         want.update(qty=decision["authorized_reduce_qty"], by=decision["by"])
     else:
         want.update(qty=decision["buy"], limit_price=decision["limit_price"])
-    if any(answer.get(k) != v for k, v in want.items()):
+    if any(type(answer.get(k)) is not type(v) or answer[k] != v for k, v in want.items()):
         raise ReadLinkError("Câu trả lời của Q13 không thuộc quyết định này")
 
 
