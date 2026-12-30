@@ -377,13 +377,20 @@ OWN_MUTANTS = {
     "Bỏ riêng phép kiểm N khi không có trần": ("need_without_cap", [(NO_CAP, "if by is not None:")]),
     "M4 mã rỗng xét trước ảnh": ("m4", [("type(at) is str\n", 'type(at) is str and d["decision_id"] != ""\n')]),
     "M4 nhận mã rỗng": ("m4", [('_is_id(d["decision_id"]) and ', "")]),
+    "M4 nhận mã ảnh giá rỗng": ("m4", [('_is_id(d["price_ref"]) and _is_time(at)', "_is_time(at)")]),
     "M5 thấy quyết định trước giờ": ("m5", [(' and not (_is_time(at) and at < found["at"])', "")]),
     "M5 không thấy quyết định đúng giờ": ("m5", [('(_is_time(at) and at < found', '(_is_time(at) and at <= found')]),
     "Nhận câu trả lời của việc khác": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v for k, v in want", "True for k, v in want")]),
     "So câu trả lời không xét kiểu": ("foreign_answer", [("type(answer[k]) is type(v) and answer[k] == v", "answer[k] == v")]),
     "Nhận câu trả lời sai khuôn": ("broken_answer", [("            and all(fits(answer[k]) for k, fits in found.items())", "")]),
     "Nhận câu trả lời thừa hoặc thiếu khóa": ("broken_answer", [("answer.keys() == want.keys() | found.keys()", "answer.keys() >= want.keys()")]),
-    "Coi câu trả lời hỏng là không trả lời": ("broken_answer", [("    if shaped and answers[asked] is None:", "    if not shaped or type(answers[asked]) is not dict:")]),
+    "Coi câu trả lời hỏng là không trả lời": ("broken_answer", [("    if asked is None or answers[asked] is None:", "    if asked is None or type(answers[asked]) is not dict:")]),
+    "Coi câu trả lời của việc khác là không trả lời": ("other_question", [('        raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc trả lời câu không hỏi")\n', "        return None\n")]),
+    "Không nhìn ô không hỏi": ("other_question", [("            and all(answers[k] is None for k in NO_ANSWER if k != asked)):", "            ):")]),
+    "Chỉ nhìn ô không hỏi khi ô được hỏi có trả lời": ("other_question", [("for k in NO_ANSWER if k != asked)", "for k in NO_ANSWER if k != asked and answers.get(asked) is not None)")]),
+    "Chỉ nhìn ô không hỏi khi có hỏi": ("other_question", [("for k in NO_ANSWER if k != asked)", "for k in NO_ANSWER if asked and k != asked)")]),
+    "Chỉ nhìn ô không hỏi ở chiều mua": ("other_question", [("for k in NO_ANSWER if k != asked)", 'for k in NO_ANSWER if k != asked and asked != "deliverable_by")')]),
+    "Chỉ nhìn ô không hỏi ở chiều giảm": ("other_question", [("for k in NO_ANSWER if k != asked)", 'for k in NO_ANSWER if k != asked and asked != "buy_bound")')]),
 }
 
 
@@ -498,6 +505,51 @@ def extra_m4(pp, sp):
         paper, decision = start(sp, **changes)
         expect(outcome(pp, paper, name), "Q07_INPUT_INVALID")
         expect(pp.plan(None, decision, 0, D0, pp.NO_ANSWER)["error"], "STATE_UNAVAILABLE")
+    # Sổ mở với một ảnh giá mang khóa rỗng: ảnh có thật, nhưng thông điệp trỏ tới nó sẽ bị Q13 bác TYPE_INVALID.
+    for name in ("C01", "B01"):
+        rules, case = find(name)
+        decision = {**case["q07_decisions"][0], "decision_id": "D0", "price_ref": ""}
+        for changes in ({}, {"buy": None, "cap": None, "by": None, "authorized_reduce_qty": None}):
+            markets = {"" if ref == "M0" else ref: m for ref, m in case["opening"]["markets"].items()}
+            paper = sp.StatePaper.open({**case["opening"], "markets": markets}, rules, [{**decision, **changes}])
+            expect("" in paper.state()["markets"], True)
+            expect(outcome(pp, paper), "Q07_INPUT_INVALID")
+
+
+def extra_other_question(pp, sp):
+    """Ô không hỏi mà có nội dung thì câu trả lời là của việc khác: ReadLinkError, không gửi, sổ giữ nguyên từng byte."""
+    other = {"buy_bound": "deliverable_by", "deliverable_by": "buy_bound", None: "buy_bound"}
+    real = {asked: start(sp, name)[0].answer("D0", D0)[asked] for name, asked in (("C01", "buy_bound"), ("B01", "deliverable_by"))}
+    nothing = {"buy": None, "cap": None, "by": None, "authorized_reduce_qty": None}
+    for name, asked, changes in (("C01", "buy_bound", {}), ("B01", "deliverable_by", {}), ("C01", None, nothing),
+                                 ("B01", None, {**nothing, "voluntary_sell_qty": 100})):
+        paper, _ = start(sp, name, **changes)
+        good, before = paper.answer("D0", D0), paper.dump()
+        expect([k for k, v in good.items() if v is not None], [asked] if asked else [])
+        for slot in {other[asked], *(() if asked else real)}:
+            for value in (real[slot], {}, [], 0, False, ""):
+                for answers in ({**good, slot: value}, {**pp.NO_ANSWER, slot: value}):
+                    try:
+                        pp.submit(paper, "D0", "E1", D0, answers)
+                    except pp.ReadLinkError:
+                        expect(paper.dump() == before, True)
+                    else:
+                        raise AssertionError(f"nhận câu trả lời của việc khác ở ô {slot}: {value!r}")
+        expect(pp.submit(paper, "D0", "E1", D0, good)["receipt"]["committed"], True)
+    # Đúng cảnh người săn lỗi nêu: kỳ đầu giảm, kỳ sau mua, đưa nhầm câu trả lời của kỳ đầu vào kỳ sau.
+    rules, case = find("B01")
+    slots = case["opening"]["decision_schedule"]
+    first = {**case["q07_decisions"][0], "decision_id": "D0"}
+    second = {**find("C01")[1]["q07_decisions"][0], "decision_id": "D1", "intent_expires_at": slots[1]["intent_expires_at"]}
+    paper = sp.StatePaper.open(case["opening"], rules, [first, second])
+    stale, before = paper.answer("D0", D0), paper.dump()
+    try:
+        pp.submit(paper, "D1", "E1", slots[1]["at"], stale)
+    except pp.ReadLinkError:
+        expect(paper.dump() == before, True)
+    else:
+        raise AssertionError("D1 dùng câu trả lời của D0")
+    expect(paper.answer("D1", slots[1]["at"])["buy_bound"] is not None, True)
 
 
 def extra_broken_answer(pp, sp):

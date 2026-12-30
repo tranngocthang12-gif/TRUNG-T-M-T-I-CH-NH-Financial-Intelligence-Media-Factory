@@ -55,7 +55,8 @@ def _valid(d, state, position, at):
     slot, lot, held = state["decision_schedule"][position], state["lot_shares"], state["balances"]["Q"]
     market = state["markets"].get(d["price_ref"])
     buy, cap, by, need, own = _rights(d)
-    if not (_is_id(d["decision_id"]) and _is_time(at) and at == slot["at"]
+    # M4: mã rỗng không lập được thông điệp đúng, kể cả khi `markets` có khóa rỗng.
+    if not (_is_id(d["decision_id"]) and _is_id(d["price_ref"]) and _is_time(at) and at == slot["at"]
             and _is_time(d["intent_expires_at"]) and d["intent_expires_at"] == slot["intent_expires_at"]):
         return False
     if market is None or market["cutoff"] > at:  # M2: ảnh chưa công bố lúc quyết định thì không được trỏ tới
@@ -190,7 +191,7 @@ def plan(state, decision, position, at, answers):
         return {"reads": dict(NO_ANSWER), "message": None, "error": error}
 
     asked = _question(decision)
-    answer = None if asked is None else _read_answer(asked, answers, state, decision)
+    answer = _read_answer(asked, answers, state, decision)
     if asked == "deliverable_by":
         outcome, reason, qty, left = _reduce(decision, state, position, answer)
     elif decision.get("voluntary_sell_qty") is not None:
@@ -214,9 +215,15 @@ def plan(state, decision, position, at, answers):
 
 
 def _read_answer(asked, answers, state, decision):
-    """Bản sao câu trả lời, None khi Q13 không trả lời. Phải đúng khuôn `reads`, đúng nhánh, ảnh, quyết định và lượng."""
-    shaped = type(answers) is dict and answers.keys() == NO_ANSWER.keys()
-    if shaped and answers[asked] is None:
+    """Bản sao câu trả lời, None khi không hỏi hoặc Q13 không trả lời.
+
+    Đúng khuôn `reads`, ô không hỏi phải null: ô ấy có gì thì câu trả lời là của việc khác, không phải bị thiếu.
+    Ô được hỏi phải đúng nhánh, ảnh, quyết định và lượng.
+    """
+    if not (type(answers) is dict and answers.keys() == NO_ANSWER.keys()
+            and all(answers[k] is None for k in NO_ANSWER if k != asked)):
+        raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc trả lời câu không hỏi")
+    if asked is None or answers[asked] is None:
         return None
     want = {"history_id": state["history_id"], "branch_id": state["branch_id"], "state_ref": state["head"],
             "decision_id": decision["decision_id"]}
@@ -227,7 +234,7 @@ def _read_answer(asked, answers, state, decision):
     else:
         want.update(qty=decision["buy"], limit_price=decision["limit_price"])
         found = {"buy_bound": _is_number}
-    answer = answers[asked] if shaped else None
+    answer = answers[asked]
     if not (type(answer) is dict and answer.keys() == want.keys() | found.keys()
             and all(type(answer[k]) is type(v) and answer[k] == v for k, v in want.items())
             and all(fits(answer[k]) for k, fits in found.items())):
