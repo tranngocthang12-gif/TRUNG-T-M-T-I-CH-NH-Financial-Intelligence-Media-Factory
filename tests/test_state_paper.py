@@ -460,6 +460,118 @@ def extra_very_long_whole_numbers(sp):
     expect([f["due_at"] for f in paper.state()["pending_buys"]], [None])
 
 
+def nest(levels, kind=list):
+    value = 1
+    for _ in range(levels):
+        value = [value] if kind is list else {"k": value}
+    return value
+
+
+def looped(width):
+    value = []
+    value.extend([value] * width)
+    return value
+
+
+def extra_k8_depth(sp):
+    """K8: quyết định, phần mở đầu, quy tắc lồng 32 tầng thì nhận và dựng lại được, 33 tầng thì báo lỗi."""
+    opening, rules, (d0,) = base()
+    first = opening["decision_schedule"][0]["at"]
+    fits = lambda paper: expect([sp.StatePaper.load(paper.dump()).dump() == paper.dump(), len(paper.rows()) > 0, paper.state()["head"]], [True, True, "H0"])
+    blank = {"deliverable_by": None, "buy_bound": None}
+    for kind in (list, dict):
+        paper = sp.StatePaper.open(opening, rules)
+        paper.register({**d0, "decision_id": nest(31, kind)}, first)  # đối tượng quyết định là tầng một
+        fits(paper)
+        for reader in (paper, sp.StatePaper.load(paper.dump())):
+            expect(reader.decision(nest(31, kind)), {"at": first, "decision": {**d0, "decision_id": nest(31, kind)}})
+        rules_31, opening_29 = {**deepcopy(rules), "note": nest(31, kind)}, deepcopy(opening)
+        opening_29["markets"]["M0"]["note"] = nest(29, kind)  # opening, markets, M0 là ba tầng đầu
+        fits(sp.StatePaper.open(opening_29, rules_31, [d0]))
+    for deep in (nest(32), nest(32, dict), [1, nest(31), 2], nest(100), nest(600), nest(992), nest(5000), nest(5000, dict), looped(1), looped(3)):
+        paper = sp.StatePaper.open(opening, rules)
+        before = paper.dump()
+        refuses(sp, paper.register, {**d0, "decision_id": deep}, first)
+        refuses(sp, paper.register, {**d0, "info": {"note": deep}}, first)
+        refuses(sp, sp.StatePaper.open, opening, {**rules, "note": deep})
+        refuses(sp, sp.StatePaper.open, {**opening, "markets": {**opening["markets"], "M0": {**opening["markets"]["M0"], "note": deep}}}, rules)
+        expect([paper.decision([deep]), paper.answer([deep], first)], [None, blank])
+        for kind, payload in (("FILL", {**fill("X"), "fill_id": deep}), ("MESSAGE", {"message": message(plan_id=deep)}), ("FEED_COMPLETE", {"through": first, "fills": deep})):
+            expect(paper.apply(kind, "E1", first, payload)["reason"], "TYPE_INVALID")
+        expect(paper.dump() == before, True)
+    # Gọi từ chỗ đã lồng 500 hàm vẫn cho cùng kết quả ở biên.
+    far = lambda n, call: call() if n == 0 else far(n - 1, call)
+    paper = sp.StatePaper.open(opening, rules)
+    far(500, lambda: refuses(sp, paper.register, {**d0, "decision_id": nest(32)}, first))
+    far(500, lambda: paper.register({**d0, "decision_id": nest(31)}, first))
+    fits(paper)
+
+
+SPLIT, JOINED = "\ud83d\ude00", "\U0001f600"  # hai chuỗi Python khác nhau, một chuỗi JSON
+
+
+def extra_k8_text(sp):
+    """K8.4: cặp thay thế tách đôi và khóa xếp khác thứ tự phải cho cùng kết quả ở sổ đang chạy và sổ nạp lại."""
+    opening, rules, (d0,) = base()
+    first, second = (slot["at"] for slot in opening["decision_schedule"])
+    name = "D" + SPLIT
+    note = message(decision_id=name, intent_id="I/" + name, plan_id="P/" + name, reason="R" + SPLIT)
+    paper = sp.StatePaper.open(opening, rules, [{**d0, "decision_id": name}])
+    refuses(sp, paper.register, {**d0, "decision_id": "D" + JOINED}, second)
+
+    def both(call):
+        got = call(paper)
+        expect(call(sp.StatePaper.load(paper.dump())), got)
+        return got
+
+    for asked in (name, "D" + JOINED):
+        expect(both(lambda p: p.decision(asked))["decision"]["decision_id"], "D" + JOINED)
+        expect(both(lambda p: p.answer(asked, first))["buy_bound"]["decision_id"], "D" + JOINED)
+    receipt = paper.apply("MESSAGE", "E" + SPLIT, first, {"message": note})
+    expect([receipt["reason"], receipt["head"], receipt["source_reason"]], ["RESERVED", "E" + JOINED, "R" + JOINED])
+    expect(both(lambda p: p.state())["head"], "E" + JOINED)
+    for event_id in ("E" + SPLIT, "E" + JOINED):
+        expect(both(lambda p: p.apply("MESSAGE", event_id, first, {"message": note}))["reason"], "SAME_EVENT")
+    expect(both(lambda p: p.apply("MESSAGE", "E9", first, {"message": note}))["reason"], "SAME_PLAN")
+    bought = {**fill("X" + SPLIT, order="O/P/" + name)}
+    expect(paper.apply("FILL", "E2", T("10:00:00"), bought)["reason"], "BUY_PARTIAL")
+    expect(both(lambda p: p.apply("FILL", "E3", T("10:00:00"), {**bought, "fill_id": "X" + JOINED}))["reason"], "SAME_FILL")
+    # Hai mã khớp viết khác nhau mà là một chuỗi JSON: trùng mã trong danh sách, không được ghi.
+    twice = {"through": T("10:00:00"), "fills": [bought, {**bought, "fill_id": "X" + JOINED}]}
+    expect(both(lambda p: p.apply("FEED_COMPLETE", "E4", T("10:00:00"), twice))["reason"], "TYPE_INVALID")
+    expect(paper.apply("FEED_COMPLETE", "F" + SPLIT, T("10:00:00"), {"through": T("10:00:00"), "fills": [bought]})["reason"], "FEED_CERTIFIED")
+    for head in ("F" + SPLIT, "F" + JOINED):
+        expect(both(lambda p: sp.grade_deadlines(p.rows(), T("12:00:00"), head, 3))["Q_T"], 500)
+    # Khóa của đối tượng: thứ tự xếp đổi sau khi nạp lại, và hai khóa viết ra như nhau.
+    paper = sp.StatePaper.open(opening, rules, [{**d0, "decision_id": {SPLIT: 1, "\uffff": 2}}])
+    for asked in ({SPLIT: 1, "\uffff": 2}, {"\uffff": 2, JOINED: 1}):
+        expect(both(lambda p: p.decision(asked))["at"], first)
+    refuses(sp, paper.register, {**d0, "decision_id": {"\uffff": 2, JOINED: 1}}, second)
+    refuses(sp, paper.register, {**d0, "decision_id": {SPLIT: 1, JOINED: 2}}, second)
+    refuses(sp, sp.StatePaper.open, {**opening, "markets": {**opening["markets"], SPLIT: opening["markets"]["M0"], JOINED: opening["markets"]["M0"]}}, rules)
+
+
+def extra_broken_rows(sp):
+    """§6 trên dòng hỏng: luôn là StatePaperError, như `load`."""
+    _, rules, case = cases()["G19"]
+    lock = case["q14"][1]["input"]
+    rows = run_case(sp, rules, case).rows(lock["seq_T"])
+    for wrong in (None, 5, "x", [None], [5], [[]], [{}], [{"seq": 0}], [looped(1)], {"seq": 0}):
+        refuses(sp, sp.grade_deadlines, wrong, **lock)
+    for index, row in enumerate(rows):
+        for key in row:
+            for value in (KeyError, None, 5, "x", [], {}, nest(3000), looped(1)):
+                broken = [dict(r) for r in rows]
+                if value is KeyError:
+                    del broken[index][key]
+                else:
+                    broken[index][key] = value
+                if value is KeyError or not same(value, row[key]):
+                    refuses(sp, sp.grade_deadlines, broken, **lock)
+    for head in (None, 5, ["x"], nest(3000), looped(1), float("nan")):
+        refuses(sp, sp.grade_deadlines, rows, lock["T"], head, lock["seq_T"])
+
+
 def extra_deadlines(sp):
     """§6 và C8 trên bộ G19: khóa đúng vị trí, không đọc quá, không chấm trên sổ bị sửa."""
     _, rules, case = cases()["G19"]
@@ -628,7 +740,7 @@ MUTANTS = {
     "S54.B": [("if through > at:", "if through > through:")],
     "S55.A": [('all(_is_fill(f, lot) for f in p["fills"])', 'all(type(f) is dict for f in p["fills"])')],
     "S55.B": [('all(_is_fill(f, lot) for f in p["fills"])', 'all(_is_fill(f, lot) for f in p["fills"][:1])')],
-    "S56.A": [('\n            and len({f["fill_id"] for f in p["fills"]}) == len(p["fills"])', "")],
+    "S56.A": [('\n            and len({_key(f["fill_id"]) for f in p["fills"]}) == len(p["fills"])', "")],
     "S56.B": [put("FEED_COMPLETE", "fills", 'list({f["fill_id"]: f for f in content["fills"]}.values())')],
     "S57.A": [("if " + SENT, 'if {f["fill_id"] for f in p["fills"]} != set(recorded):')],
     "S57.B": [("if " + SENT, 'if {f["fill_id"]: {**f, "price": recorded.get(f["fill_id"], f)["price"]} if f is p["fills"][-1] else f '
@@ -891,7 +1003,7 @@ OWN_MUTANTS = {
     "Đăng ký đổi nội dung cũ": ("register", ('_require(_canon(self._registered[at]) == text, "Giờ này đã có quyết định khác")', "pass")),
     "K7 cùng mã ở giờ khác": ("register", ('_require(key not in self._decisions, "Mã quyết định đã đăng ký ở giờ khác")', "pass")),
     "K7 chỉ xét trùng mã đúng kiểu": ("same_id_any_type", ('_require(key not in self._decisions, "Mã', '_require(not _is_id(name) or key not in self._decisions, "Mã')),
-    "K7 vắng mã tính là trùng": ("same_id_any_type", ('key = _key(name) if "decision_id" in decision else None', "key = _key(name)")),
+    "K7 vắng mã tính là trùng": ("same_id_any_type", ('key = _key(name) if "decision_id" in kept else None', "key = _key(name)")),
     "So mã bằng dấu bằng của Python": ("same_id_any_type", ("return deepcopy(self._decisions.get(_key(decision_id)))",
         'return next((deepcopy(x) for x in self._decisions.values() if type(x["decision"]["decision_id"]) is type(decision_id) and x["decision"]["decision_id"] == decision_id), None)')),
     "K7 trả lời trước giờ đăng ký": ("question_before_registration", (' or at < found["at"]:', ":")),
@@ -899,6 +1011,21 @@ OWN_MUTANTS = {
     "§6 băm mã thô": ("later_decision_keeps_the_grade", ('_key(r["decision"]["decision_id"]) for r in registered if r["at"] <= T and "decision_id" in r["decision"]',
         'r["decision"].get("decision_id") for r in registered'), ('_key(r["payload"]["decision_id"]) in known', 'r["payload"]["decision_id"] in known')),
     "§6 lấy cả mã của giờ sau T": ("later_decision_keeps_the_grade", (' if r["at"] <= T and "decision_id" in', ' if "decision_id" in')),
+    "K8 trần 33 tầng": ("k8_depth", ("MAX_DEPTH = 32", "MAX_DEPTH = 33")),
+    "K8 trần 31 tầng": ("k8_depth", ("MAX_DEPTH = 32", "MAX_DEPTH = 31")),
+    "K8 không đếm tầng của quyết định": ("k8_depth", ("kept = _plain(decision)", "kept = _parse(_canon(decision))")),
+    "K8 không đếm tầng của phần mở đầu": ("k8_depth", ("= _plain(opening), _plain(rules)", "= _parse(_canon(opening)), _plain(rules)")),
+    "K8 không đếm tầng của quy tắc": ("k8_depth", ("= _plain(opening), _plain(rules)", "= _plain(opening), _parse(_canon(rules))")),
+    "K8 không đếm tầng của mã được hỏi": ("k8_depth", ("        return _canon(_plain(x))\n", "        return _canon(x)\n")),
+    "K8 cất sự kiện như người gọi viết": ("k8_text", ("        event_id, content, source = _plain([event_id, content, source])\n", "")),
+    "K8 chỉ sửa nội dung, bỏ mã sự kiện": ("k8_text", ("event_id, content, source = _plain([event_id, content, source])", "content, source = _plain([content, source])")),
+    "K8 chỉ sửa mã sự kiện, bỏ nội dung": ("k8_text", ("event_id, content, source = _plain([event_id, content, source])", "event_id = _plain(event_id)")),
+    "K8 cất quyết định như người gọi viết": ("k8_text", ("kept = _plain(decision)", "kept = deepcopy(decision)")),
+    "K8 nhận hai khóa viết như nhau": ("k8_text", ('_require(len(set(names)) == len(names), "Hai khóa', '_require(True, "Hai khóa')),
+    "K8 so mã khớp trước khi đưa về một dạng": ("k8_text", ('len({_key(f["fill_id"]) for f', 'len({f["fill_id"] for f')),
+    "K8 trả mã như người hỏi viết": ("k8_text", ('"decision_id": d["decision_id"]}', '"decision_id": decision_id}')),
+    "K8 so vị trí khóa như người gọi viết": ("k8_text", ("== _plain(head_T)", "== head_T")),
+    "§6 để lộ lỗi của dòng hỏng": ("broken_rows", ('RecursionError, ArithmeticError) as error:\n        raise StatePaperError("Các dòng', 'RecursionError, ArithmeticError) as error:\n        raise error\n        raise StatePaperError("Các dòng')),
     "Mã dòng dừng viết bằng str": ("very_long_whole_numbers", ("HALT_PREFIX + _canon(after.seq)", "HALT_PREFIX + str(after.seq)")),
     "Số phiên chờ viết bằng str": ("very_long_whole_numbers", (".get(_canon(number))", ".get(str(number))")),
     "K7 giờ ngoài lịch": ("register", ('_require(at in [slot["at"] for slot in self._opening["decision_schedule"]], "Giờ quyết định ngoài lịch")', "pass")),
@@ -981,6 +1108,37 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(ledger_bytes(run_case(state_paper, rules, case, lazy=True, heard=slow)),
                                  ledger_bytes(run_case(state_paper, rules, case, heard=full)))
                 self.assertTrue(same(slow, full))
+
+    def test_odd_text_gives_the_same_story(self):
+        """K8.4 trên mọi ca: thêm một cặp thay thế tách đôi vào mọi mã. Biên nhận giữ đúng lý do của ca, và sổ
+        nạp lại trả lời đúng như sổ đang chạy, dù lời gọi viết tách hay viết liền."""
+        ids = {"history_id", "branch_id", "decision_id", "rule_id", "price_ref", "fill_id", "order_id", "intent_id", "plan_id", "state_ref"}
+
+        def odd(x, tail, key=None):
+            if type(x) is dict:
+                return {k + tail if key == "markets" else k: odd(v, tail, k) for k, v in x.items()}
+            if type(x) is list:
+                return [odd(v, tail, key) for v in x]
+            return x + tail if key in ids and type(x) is str and x not in ("", "H0") and not x.startswith("HALT/") else x
+
+        for name, (_, rules, case) in cases().items():
+            with self.subTest(case=name):
+                split, joined = (odd({"rules": rules, **case}, tail) for tail in (SPLIT, JOINED))
+                paper = state_paper.StatePaper.open(split["opening"], split["rules"], split["q07_decisions"])
+                for one, two in zip(split["steps"], joined["steps"]):
+                    kind, at, want = one["kind"], one["at"], one["expected"]["receipt"]
+                    given = [{"message": s["expected"]["message"]} if kind == "PLAN" else s["input"] for s in (one, two)]
+                    event = [odd({"state_ref": one["event_id"]}, tail)["state_ref"] for tail in (SPLIT, JOINED)]
+                    twin = state_paper.StatePaper.load(paper.dump())
+                    if want is not None:
+                        kind = "MESSAGE" if kind == "PLAN" else kind
+                        receipts = [p.apply(kind, event[i], at, given[i]) for i, p in enumerate((paper, twin))]
+                        self.assertEqual([receipts[0]["verdict"], receipts[0]["reason"]], [want["verdict"], want["reason"]])
+                        self.assertTrue(same(*receipts))
+                    self.assertEqual(twin.dump(), paper.dump())
+                    self.assertTrue(same(twin.state(), paper.state()))
+                    for mine, theirs in zip(split["q07_decisions"], joined["q07_decisions"]):
+                        self.assertTrue(same(paper.answer(mine.get("decision_id"), at), twin.answer(theirs.get("decision_id"), at)))
 
     def test_rebuilt_in_a_new_process(self):
         dumps, want = [], []
@@ -1184,7 +1342,7 @@ class MutantTests(unittest.TestCase):
         for name, (scenario, *edits) in OWN_MUTANTS.items():
             with self.subTest(mutant=name):
                 module = mutant(edits)
-                with self.assertRaises((AssertionError, TypeError, ValueError)):  # ném lỗi ra ngoài cũng là sai
+                with self.assertRaises((AssertionError, TypeError, ValueError, KeyError, RecursionError)):  # ném lỗi ra ngoài cũng là sai
                     EXTRA[scenario](module)
 
     def test_unmutated_copy_passes_the_same_runs(self):
