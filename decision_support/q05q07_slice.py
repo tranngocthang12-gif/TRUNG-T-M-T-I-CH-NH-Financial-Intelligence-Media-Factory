@@ -90,7 +90,7 @@ REFUTATION_FIXED = {"op": ">=", "threshold": "0", "unit": "VND"}
 SCHEDULE_DECISIONS = 2                 # D0 và D1; không có D2 trong gói này
 B4_RULE_ID, B4_LOT_SHARES = "PUBLIC-T2-v1", 100      # cỡ lô của bộ quy tắc B4 đã đăng ký ngoài hồ sơ (D10)
 _B4_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+07:00", re.ASCII)
-MAX_INT_BITS, MAX_DEPTH = 2048, 64     # chặn trước khi đổi số nguyên hay lồng quá sâu thành chuỗi JSON
+MAX_DEPTH = 64                         # chỉ chặn độ sâu; độ dài của số không có trần riêng
 SCHEDULE_LIMITS = {**LIMITS, "execution_available": False, "actual_executable_quantity": 0}
 CONTEXT_KEYS = {"profile_sha256", "requested_mode", "history_id", "branch_id", "decision_id", "state", "evidence", "used"}
 STATE_TEXTS = ("history_id", "branch_id", "decision_id", "at", "price_ref", "state_ref", "head")
@@ -465,6 +465,36 @@ def market_gate(report, bundle, decl, mapping, *, entity, at, purpose, rules, k5
 
 
 # ------------------------------------------------------------------ G2: hồ sơ đăng ký ngoài thẻ
+def _exact_pin(pin):
+    """Ghim sổ với `count` đúng là số nguyên không âm; `true` hay −1 không được coi là một vị trí ⇒ ghim không khớp."""
+    if pin is None or (type(pin) is dict and type(pin.get("count")) is int and pin["count"] >= 0):
+        return pin
+    return {"count": None}
+
+
+def _readable(value):
+    """Khai báo với mọi mốc giờ tràn miền UTC thay bằng chuỗi rỗng, để cổng nền trả đúng mã của một giờ không đọc được."""
+    if isinstance(value, dict):
+        return {k: _readable(x) for k, x in value.items()}
+    try:
+        _instant(value)
+        return value
+    except OverflowError:
+        return ""
+
+
+def schedule_gate(report, bundle, decl, mapping, **terms):
+    """D11: đúng cổng nền. Chỉ khác khi cổng nền văng vì giờ tràn miền: đường lịch trả mã, không để ngoại lệ ra ngoài."""
+    try:
+        return market_gate(report, bundle, decl, mapping, **terms)
+    except OverflowError:
+        try:
+            _rules(terms["rules"])
+        except OverflowError:                    # số nguyên quá lớn để đổi sang số thực: cũng là quy tắc không dùng được
+            terms["rules"] = None
+        return market_gate(report, bundle, _readable(decl), mapping, **terms)
+
+
 def _plain(value, depth=0):
     """Bản chép sâu, chỉ gồm kiểu JSON đúng nghĩa (không lớp con, không tuple, không NaN); sai ⇒ ValueError."""
     kind = type(value)
@@ -473,9 +503,7 @@ def _plain(value, depth=0):
     if kind is str:
         value.encode("utf-8")                    # chuỗi có surrogate không phải JSON UTF-8
         return value
-    if kind is int and value.bit_length() <= MAX_INT_BITS:
-        return value
-    if kind is float and math.isfinite(value):
+    if kind is int or (kind is float and math.isfinite(value)):
         return value
     if depth < MAX_DEPTH and kind is list:
         return [_plain(x, depth + 1) for x in value]
@@ -484,15 +512,27 @@ def _plain(value, depth=0):
     raise ValueError("NOT_STRICT_JSON")
 
 
+def _locked_copy(value):
+    """Bản chép dùng cho mọi phép kiểm và cho bản khóa. Không ghi được thành byte để băm thì cũng là sai ⇒ ValueError."""
+    copied = _plain(value)
+    canon(copied)
+    return copied
+
+
+def _moment(value):
+    """Như `_instant`, thêm một điều: giờ không đổi được sang UTC trong các năm 1–9999 cũng là giờ sai ⇒ None."""
+    try:
+        return _instant(value)
+    except OverflowError:
+        return None
+
+
 def b4_time(value):
     """Giờ ở biên B4: đúng mẫu tới giây, +07:00 và có thật trên lịch. Không chuẩn hóa hộ; sai ⇒ None."""
     if type(value) is not str or not _B4_TIME_RE.fullmatch(value):
         return None
-    try:
-        moment = instant(value)
-        return moment if datetime.fromisoformat(value).isoformat() == value else None
-    except ValueError:
-        return None
+    moment = _moment(value)
+    return moment if moment is not None and datetime.fromisoformat(value).isoformat() == value else None
 
 
 def _texts(row, keys):
@@ -534,7 +574,7 @@ def _profile_error(profile):
     if type(mode) is not str or mode not in (LEGACY_MODE, SCHEDULE_MODE):
         return "MODE_MISMATCH", None
     try:
-        p = _plain(profile)                      # từ đây chỉ dùng bản chép: người gọi sửa object cũng không đổi bản khóa
+        p = _locked_copy(profile)                # từ đây chỉ dùng bản chép: người gọi sửa object cũng không đổi bản khóa
     except (ValueError, RecursionError):
         return invalid
     if mode == LEGACY_MODE:
@@ -570,8 +610,7 @@ class Refusal(Exception):
 
 def _money(value):
     """Số không âm đúng mẫu B4 dạng phân số chính xác; sai mẫu ⇒ None."""
-    ok = type(value) is str and len(value) <= MAX_NUM_CHARS and _B4_NUM_RE.fullmatch(value)
-    return Fraction(value) if ok else None
+    return Fraction(Decimal(value)) if type(value) is str and _B4_NUM_RE.fullmatch(value) else None
 
 
 def _state_shape(state):
@@ -589,7 +628,7 @@ def _state_shape(state):
         return False
     return (_money(market["mark_price"]) or 0) > 0 and all(
         type(f) is dict and set(f) == FILL_KEYS and _texts(f, ("fill_id", "order_id", "side", "status"))
-        and type(f["qty"]) is int and _money(f["price"]) is not None and _money(f["amount"]) is not None
+        and type(f["qty"]) is int and f["qty"] > 0 and (_money(f["price"]) or 0) > 0 and _money(f["amount"]) is not None
         and b4_time(f["matched_at"]) is not None and b4_time(f["due_at"]) is not None for f in fills)
 
 
@@ -600,7 +639,7 @@ def _reconcile(state, declaration):
     exposure = _money(state["market"]["mark_price"]) * b["Q"]
     open_qty = {side: sum(f["qty"] for f in fills if f["side"] == side) for side in ("BUY", "SELL")}
     open_vnd = {side: sum(_money(f["amount"]) for f in fills if f["side"] == side) for side in ("BUY", "SELL")}
-    if (any(f["side"] not in open_qty or f["status"] != "OPEN" or f["qty"] <= 0 for f in fills)
+    if (any(f["side"] not in open_qty or f["status"] != "OPEN" for f in fills)
             or len({f["fill_id"] for f in fills}) != len(fills)
             or b["Q"] != b["Qs"] + b["Qb"] - b["Qd"] or b["S"] != b["Qs"] - b["Qd"]
             or (b["Qb"], b["Qd"]) != (open_qty["BUY"], open_qty["SELL"]) or (m["P"], m["R"]) != (open_vnd["BUY"], open_vnd["SELL"])
@@ -637,10 +676,12 @@ class Slice:
         self._issued = {}                        # (history_id, branch_id, decision_id) đã nối đủ cặp có q07
 
     def register_profile(self, profile):
-        """G2 D3/P1–P3: mỗi Slice khóa đúng một hồ sơ. Không ghi ba sổ quyết định."""
-        if self._profile is not None:
+        """G2 D3/P1–P3: mỗi Slice khóa đúng một hồ sơ, và khóa TRƯỚC quyết định đầu tiên. Không ghi ba sổ quyết định."""
+        if self._profile is None and (self.v3_log.entries or self.slice_log.entries or any(self.ledger.locked.values())):
+            error = "REGISTRATION_INVALID"       # R01: Slice đã ghi quyết định thì không còn đổi được loại đường
+        elif self._profile is not None:
             try:
-                same = jsha(_plain(profile)) == self._profile_sha256
+                same = jsha(_locked_copy(profile)) == self._profile_sha256
             except (ValueError, RecursionError):
                 same = False
             error = None if same else "REGISTRATION_INVALID"
@@ -671,7 +712,7 @@ class Slice:
         schedule = None
         if context is not None or (self._profile is not None and self._profile["mode"] == SCHEDULE_MODE):
             try:
-                locked = _plain(context)         # mọi phép kiểm và bản khóa dùng cùng một bản chép
+                locked = _locked_copy(context)   # mọi phép kiểm và bản khóa dùng cùng một bản chép
             except (ValueError, RecursionError):
                 return self._refused("INPUT_NOT_CANONICAL", status="INPUT_NOT_CANONICAL"), None
             try:
@@ -679,10 +720,14 @@ class Slice:
                                        fy=fy, scope=scope)
             except Refusal as refusal:
                 return self._refused(str(refusal)), None
+        elif self._profile is not None:          # LEGACY đã đăng ký: cùng luật R01 về doanh nghiệp và giờ khóa
+            moment = _moment(decision_at)
+            if entity != self._profile["entity"] or (moment is not None and moment <= b4_time(self._profile["locked_at"])):
+                return self._refused("REGISTRATION_INVALID"), None
         report, err = run_k5(k5_bundle)
-        gate, market = market_gate(report, k5_bundle, declaration, mapping, entity=entity, at=decision_at,
-                                   purpose="ENTRY", rules=self.rules if schedule is None else schedule["profile"]["policy"],
-                                   k5_error=err)
+        gate, market = (market_gate if schedule is None else schedule_gate)(
+            report, k5_bundle, declaration, mapping, entity=entity, at=decision_at, purpose="ENTRY",
+            rules=self.rules if schedule is None else schedule["profile"]["policy"], k5_error=err)
         reasons, v3, v3rec, extra = [], None, None, {}
         if schedule is not None and gate["status"] == GATE_OK:
             # R50, D11: một giá duy nhất đã khớp revision; giữ chữ số gốc, không lấy số thực của Market.
@@ -752,7 +797,7 @@ class Slice:
             raise Refusal("SYNTHETIC_ONLY")
         if entity != profile["entity"]:
             raise Refusal("REGISTRATION_INVALID")
-        if set(context) != CONTEXT_KEYS or scope not in ("CONSOLIDATED", "SEPARATE") or _instant(valid_until) is None \
+        if set(context) != CONTEXT_KEYS or scope not in ("CONSOLIDATED", "SEPARATE") or _moment(valid_until) is None \
                 or type(fy) not in (tuple, list) or len(fy) != 2 or not all(_canonical_date(d) for d in fy):
             raise Refusal("Q07_INPUT_INVALID")
         # Khóa truy vấn chỉ từ hồ sơ đã khóa và ảnh cần xác nhận; không tự chọn đầu chuỗi mới nhất.
@@ -786,7 +831,7 @@ class Slice:
         """D1: đọc nguồn đúng một lần. Lỗi, sai cấu trúc hay sai khóa đều là không có ảnh; không dùng số tự khai thay."""
         head, seq = moved["head"], moved["seq"]
         try:
-            answer = _plain(self.state_reader(*identity.values(), head, seq))
+            answer = _locked_copy(self.state_reader(*identity.values(), head, seq))
         except Exception:                        # noqa: BLE001 - nguồn hỏng kiểu gì cũng chỉ có nghĩa là thiếu ảnh
             return None
         if type(answer) is not dict or set(answer) != {"state", "used"} or type(answer["used"]) is not bool:
@@ -803,9 +848,10 @@ class Slice:
         rules = self._review_rules(slice_record, v3_record) if schedule else self.rules
         if schedule:
             try:
-                review_cut = _plain(review_cut)
+                review_cut = _locked_copy(review_cut)
             except (ValueError, RecursionError):
                 review_cut = None                # mốc không đọc được là không có mốc: lịch sử xem lại không được nhận
+            slice_pin, v3_pin = _exact_pin(slice_pin), _exact_pin(v3_pin)
         body = {k: v for k, v in slice_record.items() if k != "lock_sha256"}
         a["content_hash"] = "MATCH" if jsha(body) == slice_record.get("lock_sha256") else "MISMATCH"
         a["retained_lock"] = (self.slice_log.retained_status(slice_record.get("lock_sha256"), slice_pin)
@@ -819,8 +865,9 @@ class Slice:
         if same:
             try:
                 rep, err = run_k5(retained_k5_bundle)
-                gate2, _ = market_gate(rep, retained_k5_bundle, declaration, mapping, entity=slice_record.get("entity"),
-                                       at=slice_record.get("decision_at"), purpose="ENTRY", rules=rules, k5_error=err)
+                gate2, _ = (schedule_gate if schedule else market_gate)(
+                    rep, retained_k5_bundle, declaration, mapping, entity=slice_record.get("entity"),
+                    at=slice_record.get("decision_at"), purpose="ENTRY", rules=rules, k5_error=err)
                 a["market_gate_replay"] = "VERIFIED" if gate2 == slice_record.get("market_gate") else "MISMATCH"
             except Exception as exc:             # noqa: BLE001
                 a["market_gate_replay"] = f"ERROR:{type(exc).__name__}"
@@ -855,8 +902,9 @@ class Slice:
             outcome = {}
             if exit_bundle is not None and exit_declaration is not None and rules is not None:
                 rep_x, err_x = run_k5(exit_bundle)
-                exit_gate, _ = market_gate(rep_x, exit_bundle, exit_declaration, mapping, entity=slice_record.get("entity"),
-                                           at=review_at, purpose="EXIT", rules=rules, k5_error=err_x)
+                exit_gate, _ = (schedule_gate if schedule else market_gate)(
+                    rep_x, exit_bundle, exit_declaration, mapping, entity=slice_record.get("entity"), at=review_at,
+                    purpose="EXIT", rules=rules, k5_error=err_x)
                 if exit_gate["status"] == GATE_OK:
                     outcome = {"exit_price": float(Decimal(exit_gate["binding"]["close"])),
                                "exit_observed_for": exit_gate["binding"]["session_end_at"],

@@ -110,7 +110,6 @@ def expectation_surface(price: float, *, discount_rates: list[float], terminal_g
 
 # ------------------------------------------------------------------ G2 (ADR-0069): số hữu tỷ chính xác
 # Chỉ đường lịch phải thu gọi nhóm này. Không số thực, không làm tròn trước khi so; các hàm số thực ở trên giữ nguyên.
-EXACT_CHARS = 1000                     # chặn trước khi đọc, để chuỗi quá dài không treo máy
 EXACT_DECIMAL = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?", re.ASCII)
 EXACT_MIN_SPREAD, EXACT_MAX_TERMINAL = Fraction(1, 100), Fraction(99, 100)
 EXACT_SEARCH = (Fraction(-4, 5), Fraction(1))
@@ -121,10 +120,9 @@ EXACT_DOMAINS = {"growth": (Fraction(-95, 100), Fraction(2)), "discount_rate": (
 
 def exact(value, name: str, *, minimum=None, maximum=None) -> Fraction:
     """Đọc đúng giá trị chữ của một số thập phân toàn phần kết thúc. Không số mũ, không -0, không số thực JSON."""
-    if (type(value) is not str or len(value) > EXACT_CHARS or not EXACT_DECIMAL.fullmatch(value)
-            or (value[0] == "-" and not value.strip("-0."))):
+    if type(value) is not str or not EXACT_DECIMAL.fullmatch(value) or (value[0] == "-" and not value.strip("-0.")):
         raise ValueError(f"{name}: an exact decimal string is required")
-    result = Fraction(value)
+    result = Fraction(Decimal(value))    # int(str) có trần số chữ số, Decimal thì không: chữ dài mấy cũng đọc đủ
     if minimum is not None and result < minimum:
         raise ValueError(f"{name}: below minimum {minimum}")
     if maximum is not None and result > maximum:
@@ -137,6 +135,12 @@ def exact_text(value) -> str:
     value = Fraction(value)
     top = format(Decimal(value.numerator), "f")
     return top if value.denominator == 1 else f"{top}/{format(Decimal(value.denominator), 'f')}"
+
+
+def exact_order(text) -> Fraction:
+    """Đọc lại chuỗi do `exact_text` ghi, để so thứ tự. Cũng đi qua Decimal vì int(str) có cùng cái trần ấy."""
+    top, _, bottom = text.partition("/")
+    return Fraction(Decimal(top)) / Fraction(Decimal(bottom or "1"))
 
 
 def dcf_exact(base_fcff, growth, years, discount_rate, terminal_growth, net_debt, shares, moved=Fraction(0)) -> dict:

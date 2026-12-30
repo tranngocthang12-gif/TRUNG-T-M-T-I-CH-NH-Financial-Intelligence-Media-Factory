@@ -583,8 +583,7 @@ def g2_l_world(registered):
             raise AssertionError("LEGACY đã gọi nguồn trạng thái")
     w = G2P1(reader=boom)
     if registered:
-        got = w.slice.register_profile({"schema": "G2_PROFILE_1", "history_id": "SYNTH_L", "branch_id": "B", "entity": F.ENTITY,
-                                        "mode": "LEGACY", "locked_at": "2026-04-15T09:59:59+07:00"})
+        got = w.slice.register_profile(G2_LEGACY)
         if got["status"] != "LOCKED":
             raise AssertionError(got)
     return w
@@ -800,7 +799,37 @@ def g2_remote(tree, jobs, *, workers=1):
     return out
 
 
+def g2_remember_ids():
+    """Chỉ ở tiến trình phụ, cho cả hai cây: dấu của một FactVersion là hàm thuần của một vật bất biến, nên mỗi vật tính một lần.
+    Bài chạy ngay trong tiến trình chính vẫn tính lại từ đầu mỗi lần."""
+    from decision_support.q0607.facts_v2 import FactVersion
+    plain = FactVersion.version_id.fget
+
+    def version_id(self):
+        if "g2_id" not in self.__dict__:
+            object.__setattr__(self, "g2_id", plain(self))
+        return self.__dict__["g2_id"]
+    FactVersion.version_id = property(version_id)
+
+
+def g2_remember_analyze():
+    """Cũng chỉ ở tiến trình phụ, cho cả hai cây (constraints.py giống nhau từng byte): `analyze` là hàm thuần. Khóa nhớ là toàn bộ đối số,
+    kể cả hai bảng mà chỉ mục dòng đời mang theo; mỗi lần gọi nhận một bản sao riêng."""
+    from decision_support.q0607 import constraints, paper
+    plain, known = constraints.analyze, {}
+
+    def analyze(frame, enabled, *, focus=None, docmeta=None, lineage=None, links=None, **more):
+        key = hashlib.sha256(repr((list(frame.items()), sorted(enabled), None if focus is None else sorted(focus), docmeta, links, sorted(more.items()),
+                                   lineage and (list(lineage.lineage.items()), list(lineage.rank.items())))).encode()).digest()
+        if key not in known:
+            known[key] = pickle.dumps(plain(frame, enabled, focus=focus, docmeta=docmeta, lineage=lineage, links=links, **more))
+        return pickle.loads(known[key])
+    constraints.analyze = paper.analyze = analyze
+
+
 def g2_worker(src, dst):
+    g2_remember_ids()
+    g2_remember_analyze()
     out = []
     for name, args, kw in pickle.loads(pathlib.Path(src).read_bytes()):
         try:
@@ -1069,6 +1098,38 @@ class G2_DuongCu(unittest.TestCase):
         """Mười bốn ca khóa, cộng một ca tự thêm: bên viết là bản này, bên đọc chỉ khác đúng tệp adapter."""
         self.report({cid: errs for cid, errs in g2_across(g2_ids("L81", "L86") + ["L81.G.GA"]).items() if errs})
 
+    def test_G2_P1_R01_ho_so_LEGACY_da_khoa_van_bi_xet_truoc_quyet_dinh(self):
+        """Hồ sơ LEGACY không ghi giờ quyết định và mã, nên hai điều ấy chỉ xét được lúc quyết định; sai thì dừng, Δ000."""
+        for change, ran in (({}, True), ({"locked_at": "2026-04-15T10:00:00+07:00"}, False), ({"locked_at": "2026-04-15T10:00:01+07:00"}, False),
+                            ({"entity": "SYNTH_ISS4"}, False)):
+            w = G2P1()
+            w.slice.register_hypothesis(w.h)
+            self.assertEqual(w.slice.register_profile({**G2_LEGACY, **change})["status"], "LOCKED", change)
+            before = g2_books(w.slice)
+            rec, v3 = w.slice.decide(**w.call(w.h))
+            if ran:
+                self.assertEqual([v3["intent"], g2_delta(before, g2_books(w.slice))], ["BUY", [1, 1, 1]])
+                self.assertEqual(w.slice.register_profile({**G2_LEGACY, **change})["status"], "LOCKED")      # P3: đã khóa thì chỉ so dấu
+            else:
+                self.assertEqual(g2_refusal(rec, rec["delta"]), {**g2_refused_as("REGISTRATION_INVALID"), "asset_delta": 0,
+                                 **{k: 0 if "quantity" in k else False for k in G2_LIMITS}}, change)
+                self.assertEqual([v3, g2_books(w.slice) == before], [None, True], change)
+
+    def test_G2_P1_Slice_da_co_quyet_dinh_khong_nhan_dang_ky(self):
+        """Đăng ký phải có trước quyết định đầu; sổ nào đã có dòng cũng đủ để từ chối, kể cả khi lượt trước không đủ điều kiện."""
+        for path in ({}, G2_N08, {"drop": (F.ENTRY_SESSIONS[2],)}):
+            w = G2P1()
+            w.slice.register_hypothesis(w.h)
+            w.slice.decide(**w.call(w.h, **path))
+            before = g2_books(w.slice)
+            self.assertNotEqual(before["slice"], [])
+            self.assertEqual(w.slice.register_profile(G2_LEGACY), {"status": "REJECTED", "reason": "REGISTRATION_INVALID", "profile_sha256": None})
+            self.assertEqual(g2_books(w.slice), before)
+        w = G2World(g2_fx("S0"))
+        w.slice.decide(**{**w.kw, "context": None})
+        self.assertEqual(w.slice.register_profile(w.profile)["reason"], "REGISTRATION_INVALID")
+        self.assertEqual(w.slice.decide(**w.kw)[0]["reason"], "REGISTRATION_INVALID")
+
 
 # ====================================================================== ĐƯỜNG LỊCH: dựng ca theo 03 §1 và đo
 G2_DIMS = ("ENTITY", "LINE_ITEM", "PERIOD", "SCALE_UNIT", "SCOPE", "SIGN")
@@ -1178,7 +1239,10 @@ class G2World:
         if {v.locator.doc_sha256 for v in self.versions.values()} != {doc}:
             raise AssertionError("document sha")
         self.add_doc(doc, "2031-01-03T08:15:00+07:00")
-        F.verify(self.j, self.versions, names=list(self.versions), at="2031-01-03T08:16:00+07:00", dims=G2_DIMS)
+        dark = self.ex.get("line_item_unverified", [])
+        for name in self.versions:
+            F.verify(self.j, self.versions, names=[name], at="2031-01-03T08:16:00+07:00",
+                     dims=tuple(d for d in G2_DIMS if d != "LINE_ITEM" or name not in dark))
         self.register_evidence()
         template = json.loads((pathlib.Path(MAIN) / "examples/decision_case.synthetic.json").read_text(encoding="utf-8"))
         template.update(rules=fx["profile"]["policy"], valuation_scenarios=fx["profile"]["valuation_scenarios"], synthetic=fx["synthetic"])
@@ -1209,6 +1273,7 @@ class G2World:
         self.j.docmeta(DocMeta(doc, "2030-12-31", "CONSOLIDATED", "SYNTHETIC_FILING_INDEX", **extra), at)
 
     def register_evidence(self):
+        from decision_support.q0607.facts_v2 import VerificationEvent
         ev, rows = self.context["evidence"], []
         group = ev.get("RECEIVABLE_SCHEDULE") or {}
         rows += [group[g] for g in G2_GROUPS if g in group]
@@ -1220,11 +1285,17 @@ class G2World:
             body.update(decision_id="D0", known_at="2031-01-07T09:02:00+07:00")
             body["payload"]["effective_due"] = body["payload"]["old_due"]
             rows.append({"body": body})
+        rows += [{"body": body} for body in self.ex.get("ledger_rows", [])]        # P10: dòng có trong sổ, bản chuyển có thể không nhắc tới
         by_id = {v.version_id: v for v in self.versions.values()}
         for env in sorted(rows, key=lambda e: datetime.fromisoformat(e["body"]["known_at"])):
             anchor = env["body"]["anchor_id"]
             self.j.add_artifact(S.canon(env["body"]), recorded_at=env["body"]["known_at"],
                                     binding=g2_binding(by_id.get(anchor, self.versions["B03.20"]), anchor))
+        for body in self.ex.get("bare_rows", []):                                  # ghi lại đúng byte ấy nhưng không có ràng buộc
+            self.j.add_artifact(S.canon(body), recorded_at=self.args["decision_at"])
+        for body in self.ex.get("event_on", []):                                   # một EVENT đạt, khớp đủ bốn trường, trỏ vào chính chứng từ
+            self.j.add_event(VerificationEvent(body["anchor_id"], ("LINE_ITEM",), "INDEPENDENT_REEXTRACT", "openai",
+                                               hashlib.sha256(S.canon(body)).hexdigest(), "PASS", self.args["decision_at"], verifier_id=F.VERIFIER))
 
     def boundary(self, manual, link):
         """03 §1.6: một thay đổi ở người gọi sau khi đã dựng bản đúng; nguồn không đổi."""
@@ -1352,6 +1423,8 @@ def g2_fx_case(cid, fx=None):
         raise AssertionError(raw["exception"])
     rec, v3 = raw["pair"]
     delta = g2_delta(raw["before"], raw["after"])
+    if cid in G2_RIENG and v3 is not None and w.slice.desk.replay_from_record(json.loads(S.canon(v3)), w.h)[0] != "VERIFIED":
+        raise AssertionError("bản khóa không phát lại được sau khi ghi ra JSON")
     state = w.kw["context"]["state"] if w.kw.get("context") else None
     if any(key != tuple(state[k] for k in ("history_id", "branch_id", "decision_id", "at", "price_ref", "head", "seq")) for key in w.source.calls):
         raise AssertionError(f"khóa đọc nguồn {w.source.calls}")
@@ -1776,8 +1849,15 @@ class G2_DuongLich(unittest.TestCase):
         self.assertEqual(len(want), 26)
         for cid, s in sent.items():
             self.assertEqual([s["v3"]["module_pins"], s["v3"]["audit"]["module_pins"]], [want, want], cid)
-        for cid, got in zip(sent, g2_remote(MAIN, [("g2_reread", (s,), {}) for s in sent.values()], workers=2)):
+        kept = {**sent, **{cid + ".json": {**s, **json.loads(S.canon({k: s[k] for k in ("rec", "v3", "pins", "cut")}))} for cid, s in sent.items()}}
+        read = dict(zip(kept, g2_remote(MAIN, [("g2_reread", (s,), {}) for s in kept.values()], workers=2)))
+        for cid, got in read.items():
             self.assertEqual([got.get("replay"), got.get("auth")], [["VERIFIED", "REPRODUCED_EXACTLY_FROM_LOCKED_CONTEXT"], True], (cid, got))
+            self.assertEqual(g2_diff(read[cid.removesuffix(".json")]["pm"], got["pm"], cid), [])      # đọc lại từ JSON: báo cáo y hệt
+        odd = [{**sent["S0"], "pins": {k: {**p, "count": n} for k, p in sent["S0"]["pins"].items()}} for n in (True, 1.0, -1, "1", None, 2 ** 80)]
+        for s, got in zip(odd, g2_remote(MAIN, [("g2_reread", (s,), {}) for s in odd], workers=2)):
+            self.assertEqual(got.get("worker_error"), None, got.get("trace"))
+            self.assertEqual([got["pm"]["slice_authenticity"]["retained_lock"], got["auth"]], ["RETAINED_PIN_MISMATCH", False], s["pins"])
         self.report({cid: errs for cid, errs in g2_changed_module(g2_ids("S82"), sent["S0"]).items() if errs})
 
     def test_G2_mo_dun_nap_that_khong_vuot_danh_sach_dau(self):
@@ -1792,7 +1872,9 @@ class G2_DuongLich(unittest.TestCase):
         """Bốn hồ sơ ngoài bộ ca ở biên nhận khóa P1, và P3: đã khóa thì chỉ so dấu."""
         base = g2_fx("S0")["profile"]
         cases = [({k: v for k, v in base.items() if k != "mode"}, "REGISTRATION_INVALID"), ({**base, "mode": 5}, "MODE_MISMATCH"),
-                 ({**base, "mode": None, "locked_at": 5}, "REGISTRATION_INVALID"), ({**base, "mode": None, "decisions": 5}, "MODE_MISMATCH")]
+                 ({**base, "mode": None, "locked_at": 5}, "REGISTRATION_INVALID"), ({**base, "mode": None, "decisions": 5}, "MODE_MISMATCH"),
+                 ({**base, "policy": {**base["policy"], "lot_size": 10 ** 4300}}, "REGISTRATION_INVALID"),     # không viết được ra JSON
+                 ({**base, "history_id": "\ud800"}, "REGISTRATION_INVALID")]
         for profile, reason in cases:
             sl = G2World(g2_fx("S0")).slice
             before = g2_books(sl)
@@ -1847,6 +1929,27 @@ class G2_DuongLich(unittest.TestCase):
         rec, v3 = w.slice.decide(**w.kw)         # sau mọi lần sai, lượt đúng vẫn cho nguyên đáp số khóa
         self.assertEqual(g2_check("S0", g2_project(rec, v3, [1, 1, 1])), [])
 
+    def test_G2_hai_dau_lich_va_so_qua_lon_khong_nem(self):
+        """Giờ hợp lệ ở năm 1 và năm 9999 đổi múi giờ là tràn lịch; số tuổi giá quá lớn không đổi ra khoảng thời gian được."""
+        for spot in (("state", "at"), ("state", "market", "cutoff"), ("state", "fills", 0, "at"), ("evidence", "RECEIVABLE_SCHEDULE", "terms", "body", "known_at")):
+            for value in ("0001-01-01T00:00:00+07:00", "9999-12-31T23:59:59-07:00"):
+                w = G2World(g2_fx("S0"))
+                w.register()
+                for box in (w.kw["context"], w.source.answer) if spot[0] == "state" else (w.kw["context"],):
+                    for step in spot[:-1]:
+                        box = box[step]
+                    box[spot[-1]] = value
+                if spot[0] == "evidence":
+                    g2_sealed(w.kw["context"]["evidence"]["RECEIVABLE_SCHEDULE"]["terms"])
+                before = g2_books(w.slice)
+                rec, v3 = w.slice.decide(**w.kw)
+                self.assertEqual([(v3 or {}).get("q07"), g2_delta(before, g2_books(w.slice))[2]], [None, 0], (spot, value))
+        for hours in (2 ** 2048, 10 ** 12):
+            fx = copy.deepcopy(g2_fx("S0"))
+            g2_profile(lambda p: p["policy"].update(max_quote_age_hours=hours))(fx)
+            got = g2_fx_case("S0", fx)
+            self.assertEqual([got["reason"], got["delta"], got["q07"]], ["MARKET_GATE_BLOCKED", [0, 1, 0], None])
+
 
 # ---------------------------------------------------------------------- ca tự thêm: lớp kiểm mà bộ ca khóa không tách riêng
 def g2_debt_repaid(fx):
@@ -1895,6 +1998,140 @@ def g2_idle_wait(tradable=1, again=False):
     return change
 
 
+def g2_role(fx):
+    return fx["decide_args"]["context"]["evidence"]["RECEIVABLE_SCHEDULE"]
+
+
+def g2_sealed(env):
+    env["sha256"] = hashlib.sha256(S.canon(env["body"])).hexdigest()
+
+
+def g2_written(*rows, hand=False, drop=(), before=None):
+    """P10: ghi thêm vào sổ các bản {tên phong bì nền, đổi gì}. `hand`: đưa thân của chúng qua `other_bodies`. `drop`: những phong bì
+    không giao nữa nhưng dòng của chúng vẫn nằm trong sổ."""
+    def change(fx):
+        ev, ex = fx["decide_args"]["context"]["evidence"], fx.setdefault("exercise", {})
+        named = {**g2_role(fx), "G": ev["refutation_fact"], **{r["id"]: r["terms"] for r in ev["readings"]}}
+        extra = []
+        for name, over in rows:
+            body = copy.deepcopy(named[name]["body"])
+            body["payload"].update(over.get("payload", {}))
+            body.update({k: v for k, v in over.items() if k != "payload"})
+            extra.append(body)
+        for name in drop:
+            extra.insert(0, copy.deepcopy(named[name]["body"]))
+            if name == "G":
+                ev["refutation_fact"] = None
+            elif name in g2_role(fx):
+                del g2_role(fx)[name]
+            else:
+                ev.update(readings=[r for r in ev["readings"] if r["id"] != name], reading_ids=[i for i in ev["reading_ids"] if i != name])
+        ex["ledger_rows"] = extra
+        if hand:
+            ev["other_bodies"] = [{"body": copy.deepcopy(body)} for body in extra]
+    return change
+
+
+def g2_bare(name):
+    def change(fx):
+        env = fx["decide_args"]["context"]["evidence"]["refutation_fact"] if name == "G" else g2_role(fx)[name]
+        fx.setdefault("exercise", {})["bare_rows"] = [copy.deepcopy(env["body"])]
+    return change
+
+
+def g2_newer_unread(fx):
+    """Bản G giao là bản mới không đọc được số; bản đạt trước đó nằm ở `other_bodies`."""
+    g2_written(("G", {"known_at": "2031-01-08T09:04:00+07:00"}), hand=True)(fx)
+    fx["decide_args"]["context"]["evidence"]["refutation_fact"]["body"]["payload"]["value"] = "SYNTH_BAD"
+
+
+def g2_link_lost(name):
+    def change(fx):
+        ev = fx["decide_args"]["context"]["evidence"]
+        (ev["refutation_fact"] if name == "G" else g2_role(fx)[name])["body"].update(G2_NO_LINK)
+    return change
+
+
+def g2_with_event(change):
+    """P10 câu a: thêm một EVENT trỏ vào từng dòng vừa ghi thì dòng ấy vẫn phải có thân."""
+    def both(fx):
+        change(fx)
+        fx["exercise"]["event_on"] = fx["exercise"]["ledger_rows"]
+    return both
+
+
+def g2_others(value):
+    return lambda fx: fx["decide_args"]["context"]["evidence"].update(other_bodies=value)
+
+
+def g2_torn(fx):
+    """Phong bì G còn nguyên thân nhưng dấu đã hỏng: không được coi là đã giao thân."""
+    return lambda: fx["decide_args"]["context"]["evidence"]["refutation_fact"].update(sha256="0" * 64)
+
+
+G2_NO_LINK = {"hypothesis_id": "0" * 64}
+G2_D0_ROWS = [(name, {"decision_id": "D0", "known_at": "2031-01-07T08:5%d:00+07:00" % i}) for i, name in enumerate(
+    ("opening_ar", "borrowing", "free_cash", "dated_flows", "G"))]
+
+
+def g2_payload(group, at=None, **over):
+    def change(fx):
+        payload = g2_role(fx)[group]["body"]["payload"]
+        (payload if at is None else payload["events"][at]).update(over)
+    return change
+
+
+def g2_market(**over):
+    return lambda fx: fx["decide_args"]["context"]["state"]["market"].update(over)
+
+
+def g2_profile(change):
+    def moved(fx):
+        change(fx["profile"])
+        fx["decide_args"]["context"]["profile_sha256"] = S.jsha(fx["profile"])
+    return moved
+
+
+def g2_one_line_apart(fx):
+    """R37.A: ba khung cùng miền vốn chủ 0–0 nhưng giá trị doanh nghiệp khác nhau; chỉ so hai đầu miền thì không thấy lệch."""
+    big, ev = "1400000000", fx["decide_args"]["context"]["evidence"]
+    fx["hypothesis"].update(mechanism_steps=[f"amount={big}" if s.startswith("amount=") else s for s in fx["hypothesis"]["mechanism_steps"]],
+                            supporting_fact_ids=[fx["fact_ids"]["B01.110"]])
+    fx["profile"]["hypothesis_id"] = hid = g2_hypothesis(fx["hypothesis"]).id
+    fx["profile"]["policy"]["max_position_weight"] = "0.03"
+    for name in ("terms", "opening_ar"):
+        g2_role(fx)[name]["body"]["payload"]["amount"] = big
+    for env in (*g2_role(fx).values(), ev["refutation_fact"]):
+        env["body"]["hypothesis_id"] = hid
+    fx.setdefault("exercise", {})["line_item_unverified"] = ["B03.30"]
+    fx["decide_args"]["context"]["profile_sha256"] = S.jsha(fx["profile"])
+
+
+G2_LEGACY = {"schema": "G2_PROFILE_1", "history_id": "SYNTH_L", "branch_id": "B", "entity": F.ENTITY, "mode": "LEGACY",
+             "locked_at": "2026-04-15T09:59:59+07:00"}
+
+
+def g2_legacy(first=None, **over):
+    """R01 trên đường cũ: đăng ký LEGACY rồi quyết định; `first` là một lượt đã chạy trước khi đăng ký."""
+    def run():
+        w = G2P1()
+        w.slice.register_hypothesis(w.h)
+        if first is not None:
+            w.slice.decide(**w.call(w.h, **first))
+        before = g2_books(w.slice)
+        got = w.slice.register_profile({**G2_LEGACY, **over})
+        if got["status"] == "LOCKED":
+            got, _ = w.slice.decide(**w.call(w.h))
+        return {**got, "delta": g2_delta(before, g2_books(w.slice))}
+    return run
+
+
+def g2_as(cid, **over):
+    """Cả đáp số khóa của ca `cid`: thay đổi này không được làm đổi gì ngoài những trường nêu ở `over`."""
+    locked = g2_data("03_answers.json")[cid]
+    return {**{k: locked[k] for k in G2_MAIN_KEYS if k not in over}, **over}
+
+
 def g2_stopped(reason, gate="PASS"):
     return {"status": "NOT_QUALIFIED", "delta": [1, 1, 0], "eligible_quantity": 0, "route": "STOP", "q07": None, "q06_gate": gate,
             "card.action": "NEEDS_REVIEW", "card.reasons": [reason], "card.risk_gate": "BLOCKED", "audit.reason": reason, "audit.frames": []}
@@ -1905,6 +2142,12 @@ def g2_waiting(reason):
     return {**stopped, "intent": "WAIT", "qualified": False, "card.action": "WAIT", "card.proposed_quantity": 0,
             "q07": {**{k: g2_data("03_answers.json")["V2CashFlatWaita"]["q07"][k] for k in ("decision_id", "price_ref", "intent_expires_at", "info")},
                     **dict.fromkeys(("buy", "cap", "by", "authorized_reduce_qty", "limit_price", "voluntary_sell_qty"))}}
+
+
+def g2_refuted_but(reason):
+    """Bộ chứng từ bị chặn mà phép bác G vẫn đứng: cùng hình với ca khóa R62thesisb, chỉ khác mã kiểm toán."""
+    locked = g2_data("03_answers.json")["R62thesisb"]
+    return g2_as("R62thesisb", audit={**locked["audit"], "reason": reason})
 
 
 def g2_refused_as(reason):
@@ -1941,19 +2184,94 @@ G2_RIENG = {   # mã: (ca nền, thay đổi, đáp số viết tay từ hợp �
         ("NAV", ({"NAV": "101000000"}, None, {"nav": "101000000"}), {}),
         ("fill", (None, {"status": "SETTLED"}), {}),
         ("id", ({"C": "98002000", "P": "2002000", "Qs": 200, "Qb": 200, "S": 200},), {"more": [{"order_id": "O/P/D-SEED2"}]}))},
+    # P10 (#148): sổ có dòng chứng từ mà bản chuyển không nói tới
+    **{"RIENG.P10." + name: (base, change, functools.partial(g2_stopped, reason, "BLOCKED")) for name, base, change, reason in (
+        ("rut", "S0", g2_written(("terms", {"status": "WITHDRAWN"})), "Q06_BLOCKED"),
+        ("rut_than", "S0", g2_written(("terms", {"status": "WITHDRAWN"}), hand=True), "EVIDENCE_INVALID"),
+        ("thay_than", "S0", g2_written(("terms", {"payload": {"later_count": 1}}), hand=True), "EVIDENCE_INVALID"),
+        ("vai", "S0", g2_written(drop=["opening_ar"], hand=True), "EVIDENCE_INVALID"),
+        ("doc_thieu", "R370b", g2_written(drop=["v1"]), "Q06_BLOCKED"),
+        ("doc_than", "R370b", g2_written(drop=["v1"], hand=True), "Q06_BLOCKED"),
+        ("doc_cu", "R370a", g2_written(("v1", {"payload": {"effective_due": "2033-01-08"}}), hand=True), "Q06_BLOCKED"),
+        ("G_giau", "R20b", g2_written(drop=["G"]), "Q06_BLOCKED"),
+        ("G_hong", "R20b", g2_torn, "Q06_BLOCKED"),
+        ("G_rut", "R20b", g2_written(("G", {"status": "WITHDRAWN"})), "Q06_BLOCKED"),
+        ("G_som", "R33b", g2_written(("G", {"known_at": "2031-01-07T09:00:59+07:00", "payload": {"value": "-1"}}), drop=["G"]), "Q06_BLOCKED"),
+        ("ky_truoc", "R33b", g2_written(*G2_D0_ROWS), "Q06_BLOCKED"),
+        ("mang_null", "S0", g2_others(None), "Q06_BLOCKED"),
+        ("mang_kieu", "S0", g2_others({}), "Q06_BLOCKED"),
+        ("mang_o", "S0", g2_others([5]), "Q06_BLOCKED"),
+        ("hong_la", "S0", g2_written(("terms", {"id": "v9", **G2_NO_LINK}), hand=True), "Q06_BLOCKED"),
+        ("hong_sau", "S0", g2_written(("terms", G2_NO_LINK), hand=True), "Q06_BLOCKED"),
+        ("rut_co_event", "S0", g2_with_event(g2_written(("terms", {"status": "WITHDRAWN"}))), "Q06_BLOCKED"),
+        ("G_co_event", "R20b", g2_with_event(g2_written(drop=["G"])), "Q06_BLOCKED"))},
+    **{"RIENG.P10." + name: (base, change, functools.partial(g2_as, same)) for name, base, change, same in (
+        ("mang_rong", "S0", g2_others([]), "S0"),
+        ("doc_rut", "S0", g2_written(("terms", {"id": "v9"}), ("terms", {"id": "v9", "status": "WITHDRAWN"}), hand=True), "S0"),
+        ("G_than", "R20b", g2_written(drop=["G"], hand=True), "R20b"),
+        ("G_rut_than", "R20b", g2_written(("G", {"status": "WITHDRAWN"}), hand=True), "R20a"),
+        ("G_rut_trong", "R20b", g2_written(("G", {"status": "WITHDRAWN", "payload": {"value": None}}), hand=True), "R20a"),
+        ("G_mat_lien_ket", "R20b", g2_link_lost("G"), "R20a"),
+        ("G_khong_rang_buoc", "R20b", g2_bare("G"), "R20b"),
+        ("terms_khong_rang_buoc", "S0", g2_bare("terms"), "S0"),
+        ("nhanh_khac", "S0", g2_written(("terms", {"branch_id": "OTHER"}), hand=True), "S0"),
+        ("ky_truoc_than", "R33b", g2_written(*G2_D0_ROWS, hand=True), "R33b"),
+        ("than_co_event", "R20b", g2_with_event(g2_written(drop=["G"], hand=True)), "R20b"))},
+    **{"RIENG.P10." + name: ("R20b", change, lambda: g2_refuted_but("Q06_BLOCKED")) for name, change in (
+        ("G_hong_sau", g2_written(("G", {**G2_NO_LINK, "payload": {"value": "1000000"}}), hand=True)),
+        ("G_so_xau", g2_written(("G", {"payload": {"value": "SYNTH_BAD"}}), hand=True)),
+        ("G_khoa_xau", g2_written(("G", {"payload": {"key": "X", "value": "1"}}), hand=True)),
+        ("G_giao_ban_xau", g2_newer_unread),
+        ("G_sau_dong_thieu", g2_written(("terms", {"id": "v9", "known_at": "2031-01-08T09:04:00+07:00"}))))},
+    "RIENG.P10.terms_hai_ban": ("S0", lambda fx: (g2_written(("terms", {"known_at": "2031-01-07T09:04:00+07:00"}), hand=True)(fx),
+                                                 g2_link_lost("terms")(fx))[1], lambda: g2_stopped("EVIDENCE_INVALID", "BLOCKED")),
+    "RIENG.P10.N": ("R51b", g2_written(("terms", {"status": "WITHDRAWN"})), lambda: g2_kept_reduction("Q06_BLOCKED")),
+    # vòng chấm 1: từng đầu vào xấu nằm đúng ở mã của nhóm ấy
+    **{"RIENG.gia_" + name: ("S0", g2_moved_state(None, fill), lambda: g2_refused_as("STATE_UNAVAILABLE")) for name, fill in (
+        ("0", {"price": "0", "amount": "0"}), ("0b", {"price": "0"}), ("qty", {"qty": 0}))},
+    **{f"RIENG.han_vay_{i}": ("R130a", g2_payload("borrowing", 0, due_at=due), lambda: g2_stopped("DEBT_MISMATCH", "BLOCKED"))
+       for i, due in enumerate(("bad", "2031-02-30T09:00:00+07:00", "2031-02-20", ""))},
+    "RIENG.han_vay_dung": ("R130a", g2_payload("borrowing", 0, due_at="2031-02-20T09:00:00+07:00"), lambda: g2_as("R130a")),
+    "RIENG.nam_1_han": ("S0", g2_profile(lambda p: p["decisions"][0].update(deadlines=["0001-01-01T00:00:00+07:00"])),
+                        lambda: g2_refused_as("DEADLINE_INVALID")),
+    "RIENG.nam_1_anh": ("S0", g2_market(cutoff="0001-01-01T00:00:00+07:00"), lambda: g2_refused_as("STATE_UNAVAILABLE")),
+    "RIENG.so_lon": ("S0", g2_profile(lambda p: p["decisions"][0]["info"].update(budget_points=2 ** 2048)), lambda: g2_as("S0", q07={
+        **g2_data("03_answers.json")["S0"]["q07"], "info": {**g2_data("03_answers.json")["S0"]["q07"]["info"], "budget_points": 2 ** 2048}})),
+    **{f"RIENG.so_dai_{n}": ("S0", g2_profile(lambda p, n=n: p["valuation_scenarios"][0].update(growth="0." + "0" * (n - 1) + "1")),
+                             lambda: {"delta": [1, 1, 1], "qualified": True, "card.action": "BUY", "card.proposed_quantity": 600})
+       for n in (999, 4400)},
+    "RIENG.gio_gia": ("S0", g2_profile(lambda p: p["policy"].update(max_quote_age_hours=2 ** 2048)), lambda: {
+        **g2_refused_as("MARKET_GATE_BLOCKED"), "status": "NOT_QUALIFIED", "delta": [0, 1, 0]}),
+    **{"RIENG.R01." + name: (None, run, lambda: {"status": "REJECTED", "reason": "REGISTRATION_INVALID", "delta": [0, 0, 0]}) for name, run in (
+        ("cung_gio", g2_legacy(locked_at="2026-04-15T10:00:00+07:00")), ("sau_gio", g2_legacy(locked_at="2026-04-15T10:00:01+07:00")),
+        ("ma_khac", g2_legacy(entity="SYNTH_ISS4")), ("da_quyet", g2_legacy(first={})), ("da_ghi", g2_legacy(first=G2_N08)))},
+    "RIENG.R01.dung": (None, g2_legacy(), lambda: {"status": "PAPER_QUALIFIED_SYNTHETIC_ONLY", "delta": [1, 1, 1]}),
+    "RIENG.R37.A": ("R33b", g2_one_line_apart, lambda: {
+        "status": "NOT_QUALIFIED", "delta": [1, 1, 0], "qualified": False, "q06_gate": "BLOCKED", "eligible_quantity": 0, "route": "Q12",
+        "audit.reason": "FRAME_DIVERGENCE", "card.action": "REDUCE", "card.proposed_quantity": 300, "q07.cap": 186,
+        "q07.authorized_reduce_qty": 300, "q07.buy": None, "q07.voluntary_sell_qty": None}),
 }
 
 
 def g2_own_errors(cid):
     """Đổi một chỗ trên ca nền, ký lại dấu nội dung để lỗi nằm đúng ở lớp cần đo, rồi so với đáp số viết tay."""
     base, change, want = G2_RIENG[cid]
+    if base is None:
+        return g2_unlike(want(), change())
     fx = copy.deepcopy(g2_fx(base))
-    change(fx)
-    for env in fx["decide_args"]["context"]["evidence"]["RECEIVABLE_SCHEDULE"].values():
+    last, ev = change(fx), fx["decide_args"]["context"]["evidence"]
+    for env in (*g2_role(fx).values(), ev["refutation_fact"], *(r["terms"] for r in ev["readings"]), *(ev.get("other_bodies") or ())):
         if isinstance(env, dict) and "body" in env:
-            env["sha256"] = hashlib.sha256(S.canon(env["body"])).hexdigest()
-    got, bad = g2_fx_case(cid, fx), []
-    for path, value in want().items():
+            g2_sealed(env)
+    if last is not None:
+        last()                                   # làm hỏng dấu thì phải làm sau khi ký
+    return g2_unlike(want(), g2_fx_case(cid, fx))
+
+
+def g2_unlike(want, got):
+    """Chỗ lệch so với đáp số viết tay; khóa của đáp số là đường dẫn chấm."""
+    bad = []
+    for path, value in want.items():
         seen = got
         for key in path.split("."):
             seen = seen[key] if isinstance(seen, dict) and key in seen else "VẮNG"
@@ -1963,9 +2281,9 @@ def g2_own_errors(cid):
 
 
 class G2_LopRieng(unittest.TestCase):
-    """P8, P9 (#148/8226912740) và những lớp mà ca khóa nào cũng vướng thêm một lỗi khác, nên bỏ đi vẫn không ca nào thấy."""
+    """P8, P9, P10 (#148) và những lớp mà ca khóa nào cũng vướng thêm một lỗi khác, nên bỏ đi vẫn không ca nào thấy."""
 
-    def test_G2_P8_P9_va_tung_lop_chan_rieng(self):
+    def test_G2_P8_P9_P10_va_tung_lop_chan_rieng(self):
         for cid in G2_RIENG:
             with self.subTest(cid):
                 self.assertEqual(g2_own_errors(cid), [])
@@ -2063,10 +2381,10 @@ G2_BAN_SAI = {
     "R04B": ("R04b",
         (SL, '{"schedule": schedule}',
          '{"schedule": schedule} if (schedule["evidence"] or {}).get("RECEIVABLE_SCHEDULE") else {}')),
-    "R05B": ("R05AMISSINGb", (PA, "_envelope(role.get(name), name, *context)", 'role[name]["body"]["payload"]')),
+    "R05B": ("R05AMISSINGb", (PA, "_envelope(role.get(name), name, coverage)", 'role[name]["body"]["payload"]')),
     "R06B": ("R06timeb",
-        (PA, "(schedule, store, hypothesis, entity, scope, fy, at",
-         '(schedule, store, hypothesis, entity, scope, fy, "9999-12-31T00:00:00+07:00"'),
+        (PA, "Coverage(evidence, schedule, store, hypothesis, entity, scope, fy, at",
+         'Coverage(evidence, schedule, store, hypothesis, entity, scope, fy, "9999-12-31T00:00:00+07:00"'),
         (PA, 'snapshot, schedule["profile"]', 'self.store, schedule["profile"]')),
     "R07B": ("R07b", (PA, "= _check_terms(terms, hypothesis", '= _amount(terms["amount"]')),
     "R08B": ("R08b", (PA, 'opening_ar["amount"]', 'terms["amount"]')),
@@ -2337,8 +2655,9 @@ G2_BAN_SAI = {
         (PA, "borrowing, fy[1]",
          'borrowing if schedule["state"]["balances"]["Q"] else {**borrowing, "events": []}, fy[1]')),
     "X4B": ("V2ProofFlatBuyb",
-        (PA, 'body["status"] != "LIVE"',
-         '(body["status"] != "LIVE" and schedule["state"]["balances"]["Q"] > 0)')),
+        (PA, 'body["status"] != "LIVE" or coverage.replaced(name',
+         '(body["status"] != "LIVE" and coverage.held > 0) or coverage.replaced(name'),
+        (PA, "self.known =", 'self.held = schedule["state"]["balances"]["Q"]\n        self.known =')),
     "X5B": ("V2Gap15Below", (DE, 'ceiling, "gap": gap', 'ceiling, "gap": Fraction(round(gap * 1000), 1000)')),
     "X6B": ("V2Gap05Above", (DE, 'ceiling, "gap": gap', 'ceiling, "gap": Fraction(round(gap * 1000), 1000)')),
     "X7B": ("R63b",
@@ -2454,6 +2773,62 @@ G2_BAN_SAI = {
     "T8null": ("RIENG.P8.trade", (PA, '"NEEDS_REVIEW":', '"NEEDS_REVIEW" and (right or record["qualified"]):')),
     "T8lot": ("RIENG.P8.lot", (DE, "or not buy_quantity else", "else")),
     "T8again": ("RIENG.P8.again", (SL, 'v3rec.get("q07"', 'rec["status"] == QUALIFIED and v3rec.get("q07"')),
+    "T10gap": ("RIENG.P10.N", (PA, "self.gap, self.unknown = True, seq", "pass")),
+    "T10pos": ("RIENG.P10.G_rut", (PA, "self.gap, self.unknown = True, seq", "self.gap = True")),
+    "T10time": ("RIENG.P10.ky_truoc",
+        (PA, "digest == self._earlier(terms, ids[order - 1], known_at",
+         '_not_after(known_at, self.profile["decisions"][order - 1]["at"]')),
+    "T10event": ("RIENG.P10.G_co_event",
+        (PA, "not (order and", "digest not in [e.artifact_sha256 for e in store.events] and not (order and")),
+    "T10old": ("RIENG.P10.rut_than", (PA, " or coverage.replaced(name, body)", "")),
+    "T10oldread": ("RIENG.P10.doc_cu",
+        (PA, "coverage.replaced(name, body",
+         '(name in ("terms", *GROUPS) and coverage.replaced(name, body)')),
+    "T10unread": ("RIENG.P10.doc_than", (PA, " or coverage.unread(wanted)", "")),
+    "T10readlive": ("RIENG.P10.doc_rut", (PA, '*wanted} and body["status"] == "LIVE"', "*wanted}")),
+    "T10spare": ("RIENG.P10.mang_o", (PA, "any(b is None or sha(b) not in seen for b in spare)", "False")),
+    "T10list": ("RIENG.P10.mang_null",
+        (PA, "else others if type(others) is list else [None]", "or type(others) is not list else others")),
+    "T10where": ("RIENG.P10.G_than", (PA, "coverage.refuted(", 'evidence.get("refutation_fact") is not None and coverage.refuted(')),
+    "T10broken": ("RIENG.P10.G_hong_sau",
+        (PA, "self.linked(body, name, [bound]) and (name", "(name"),
+        (PA, "self._claim(body) < 0",
+         'self._claim(body) < 0 and self.linked(body, body["id"], [r["entry"]["binding"] for r in self.known])')),
+    "T10skip": ("RIENG.P10.hong_la", (PA, "name in self.current or digest not in handed", "False")),
+    "T10skipnew": ("RIENG.P10.G_giao_ban_xau", (PA, "name in self.current or digest", "digest")),
+    "T10skipold": ("RIENG.P10.hong_la", (PA, "self.current or digest not in handed", "self.current")),
+    "T10stop": ("RIENG.P10.G_mat_lien_ket", (PA, "elif name in self.current or digest not in handed", "else")),
+    "T10claim": ("RIENG.P10.G_so_xau",
+        (PA, '[bound]) and (name != key or body["status"] != "LIVE" or self._claim(body) is not None)',
+         "[bound])"),
+        (PA, "self._claim(body", "(self._claim(body) or 0")),
+    "T10empty": ("RIENG.P10.G_rut_trong", (PA, 'body["status"] != "LIVE" or self._claim(body', "self._claim(body")),
+    "T10key": ("RIENG.P10.G_khoa_xau", (PA, ' if claim["key"] == body["id"] else None', "")),
+    "T10last": ("RIENG.P10.terms_khong_rang_buoc", (PA, 'envelope["sha256"]]', 'envelope["sha256"]][-1:]')),
+    "T10lastG": ("RIENG.P10.G_khong_rang_buoc",
+        (PA, "name, [bound]", 'name, [store.artifact_registry.get(digest, as_of=at)["binding"]]')),
+    "T10live": ("RIENG.P10.G_rut_than", (PA, 'and body["status"] == "LIVE" and', "and")),
+    "T10torn": ("RIENG.P10.G_hong",
+        (PA, "given = [_sealed(e",
+         'given = [_sealed({**e, "sha256": sha(e["body"])} if type(e) is dict and "body" in e else e')),
+    "T10mine": ("RIENG.P10.nhanh_khac", (PA, "elif all(body[k] == v for k, v in mine.items())", "else")),
+    "T01late": ("RIENG.R01.da_ghi",
+        (SL, "self.v3_log.entries or self.slice_log.entries or any(self.ledger.locked.values())", "False")),
+    "T01q": ("RIENG.R01.da_ghi", (SL, "self.v3_log.entries or self.slice_log.entries or any(", "any(")),
+    "T01at": ("RIENG.R01.cung_gio", (SL, "moment <= b4_time(", "moment < b4_time(")),
+    "T01none": ("RIENG.R01.sau_gio", (SL, ' or (moment is not None and moment <= b4_time(self._profile["locked_at"]))', "")),
+    "T01ent": ("RIENG.R01.ma_khac", (SL, 'entity != self._profile["entity"] or (moment', "(moment")),
+    "T49px": ("RIENG.gia_0", (SL, '(_money(f["price"]) or 0) > 0', '_money(f["price"]) is not None')),
+    "T49qty": ("RIENG.gia_qty", (SL, ' and f["qty"] > 0', "")),
+    "T13due": ("RIENG.han_vay_0", (PA, ' or (e["due_at"] is not None and not _instant_ok(e["due_at"]))', "")),
+    "T13any": ("RIENG.han_vay_dung", (PA, '(e["due_at"] is not None and not _instant_ok(e["due_at"]))', 'e["due_at"] is not None')),
+    "T03year": ("RIENG.nam_1_han", (SL, "_moment(value)\n", "_instant(value)\n")),
+    "T71bits": ("RIENG.so_lon", (SL, "kind is int or", "(kind is int and value.bit_length() <= 2048) or")),
+    "T71chars": ("RIENG.so_dai_999", (VA, "not EXACT_DECIMAL", "len(value) > 1000 or not EXACT_DECIMAL")),
+    "T71read": ("RIENG.so_dai_4400", (VA, "Decimal(value)", "value")),
+    "T71show": ("RIENG.so_dai_4400", (VA, 'Decimal(top)) / Fraction(Decimal(bottom or "1")', "text")),
+    "T50over": ("RIENG.gio_gia", (SL, "(market_gate if schedule is None else schedule_gate)", "market_gate")),
+    "T86json": ("RIENG.R37.A", (PA, 'gate["robustness_spec"]["fields"] = list(', 'gate["robustness_spec"]["fields"] = tuple(')),
 }
 
 

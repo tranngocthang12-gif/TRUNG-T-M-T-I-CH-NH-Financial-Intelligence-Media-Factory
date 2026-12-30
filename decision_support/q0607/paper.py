@@ -40,7 +40,7 @@ from .hypothesis import validate_for_decision
 from .kernel import resolve_observations
 from .postmortem import RS1, cut_at, decision_snapshot, is_schedule_record
 from .view import LineageIndex
-from ..valuation import anniversary, exact, horizons
+from ..valuation import anniversary, exact, exact_order, horizons
 
 def lineage_index(store, at):
     """One LineageIndex per (store, cut, log state): the context is the same object for every path.
@@ -287,6 +287,7 @@ def derive_inputs(frame, store, decision_at, fy, entity, scope):
 
 # ------------------------------------------------------------------ G2 (ADR-0069): đọc bộ chứng từ của lịch phải thu
 SCHEDULE_ROLE = "RECEIVABLE_SCHEDULE"
+ONE_LINE_ITEM = (("LINE_ITEM",), ["LINE_ITEM"])
 GROUPS = ("opening_ar", "borrowing", "free_cash", "dated_flows")
 ENVELOPE_TEXTS = ("id", "entity", "scope", "currency", "history_id", "branch_id", "decision_id", "hypothesis_id", "known_at",
                   "anchor_id", "status")
@@ -313,37 +314,126 @@ def _refuse(bad, code):
         raise ScheduleRefusal(code)
 
 
-def _envelope(envelope, name, schedule, store, hypothesis, entity, scope, fy, at):
-    """D9: cấu trúc, byte, dấu và trạng thái trước; liên kết và giờ biết sau. Chưa đọc trường nghiệp vụ nào của payload."""
+def _sealed(envelope):
+    """Thân của một phong bì đúng khuôn và đúng dấu; sai ⇒ None. Chưa đọc trường nghiệp vụ nào của payload."""
     body = envelope.get("body") if type(envelope) is dict and set(envelope) == {"body", "sha256"} else None
-    _refuse(type(body) is not dict or set(body) != {*ENVELOPE_TEXTS, "fy", "payload"} or type(body["payload"]) is not dict
+    if (type(body) is not dict or set(body) != {*ENVELOPE_TEXTS, "fy", "payload"} or type(body["payload"]) is not dict
             or not all(type(body[k]) is str and body[k] for k in ENVELOPE_TEXTS) or type(body["fy"]) is not list
-            or len(body["fy"]) != 2 or not all(type(d) is str for d in body["fy"]), "EVIDENCE_INVALID")
-    _refuse(sha(body) != envelope["sha256"] or body["status"] != "LIVE", "EVIDENCE_INVALID")
+            or len(body["fy"]) != 2 or not all(type(d) is str for d in body["fy"])):
+        return None
+    return body if sha(body) == envelope["sha256"] else None
+
+
+def _instant_ok(value):
     try:
-        late = ts(body["known_at"]) > ts(at)
+        return ts(value) is not None
     except ValueError:
-        raise ScheduleRefusal("EVIDENCE_INVALID") from None
-    entry = store.artifact_registry.get(envelope["sha256"], as_of=at)
-    _refuse(not late and (entry is None or entry["size"] != len(canonical(body))), "EVIDENCE_INVALID")
-    profile, anchor = schedule["profile"], store.versions.get(body["anchor_id"])
-    expected = {"id": name, "entity": entity, "scope": scope, "currency": "VND", "fy": list(fy),
-                "decision_id": schedule["decision_id"], "hypothesis_id": profile["hypothesis_id"],
-                **{k: profile[k] for k in ("history_id", "branch_id")}}
-    _refuse(late or any(body[k] != v for k, v in expected.items()) or hypothesis.id != profile["hypothesis_id"], "EVIDENCE_LINK")
-    _refuse(anchor is None or (anchor.entity, anchor.scope, anchor.quantity.unit.currency, anchor.period.end)
-            != (entity, scope, "VND", fy[1]), "EVIDENCE_LINK")
-    try:
-        current = store.as_known_at(anchor.key, at)
-    except AmbiguousFact:
-        current = None
-    binding, trust = entry["binding"], store.trust
-    _refuse(current is None or current.version_id != body["anchor_id"] or binding is None
-            or (binding.fact_version_id, binding.locator_sha256, binding.method, tuple(binding.dimensions), binding.outcome)
-            != (body["anchor_id"], sha(asdict(anchor.locator)), "INDEPENDENT_REEXTRACT", ("LINE_ITEM",), "PASS"), "EVIDENCE_LINK")
-    verifier = trust.get(binding.verifier_id, as_of=at)
-    _refuse(verifier is None or binding.method not in verifier.methods or trust.revoked(binding.verifier_id, as_of=at),
-            "EVIDENCE_LINK")
+        return False
+
+
+def _not_after(moment, at):
+    return _instant_ok(moment) and ts(moment) <= ts(at)
+
+
+class Coverage:
+    """P10: sổ Q06, không phải bản chuyển, quyết định bản nào hiện hành.
+
+    Sổ chỉ giữ dấu, cỡ, ràng buộc, giờ ghi và vị trí của mỗi chứng từ. Thân đến từ bản chuyển, nên mọi dòng chứng từ trong tiền tố
+    phải có đúng thân. Dòng không có thân có thể là bản rút, bản thay hay một cách đọc bị bỏ: thiếu phủ, không đoán. Bản hiện hành
+    là bản đạt D9 ở vị trí sau cùng; bản hỏng không thay, không rút được bản đạt đứng trước, nhưng cũng không được bỏ qua."""
+
+    def __init__(self, evidence, schedule, store, hypothesis, entity, scope, fy, at):
+        self.store, self.hypothesis, self.at, self.profile = store, hypothesis, at, schedule["profile"]
+        role, readings, others = (evidence.get(k) for k in (SCHEDULE_ROLE, "readings", "other_bodies"))
+        role, key = role if type(role) is dict else {}, self.profile["refutation"]["key"]
+        given = [_sealed(e) for e in (*role.values(), evidence.get("refutation_fact"), *(
+            r.get("terms") for r in (readings if type(readings) is list else ()) if type(r) is dict))]
+        spare = [_sealed(e) for e in ([] if "other_bodies" not in evidence else others if type(others) is list else [None])]
+        bodies, handed = {sha(b): b for b in (*given, *spare) if b}, {sha(b) for b in given if b}
+        ids = [r["decision_id"] for r in self.profile["decisions"]]
+        order, terms = ids.index(schedule["decision_id"]), _sealed(role.get("terms"))
+        mine = {"decision_id": ids[order], **{k: self.profile[k] for k in ("history_id", "branch_id")}}
+        self.expected = {"entity": entity, "scope": scope, "currency": "VND", "fy": list(fy), **mine,
+                         "hypothesis_id": self.profile["hypothesis_id"]}
+        self.known = store.artifact_registry._known(at)
+        rows = [(r["seq"], r["known_at"], r["entry"]["sha256"], r["entry"]["binding"]) for r in self.known if r["entry"]["binding"] is not None
+                and r["entry"]["binding"].method == "INDEPENDENT_REEXTRACT" and r["entry"]["binding"].dimensions in ONE_LINE_ITEM]
+        seen = {digest for _, _, digest, _ in rows}
+        self.gap = any(b is None or sha(b) not in seen for b in spare)
+        self.current, self.unknown = {}, -1                      # id → (vị trí, dấu, thân); vị trí dòng thiếu thân sau cùng
+        for seq, known_at, digest, bound in rows:
+            body = bodies.get(digest)
+            if body is None:
+                if not (order and digest == self._earlier(terms, ids[order - 1], known_at)):       # có EVENT dẫn tới cũng không miễn
+                    self.gap, self.unknown = True, seq
+            elif all(body[k] == v for k, v in mine.items()):
+                name = body["id"]
+                if self.linked(body, name, [bound]) and (name != key or body["status"] != "LIVE" or self._claim(body) is not None):
+                    self.current[name] = (seq, digest, body)
+                elif name in self.current or digest not in handed:
+                    self.gap = True
+
+    @staticmethod
+    def _earlier(terms, decision_id, known_at):
+        """03 §1.4: dấu của bản `terms` kỳ trước, tức chính bản đang giao với lịch chưa dời và mốc của quyết định trước."""
+        if terms is None or "old_due" not in terms["payload"]:
+            return None
+        return sha({**terms, "decision_id": decision_id, "known_at": known_at,
+                    "payload": {**terms["payload"], "effective_due": terms["payload"]["old_due"]}})
+
+    @staticmethod
+    def _claim(body):
+        """Số của phép bác; None khi phần nghiệp vụ không đọc được đúng khóa và đúng số."""
+        try:
+            claim = _payload(body["payload"], "refutation")
+            return _amount(claim["value"], signed=True) if claim["key"] == body["id"] else None
+        except ScheduleRefusal:
+            return None
+
+    def linked(self, body, name, bounds):
+        """D9: liên kết và giờ biết của thân, cùng ràng buộc của chính các dòng mang thân ấy (`bounds`), không tra theo dấu."""
+        store, at, anchor = self.store, self.at, self.store.versions.get(body["anchor_id"])
+        if (not _not_after(body["known_at"], at) or body["id"] != name or any(body[k] != v for k, v in self.expected.items())
+                or self.hypothesis.id != self.profile["hypothesis_id"] or anchor is None
+                or (anchor.entity, anchor.scope, anchor.quantity.unit.currency, anchor.period.end)
+                != (body["entity"], body["scope"], "VND", body["fy"][1])):
+            return False
+        try:
+            current = store.as_known_at(anchor.key, at)
+        except AmbiguousFact:
+            return False
+        if current is None or current.version_id != body["anchor_id"]:
+            return False
+        want = (body["anchor_id"], sha(asdict(anchor.locator)), "INDEPENDENT_REEXTRACT", "PASS")
+        for b in bounds:
+            if b is not None and (b.fact_version_id, b.locator_sha256, b.method, b.outcome) == want and b.dimensions in ONE_LINE_ITEM:
+                verifier = store.trust.get(b.verifier_id, as_of=at)
+                if verifier is not None and b.method in verifier.methods and not store.trust.revoked(b.verifier_id, as_of=at):
+                    return True
+        return False
+
+    def replaced(self, name, body):
+        """Sổ có bản hiện hành của id này mà không phải `body`."""
+        return name in self.current and self.current[name][1] != sha(body)
+
+    def refuted(self):
+        """Phép bác từ bản hiện hành của khóa bác, dù thân nằm ở đâu; không dùng khi còn dòng thiếu thân đứng sau nó."""
+        seq, _, body = self.current.get(self.profile["refutation"]["key"], (-1, None, None))
+        return seq > self.unknown and body["status"] == "LIVE" and self._claim(body) < 0
+
+    def unread(self, wanted):
+        """Còn cách đọc LIVE nào của kỳ này nằm trong sổ mà không có trong danh sách phải xét."""
+        return any(name not in {"terms", *GROUPS, self.profile["refutation"]["key"], *wanted} and body["status"] == "LIVE"
+                   for name, (_, _, body) in self.current.items())
+
+
+def _envelope(envelope, name, coverage):
+    """D9: cấu trúc, byte, dấu, trạng thái và bản hiện hành trước; liên kết và giờ biết sau."""
+    body = _sealed(envelope)
+    _refuse(body is None or body["status"] != "LIVE" or coverage.replaced(name, body) or not _instant_ok(body["known_at"]), "EVIDENCE_INVALID")
+    bounds = [r["entry"]["binding"] for r in coverage.known if r["entry"]["sha256"] == envelope["sha256"]]
+    _refuse(not bounds and _not_after(body["known_at"], coverage.at), "EVIDENCE_INVALID")
+    _refuse(not coverage.linked(body, name, bounds), "EVIDENCE_LINK")
     return body["payload"]
 
 
@@ -374,7 +464,7 @@ def _moments(rows, fy_end, at):
         times = [ts(e["at"]) for e in rows]
     except ValueError:
         return False
-    return (all(t.astimezone(LOCAL_TIME).date().isoformat() > fy_end and t <= ts(at) for t in times) and times == sorted(times)
+    return (all(t <= ts(at) and t.astimezone(LOCAL_TIME).date().isoformat() > fy_end for t in times) and times == sorted(times)
             and len({e["id"] for e in rows}) == len(rows))
 
 
@@ -417,10 +507,9 @@ def _check_debt(borrowing, fy_end, at):
     _refuse(any(moved or repaid or left for _, moved, repaid, left in rows), "DEBT_ACTIVITY")
     loans = {}
     for e, drawn, repaid, left in rows:
-        _refuse(type(e["loan_id"]) is not str or not e["loan_id"] or not (e["due_at"] is None or type(e["due_at"]) is str),
-                "DEBT_MISMATCH")
+        _refuse(type(e["loan_id"]) is not str or not e["loan_id"], "DEBT_MISMATCH")
         loans[e["loan_id"]] = loans.get(e["loan_id"], 0) + drawn - repaid
-        _refuse(loans[e["loan_id"]] != left, "DEBT_MISMATCH")
+        _refuse(loans[e["loan_id"]] != left or (e["due_at"] is not None and not _instant_ok(e["due_at"])), "DEBT_MISMATCH")
     _refuse(closing != opening + sum(drawn - repaid for _, drawn, repaid, _ in rows) or closing != 0
             or not _reaches(borrowing["through"], at) or not _moments(borrowing["events"], fy_end, at), "DEBT_MISMATCH")
 
@@ -453,14 +542,10 @@ def read_schedule(schedule, frame, store, hypothesis, entity, scope, fy, at) -> 
     """R04–R20: {error, refuted, readings, missing_readings, terms, free_cash, flows}. Lỗi chứng từ không bao giờ che phép bác G
     và không che trần độc lập: nơi gọi vẫn đánh giá thẻ với `error`."""
     profile, evidence = schedule["profile"], schedule["evidence"] if type(schedule["evidence"]) is dict else {}
-    context = (schedule, store, hypothesis, entity, scope, fy, at)
-    out = {"error": None, "refuted": False, "readings": [], "missing_readings": False, "terms": None, "free_cash": None,
+    coverage = Coverage(evidence, schedule, store, hypothesis, entity, scope, fy, at)
+    # mất chứng cứ bác không tự thành bác, cũng không thành lỗi của bộ lịch
+    out = {"error": None, "refuted": coverage.refuted(), "readings": [], "missing_readings": False, "terms": None, "free_cash": None,
            "flows": None, "origin": None}
-    try:
-        claim = _payload(_envelope(evidence.get("refutation_fact"), profile["refutation"]["key"], *context), "refutation")
-        out["refuted"] = claim["key"] == profile["refutation"]["key"] and _amount(claim["value"], signed=True) < 0
-    except ScheduleRefusal:
-        pass                                     # mất chứng cứ bác không tự thành bác, cũng không thành lỗi của bộ lịch
     try:
         role = evidence.get(SCHEDULE_ROLE)
         _refuse(type(role) is not dict or not role, "SCHEDULE_MISSING")
@@ -468,7 +553,7 @@ def read_schedule(schedule, frame, store, hypothesis, entity, scope, fy, at) -> 
         _refuse(type(listed) is not list or not all(type(g) is str for g in listed) or sorted(listed) != sorted(GROUPS),
                 "CERTIFICATE_MISSING")
         names = ("terms", *GROUPS)
-        opened = {name: _envelope(role.get(name), name, *context) for name in names}
+        opened = {name: _envelope(role.get(name), name, coverage) for name in names}
         terms, opening_ar, borrowing, free_cash, flows = (_payload(opened[name], name) for name in names)
         origin = ts(profile["decisions"][1]["at"]).astimezone(LOCAL_TIME).date()
         dues = [_due_day(origin, k, "DUE_INVALID").isoformat() for k in (1, 2)]
@@ -489,9 +574,10 @@ def read_schedule(schedule, frame, store, hypothesis, entity, scope, fy, at) -> 
     try:
         _refuse(type(wanted) is not list or type(given) is not list or not all(type(i) is str for i in wanted)
                 or not all(type(r) is dict and set(r) == {"id", "terms"} and type(r["id"]) is str for r in given)
-                or sorted(r["id"] for r in given) != sorted(wanted) or len(set(wanted)) != len(wanted), "Q06_BLOCKED")
+                or sorted(r["id"] for r in given) != sorted(wanted) or len(set(wanted)) != len(wanted)
+                or coverage.gap or coverage.unread(wanted), "Q06_BLOCKED")
         for reading in given:
-            other = _payload(_envelope(reading["terms"], reading["id"], *context), "terms")
+            other = _payload(_envelope(reading["terms"], reading["id"], coverage), "terms")
             _check_terms(other, hypothesis)
             _refuse(other["amount"] != terms["amount"] or other["old_due"] != dues[0] or other["effective_due"] not in dues,
                     "DUE_INVALID")
@@ -927,7 +1013,7 @@ class PaperDesk:
         if run is not None and "valuation" in card:
             values = [card["valuation"]["value_range"]]
         flat = [x for vr in values if vr for x in vr]
-        order = None if run is None else Fraction          # đường lịch ghi phân số dạng chữ
+        order = None if run is None else exact_order       # đường lịch ghi phân số dạng chữ
         record = {
             "schema": "Q07_PAPER_DECISION_v3", "decided_at": decision_at, "entity": entity,
             "decision_context": {"entity": entity, "market": asdict(market), "decision_at": decision_at,
@@ -951,6 +1037,7 @@ class PaperDesk:
         }
         if run is not None:
             record.update(schema=record["schema"] + RS1, decision_cut=cut, module_pins=module_pins(), schedule_context=schedule)
+            gate["robustness_spec"]["fields"] = list(gate["robustness_spec"]["fields"])     # đọc lại từ JSON vẫn đúng từng kiểu
             run.finish(record, card, assessment)
         record["lock_sha256"] = sha(record)
         return record

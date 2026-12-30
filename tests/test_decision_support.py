@@ -14,8 +14,8 @@ import yaml
 from decision_support.decision import evaluate_case
 from decision_support.facts import Fact, FactBook
 from decision_support.policy import ROOT, PolicyError, load_policy, require_legacy_research
-from decision_support.valuation import (anniversary, cash_path_exact, dcf, dcf_exact, exact, exact_text, expectation_surface,
-                                        horizons, implied_growth, implied_growth_exact)
+from decision_support.valuation import (anniversary, cash_path_exact, dcf, dcf_exact, exact, exact_order, exact_text,
+                                        expectation_surface, horizons, implied_growth, implied_growth_exact)
 
 
 class DecisionSupportTests(unittest.TestCase):
@@ -861,13 +861,16 @@ class G2ExactArithmeticTests(unittest.TestCase):
     """G2 (ADR-0069): số hữu tỷ của đường lịch phải thu, đối chiếu với cách tính thẳng từng ngày, từng bước."""
 
     def test_G2_chi_nhan_so_thap_phan_viet_day_du(self):
-        for text, value in (("0", 0), ("0.10", Fraction(1, 10)), ("-3.5", Fraction(-7, 2)), ("9" * 1000, 10 ** 1000 - 1)):
+        for text, value in (("0", 0), ("0.10", Fraction(1, 10)), ("-3.5", Fraction(-7, 2)), ("9" * 1001, 10 ** 1001 - 1),
+                            ("0." + "0" * 4999 + "1", Fraction(1, 10 ** 5000)), ("9" * 5000, 10 ** 5000 - 1)):
             self.assertEqual(exact(text, "x"), value)
-        for bad in (1, 1.0, True, None, [], "", "1e3", "-0", "-0.00", "+1", "01", ".5", "1.", " 1", "1\n", "\u0661", "1/2", "NaN", "9" * 1001):
+        for bad in (1, 1.0, True, None, [], "", "1e3", "-0", "-0.00", "+1", "01", ".5", "1.", " 1", "1\n", "\u0661", "1/2", "NaN", "9" * 5000 + "x"):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 exact(bad, "x")
         self.assertEqual([exact_text(Fraction(4, 6)), exact_text(Fraction(-6, 3)), exact_text(0)], ["2/3", "-2", "0"])
         self.assertEqual(exact_text(Fraction(10 ** 5000)), "1" + "0" * 5000)          # quá trần đổi số thành chữ của Python
+        third = Fraction(1, 3 * 10 ** 5000)
+        self.assertEqual([exact_order(exact_text(v)) for v in (third, Fraction(-7, 2), Fraction(5))], [third, Fraction(-7, 2), 5])
 
     def test_G2_ngay_ky_niem_va_ky_dinh_gia(self):
         self.assertEqual([anniversary(date(2032, 2, 29), k) for k in (1, 4)], [date(2033, 2, 28), date(2036, 2, 29)])
