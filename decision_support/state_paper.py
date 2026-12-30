@@ -1,7 +1,7 @@
 """G3a · Q13 · Nơi duy nhất đổi tiền và cổ phần của danh mục giấy, trên doanh nghiệp giả.
 
-Hợp đồng: docs/hop_dong_gd1/G3a/hop_dong.md, khóa tại #148/8222988456 kèm ba cách đọc K1–K3. K4, K5, K7 và
-`register` do luồng chốt kiến trúc quyết (#148/8223164942, lệnh 170). Ký hiệu C, P, R, J, Qs, Qb, Qd, Q, S và số mục (§4, C6, V5)
+Hợp đồng: docs/hop_dong_gd1/G3a/hop_dong.md, khóa tại #148/8222988456 kèm ba cách đọc K1–K3. K4, K5, K7, K8 và
+`register` do luồng chốt kiến trúc quyết (#148/8223164942, 8224014618, 8224931961). Ký hiệu C, P, R, J, Qs, Qb, Qd, Q, S và số mục (§4, C6, V5)
 trong tệp này là của hợp đồng ấy.
 
 * Sổ là các dòng JSON một dạng duy nhất, chỉ thêm. Dòng OPEN rồi các dòng sự kiện nối nhau thành một
@@ -30,6 +30,7 @@ SCHEMA = "TTC_STATE_PAPER_v1"
 CONTROLS = {"real_case_authorized": False, "execution_available": False,
             "actual_executable_quantity": 0}
 
+MAX_DEPTH = 32
 FIRST_HEAD, HALT_PREFIX = "H0", "HALT/"
 APPLIED, REFUSED, REPLAY, HALTED = "APPLIED", "REFUSED", "REPLAY", "HALTED"
 
@@ -73,15 +74,35 @@ def _canon(x):
     if type(x) is list:
         return "[" + ",".join(map(_canon, x)) + "]"
     if type(x) is dict and all(type(k) is str for k in x):
-        return "{" + ",".join(json.dumps(k) + ":" + _canon(x[k]) for k in sorted(x)) + "}"
+        names = [json.dumps(k) for k in sorted(x)]
+        _require(len(set(names)) == len(names), "Hai khóa khác nhau mà viết ra JSON như nhau")
+        return "{" + ",".join(name + ":" + _canon(x[k]) for name, k in zip(names, sorted(x))) + "}"
     raise StatePaperError("Giá trị không viết được thành JSON")
+
+
+def _plain(x):
+    """K8: cửa vào chung. Trả bản sao đúng như đọc lại từ JSON, để sổ đang chạy và sổ nạp lại luôn giữ một giá trị.
+
+    Lồng quá MAX_DEPTH tầng thì báo lỗi. Đếm theo từng tầng bằng vòng lặp nên kết quả không tùy chỗ gọi. Mỗi
+    đối tượng chỉ xét một lần trong một tầng, nên giá trị tự chứa chính nó cũng dừng ở đúng trần ấy.
+    """
+    level, depth = [x], 0
+    while level:
+        boxes = list({id(v): v for v in level if type(v) in (list, dict)}.values())
+        depth += bool(boxes)
+        _require(depth <= MAX_DEPTH, "Giá trị lồng quá sâu")
+        level = [v for box in boxes for v in (box if type(box) is list else box.values())]
+    try:
+        return _parse(_canon(x))
+    except ValueError as error:
+        raise StatePaperError("Giá trị không viết được thành JSON") from error
 
 
 def _key(x):
     """Khóa để so mã chưa qua kiểm kiểu: 1, true, "1", [1], [true] đều khác nhau. Không viết được thì None."""
     try:
-        return _canon(x)
-    except (ValueError, RecursionError):
+        return _canon(_plain(x))
+    except StatePaperError:
         return None
 
 
@@ -180,7 +201,7 @@ def _is_fill(f, lot):
 def _is_feed(p, lot):
     return (type(p) is dict and p.keys() == {"through", "fills"} and _is_time(p["through"])
             and type(p["fills"]) is list and all(_is_fill(f, lot) for f in p["fills"])
-            and len({f["fill_id"] for f in p["fills"]}) == len(p["fills"]))
+            and len({_key(f["fill_id"]) for f in p["fills"]}) == len(p["fills"]))
 
 
 _TYPED = {
@@ -256,11 +277,10 @@ class StatePaper:
         return paper
 
     def __init__(self, opening, rules):
+        self._opening, self._rules = opening, rules = _plain(opening), _plain(rules)
         try:
-            row = _parse(_canon({"seq": opening["seq"], "head": opening["head"], "kind": "OPEN",
-                                 "schema": SCHEMA, "controls": CONTROLS, "opening": opening,
-                                 "rules": rules, "prev": ""}))
-            self._opening, self._rules = row["opening"], row["rules"]
+            row = {"seq": opening["seq"], "head": opening["head"], "kind": "OPEN", "schema": SCHEMA,
+                   "controls": CONTROLS, "opening": opening, "rules": rules, "prev": ""}
             self._read_rules()
             self._read_opening()
         except StatePaperError:
@@ -332,20 +352,17 @@ class StatePaper:
         """
         _require(type(decision) is dict, "Quyết định phải là đối tượng")
         _require(at in [slot["at"] for slot in self._opening["decision_schedule"]], "Giờ quyết định ngoài lịch")
-        try:
-            text = _canon(decision)
-        except (ValueError, RecursionError) as error:
-            raise StatePaperError("Quyết định không viết được thành JSON") from error
+        kept = _plain(decision)
+        text = _canon(kept)
         if at in self._registered:
             _require(_canon(self._registered[at]) == text, "Giờ này đã có quyết định khác")
             return
-        name = decision.get("decision_id")
-        key = _key(name) if "decision_id" in decision else None  # vắng mã thì không có gì để so trùng
+        name = kept.get("decision_id")
+        key = _key(name) if "decision_id" in kept else None  # vắng mã thì không có gì để so trùng
         _require(all(at > earlier for earlier in self._registered), "Giờ quyết định không muộn hơn lần trước")
         _require(key not in self._decisions, "Mã quyết định đã đăng ký ở giờ khác")
         if _is_id(name):
             _require("O/P/" + name not in self._book.orders, "Mã lệnh trùng lệnh mở đầu")
-        kept = _parse(text)
         row = {"seq": self._book.seq, "head": self._book.head, "kind": "DECISION", "at": at,
                "decision": kept, "prev": self._decision_hash}
         row["hash"] = _digest(row)
@@ -391,6 +408,7 @@ class StatePaper:
 
         if not (_is_id(event_id) and _is_one_of(kind, _TYPED) and _TYPED[kind](content, self._lot)):
             return self._receipt(REFUSED, "TYPE_INVALID", source)
+        event_id, content, source = _plain([event_id, content, source])
         if book.halted:
             return self._receipt(REFUSED, "BRANCH_HALTED", source)
         written = _canon([kind, content])
@@ -657,7 +675,10 @@ class StatePaper:
                 "feed_complete_through": book.feed}
 
     def decision(self, decision_id):
-        """Quyết định đã đăng ký dưới mã này, kèm giờ của nó, hoặc None. Mã sai kiểu vẫn tìm được: 7 khác "7"."""
+        """Quyết định đã đăng ký dưới mã này, kèm giờ của nó, hoặc None. Mã sai kiểu vẫn tìm được: 7 khác "7".
+
+        K8: mã lồng quá trần thì như mã chưa đăng ký.
+        """
         return deepcopy(self._decisions.get(_key(decision_id)))
 
     def answer(self, decision_id, at):
@@ -674,7 +695,7 @@ class StatePaper:
         if d.get("voluntary_sell_qty") is not None:  # V3: Q12 không hỏi Q13 câu nào
             return reads
         base = {"history_id": self._opening["history_id"], "branch_id": self._opening["branch_id"],
-                "state_ref": book.head, "decision_id": decision_id}
+                "state_ref": book.head, "decision_id": d["decision_id"]}
         need, by, buy, limit = (d.get(k) for k in ("authorized_reduce_qty", "by", "buy", "limit_price"))
         if _is_count(need) and need > 0 and _is_time(by):
             due = sum(f["qty"] for f in book.owed("BUY") if f["due_at"] is not None and f["due_at"] <= by)
@@ -701,8 +722,17 @@ def grade_deadlines(rows, T, head_T, seq_T):
     """Chấm mọi yêu cầu giảm có `cap` tới giờ T, trên `StatePaper.rows()`.
 
     Chỉ đọc các dòng có `seq` không quá `seq_T`, kể cả dòng DECISION: quyết định đăng ký sau vị trí khóa
-    chưa có mặt ở lần khóa ấy.
+    chưa có mặt ở lần khóa ấy. Dòng thiếu trường hay sai kiểu thì báo lỗi như `load`.
     """
+    try:
+        return _grade(rows, T, head_T, seq_T)
+    except StatePaperError:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError, ArithmeticError) as error:
+        raise StatePaperError("Các dòng đưa vào chấm bị hỏng") from error
+
+
+def _grade(rows, T, head_T, seq_T):
     _require(_is_time(T) and _is_count(seq_T), "Sai kiểu T hoặc seq_T")
     prefix = [r for r in rows if r["seq"] <= seq_T]
     ledger = [r for r in prefix if r["kind"] != "DECISION"]
@@ -713,7 +743,7 @@ def grade_deadlines(rows, T, head_T, seq_T):
             _require(row["prev"] == link and row["hash"] == _digest(row), "Chuỗi dòng không liền")
             link = row["hash"]
     first, events = ledger[0], ledger[1:]
-    _require(ledger[-1]["seq"] == seq_T and ledger[-1]["head"] == head_T
+    _require(ledger[-1]["seq"] == seq_T and ledger[-1]["head"] == _plain(head_T)
              and all(r["at"] <= T for r in events), "Vị trí khóa không khớp sổ")
     # Quyết định của giờ sau T không được động tới kết quả tại T, kể cả khi mã của nó sai kiểu.
     known = {_key(r["decision"]["decision_id"]) for r in registered if r["at"] <= T and "decision_id" in r["decision"]}
