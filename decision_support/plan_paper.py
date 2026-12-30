@@ -12,7 +12,8 @@ Hợp đồng: docs/hop_dong_gd1/G3b/QUY_PHAM_Q12_B3.md, khóa tại #148/822340
 from decision_support.state_paper import _is_count, _is_id, _is_lots, _is_number, _is_price, _is_time, _number
 
 INPUT_INVALID, STATE_UNAVAILABLE = "Q07_INPUT_INVALID", "STATE_UNAVAILABLE"
-NO_ANSWER = {"deliverable_by": None, "buy_bound": None}
+_SLOTS = ("deliverable_by", "buy_bound")
+NO_ANSWER = dict.fromkeys(_SLOTS)  # chỉ cho người gọi dùng: ai cũng sửa được nó, nên mã ở đây không dựa vào nó
 
 _DECISION_KEYS = frozenset((
     "decision_id", "price_ref", "intent_expires_at", "buy", "cap", "by", "authorized_reduce_qty",
@@ -185,13 +186,13 @@ def plan(state, decision, position, at, answers):
     không trả lời. `decision` là bản `StatePaper.decision()` trả ra, không phải bản người gọi tự giữ.
 
     Hàm này không có sổ nên chỉ kiểm được câu trả lời theo ảnh và quyết định. Ảnh không ghi mức phí, vì vậy cận chi
-    `buy_bound` được dùng như người gọi đưa. Muốn cận được đối chiếu với sổ thì gọi `submit`.
+    `buy_bound` chỉ được kiểm là không nhỏ hơn lượng nhân giá giới hạn. Muốn cận được đối chiếu với sổ thì gọi `submit`.
     """
     _require(state is None or (type(position) is int and 0 <= position < len(state["decision_schedule"])),
              "Vị trí ngoài lịch quyết định")
     error = _refusal(decision, state, position, at)
     if error is not None:
-        return {"reads": dict(NO_ANSWER), "message": None, "error": error}
+        return {"reads": dict.fromkeys(_SLOTS), "message": None, "error": error}
 
     asked = _question(decision)
     answer = _read_answer(asked, answers, state, decision)
@@ -214,7 +215,7 @@ def plan(state, decision, position, at, answers):
         "excess_qty": 0 if cap is None else max(0, state["balances"]["Q"] - cap), "min_excess_qty": left,
         "warning": "REDUCTION_OUTSTANDING" if need else None,
         "actual_executable_quantity": 0, "execution_available": False}
-    return {"reads": {**NO_ANSWER, **({asked: answer} if asked else {})}, "message": message}
+    return {"reads": {k: answer if k == asked else None for k in _SLOTS}, "message": message}
 
 
 def _same(x, y):
@@ -224,15 +225,21 @@ def _same(x, y):
     return x == y if type(x) is not dict else x.keys() == y.keys() and all(_same(x[k], y[k]) for k in y)
 
 
+def _blank_except(answers, asked):
+    """Đúng khuôn hai ô của `reads`, ô nào khác `asked` cũng null. `asked` là None thì nghĩa là Q13 không trả lời."""
+    return (type(answers) is dict and answers.keys() == {*_SLOTS}
+            and all(answers[k] is None for k in _SLOTS if k != asked))
+
+
 def _read_answer(asked, answers, state, decision):
     """Bản sao câu trả lời, None khi không hỏi hoặc Q13 không trả lời.
 
     Đúng khuôn `reads`, ô không hỏi phải null: ô ấy có gì thì câu trả lời là của việc khác, không phải bị thiếu.
     Ô được hỏi phải đúng nhánh, ảnh, quyết định, lượng, và khớp những gì tính được từ ảnh: hai ảnh khác nhau vẫn có
-    thể cùng `head`, nên nhãn đúng chưa đủ. Cận chi thì ảnh không có mức phí để kiểm, `submit` đối chiếu với sổ.
+    thể cùng `head`, nên nhãn đúng chưa đủ. Cận chi thì ảnh không có mức phí, chỉ biết nó không nhỏ hơn lượng nhân
+    giá giới hạn; phần còn lại `submit` đối chiếu với sổ.
     """
-    if not (type(answers) is dict and answers.keys() == NO_ANSWER.keys()
-            and all(answers[k] is None for k in NO_ANSWER if k != asked)):
+    if not _blank_except(answers, asked):
         raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc trả lời câu không hỏi")
     if asked is None or answers[asked] is None:
         return None
@@ -245,8 +252,10 @@ def _read_answer(asked, answers, state, decision):
         want.update(qty=need, by=by, S=ready, due_by_qty=due, source_shortfall_qty=max(0, need - ready - due),
                     status="ENOUGH" if ready >= need else "SHORT" if ready + due < need else "UNCLEAR")
     else:
-        if not (type(answer) is dict and _is_number(answer.get("buy_bound"))):
-            raise ReadLinkError("Cận chi của Q13 sai khuôn")
+        before_fee = decision["buy"] * _number(decision["limit_price"])
+        if not (type(answer) is dict and _is_number(answer.get("buy_bound"))
+                and _number(answer["buy_bound"]) >= before_fee):
+            raise ReadLinkError("Cận chi của Q13 sai khuôn hoặc nhỏ hơn tiền mua chưa có phí")
         want.update(qty=decision["buy"], limit_price=decision["limit_price"], buy_bound=answer["buy_bound"])
     if not _same(answer, want):
         raise ReadLinkError("Câu trả lời của Q13 sai khuôn, không thuộc quyết định này hoặc không khớp ảnh")
@@ -270,8 +279,8 @@ def submit(paper, decision_id, event_id, at, answers=None):
         position = [slot["at"] for slot in state["decision_schedule"]].index(found["at"])
     asked = _question(decision) if _refusal(decision, state, position, at) is None else None
     if answers is None:
-        answers = NO_ANSWER if asked is None else paper.answer(decision_id, at)
-    elif asked is not None and not _same(answers, NO_ANSWER) and not _same(answers, paper.answer(decision_id, at)):
+        answers = dict.fromkeys(_SLOTS) if asked is None else paper.answer(decision_id, at)
+    elif asked is not None and not _blank_except(answers, None) and not _same(answers, paper.answer(decision_id, at)):
         raise ReadLinkError("Câu trả lời đưa vào khác câu sổ này trả")
     made = plan(state, decision, position, at, answers)
     receipt = None if made["message"] is None else paper.apply("MESSAGE", event_id, at, {"message": made["message"]})

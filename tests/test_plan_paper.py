@@ -391,19 +391,25 @@ OWN_MUTANTS = {
     "Nhận câu trả lời thừa khóa": ("broken_answer", [("else x.keys() == y.keys() and", "else x.keys() >= y.keys() and")]),
     "Coi câu trả lời hỏng là không trả lời": ("broken_answer", [("    if asked is None or answers[asked] is None:", "    if asked is None or type(answers[asked]) is not dict:")]),
     "Coi câu trả lời của việc khác là không trả lời": ("other_question", [('        raise ReadLinkError("Câu trả lời của Q13 sai khuôn hoặc trả lời câu không hỏi")\n', "        return None\n")]),
-    "Không nhìn ô không hỏi": ("other_question", [("            and all(answers[k] is None for k in NO_ANSWER if k != asked)):", "            ):")]),
-    "Chỉ nhìn ô không hỏi khi ô được hỏi có trả lời": ("other_question", [("for k in NO_ANSWER if k != asked)", "for k in NO_ANSWER if k != asked and answers.get(asked) is not None)")]),
-    "Chỉ nhìn ô không hỏi khi có hỏi": ("other_question", [("for k in NO_ANSWER if k != asked)", "for k in NO_ANSWER if asked and k != asked)")]),
-    "Chỉ nhìn ô không hỏi ở chiều mua": ("other_question", [("for k in NO_ANSWER if k != asked)", 'for k in NO_ANSWER if k != asked and asked != "deliverable_by")')]),
-    "Chỉ nhìn ô không hỏi ở chiều giảm": ("other_question", [("for k in NO_ANSWER if k != asked)", 'for k in NO_ANSWER if k != asked and asked != "buy_bound")')]),
+    "Không nhìn ô không hỏi": ("other_question", [("            and all(answers[k] is None for k in _SLOTS if k != asked))", "            )")]),
+    "Chỉ nhìn ô không hỏi khi ô được hỏi có trả lời": ("other_question", [("for k in _SLOTS if k != asked)", "for k in _SLOTS if k != asked and answers.get(asked) is not None)")]),
+    "Chỉ nhìn ô không hỏi khi có hỏi": ("other_question", [("for k in _SLOTS if k != asked)", "for k in _SLOTS if asked and k != asked)")]),
+    "Chỉ nhìn ô không hỏi ở chiều mua": ("other_question", [("for k in _SLOTS if k != asked)", 'for k in _SLOTS if k != asked and asked != "deliverable_by")')]),
+    "Chỉ nhìn ô không hỏi ở chiều giảm": ("other_question", [("for k in _SLOTS if k != asked)", 'for k in _SLOTS if k != asked and asked != "buy_bound")')]),
     "Đòi ảnh trước khi kiểm kiểu": ("Z012", [(READ, "paper.state()")]),
     "Đòi ảnh trước khi kiểm kiểu, có ảnh": ("wrong_types_everywhere", [(READ, "paper.state()")]),
+    "Nhận cận chi nhỏ hơn tiền mua chưa có phí": ("low_bound", [('\n                and _number(answer["buy_bound"]) >= before_fee', "")]),
+    "Bác cận chi khi phí bằng 0": ("low_bound", [(">= before_fee", "> before_fee")]),
+    "So cận chi bằng số lẻ gần đúng": ("low_bound", [('_number(answer["buy_bound"]) >= before_fee', 'float(answer["buy_bound"]) >= float(before_fee)')]),
+    "Nhận ra thiếu câu trả lời bằng hằng dùng chung": ("shared_constant", [("not _blank_except(answers, None)", "answers != NO_ANSWER")]),
+    "Lấy hằng dùng chung làm câu trả lời khi không hỏi": ("shared_constant", [("dict.fromkeys(_SLOTS) if asked is None", "NO_ANSWER if asked is None")]),
+    "Lấy hằng dùng chung làm ô đọc khi báo lỗi": ("shared_constant", [('{"reads": dict.fromkeys(_SLOTS), "message": None', '{"reads": dict(NO_ANSWER), "message": None')]),
     "Không đối chiếu câu trả lời với sổ": ("other_fee", [(ASK_AGAIN, " and False")]),
     "Đối chiếu với sổ mà bỏ qua cận chi": ("other_fee", [(ASK_AGAIN, ASK_AGAIN.replace("_same(answers, ", "_same({k: v and {**v, 'buy_bound': None} for k, v in answers.items()}, ").replace(
         "paper.answer(decision_id, at)", "{k: v and {**v, 'buy_bound': None} for k, v in paper.answer(decision_id, at).items()}"))]),
     "Lặng lẽ thay câu người gọi đưa bằng câu của sổ": ("other_fee", [('        raise ReadLinkError("Câu trả lời đưa vào khác câu sổ này trả")\n', "        answers = paper.answer(decision_id, at)\n")]),
     "Sổ không trả lời được thì tin người gọi": ("silent_book", [(ASK_AGAIN, " and paper.answer(decision_id, at) not in (NO_ANSWER, answers)")]),
-    "Đòi đối chiếu cả khi Q13 không trả lời": ("silent_book", [(" and not _same(answers, NO_ANSWER)", "")]),
+    "Đòi đối chiếu cả khi Q13 không trả lời": ("silent_book", [(" and not _blank_except(answers, None)", "")]),
     "Đối chiếu cả khi quyết định không hỏi gì": ("other_question", [("elif asked is not None and", "elif")]),
 }
 for _field in ("history_id", "branch_id", "state_ref", "decision_id", "qty", "by", "limit_price", "S", "due_by_qty", "source_shortfall_qty", "status"):
@@ -747,6 +753,48 @@ def extra_other_fee(pp, sp):
         expect([got["message"]["reason"], got["receipt"]["committed"]], [reason, True])
 
 
+def extra_shared_constant(pp, sp):
+    """`NO_ANSWER` là dict nên người gọi sửa được. Sửa rồi thì nó chỉ là câu trả lời người ấy đưa, không đổi cách mã nhận ra thiếu."""
+    asks = (("C01", {}), ("B01", {}), ("C01", {"buy": None}), ("C01", {"limit_price": "0"}), ("C01", {"info": None}))
+    for name in ("C01", "B01"):
+        foreign = start(sp, name, decision_id="D9")[0].answer("D9", D0)
+        clean = [[pp.submit(start(sp, n, **c)[0], "D0", "E1", D0, given) for given in (None, dict.fromkeys(pp.NO_ANSWER))] for n, c in asks]
+        kept = dict(pp.NO_ANSWER)
+        pp.NO_ANSWER.update(foreign)
+        try:
+            expect([[pp.submit(start(sp, n, **c)[0], "D0", "E1", D0, given) for given in (None, dict.fromkeys(kept))] for n, c in asks], clean)
+            for n, c in asks[:3]:
+                refused(pp, start(sp, n, **c)[0], pp.NO_ANSWER)
+        finally:
+            pp.NO_ANSWER.update(kept)
+    # Đúng cảnh người săn lỗi nêu: sửa hằng bằng câu của sổ khác phí, mọi nhãn đều đúng.
+    paper, _ = start(sp)
+    good = paper.answer("D0", D0)
+    pp.NO_ANSWER["buy_bound"] = {**good["buy_bound"], "buy_bound": "1002000"}
+    try:
+        refused(pp, paper, pp.NO_ANSWER, plan_sees=False)
+    finally:
+        pp.NO_ANSWER["buy_bound"] = None
+
+
+def extra_low_bound(pp, sp):
+    """Phí không âm nên cận chi không thể nhỏ hơn lượng nhân giá giới hạn. Bằng thì được, đó là khi phí bằng 0."""
+    rules, case = find("C01")
+    balances = {**case["opening"]["balances"], "C": "9000000000000000000000", "P": "0", "Qb": 0, "Q": 100, "NAV": "0"}
+    balances["cash_available"] = balances["C"]
+    opening = {**case["opening"], "fills": [], "balances": balances}
+    for limit, low, exact in (("10000", "999999.9999", "1000000"), ("10000.5", "1000049", "1000050"),
+                              ("90071992547409.93", "9007199254740992.999", "9007199254740993")):
+        decision = {**case["q07_decisions"][0], "decision_id": "D0", "limit_price": limit}
+        paper = sp.StatePaper.open(opening, {**rules, "fee_rate": "0"}, [decision])
+        good = paper.answer("D0", D0)
+        expect(good["buy_bound"]["buy_bound"], exact)
+        for bound in (low, "0", "1"):
+            refused(pp, paper, {**good, "buy_bound": {**good["buy_bound"], "buy_bound": bound}})
+        expect(pp.plan(paper.state(), decision, 0, D0, good)["message"]["action"], "BUY")
+        expect(pp.submit(paper, "D0", "E1", D0, good)["receipt"]["reason"], "RESERVED")
+
+
 def extra_silent_book(pp, sp):
     """Sổ không trả lời được thì không có gì để đối chiếu: câu người gọi đưa vào bị từ chối, còn hai ô null vẫn là thiếu trả lời."""
     for name in ("C01", "B01"):
@@ -876,7 +924,7 @@ class MutantTests(unittest.TestCase):
         for name, (where, edits) in OWN_MUTANTS.items():
             with self.subTest(mutant=name):
                 pp, sp = mutant(edits)
-                with self.assertRaises((AssertionError, KeyError, TypeError, ValueError)):  # ném lỗi ra ngoài cũng là sai
+                with self.assertRaises((AssertionError, KeyError, TypeError, ValueError, pp.ReadLinkError)):  # ném lỗi ra ngoài cũng là sai
                     EXTRA[where](pp, sp) if where in EXTRA else run_case(pp, sp, *find(where))
 
 
