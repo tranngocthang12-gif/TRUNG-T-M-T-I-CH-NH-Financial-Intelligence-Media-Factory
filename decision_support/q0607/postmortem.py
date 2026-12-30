@@ -35,8 +35,9 @@ the historical replay must reproduce the locked record.
 """
 from dataclasses import asdict
 from decimal import Decimal
+import hashlib
 
-from .facts_v2 import AmbiguousFact, sha, ts
+from .facts_v2 import AmbiguousFact, FactStore, sha, ts
 from .hypothesis import assess_prediction, evidence_issue
 
 SUPPORTED = {"SUPPORTED"}
@@ -49,6 +50,106 @@ def _same_number(a, b):
         return Decimal(str(a)) == Decimal(str(b))
     except Exception:
         return False
+
+
+# G2 (ADR-0069): bản ghi của đường lịch phải thu mang hậu tố này; mọi nhánh mới dưới đây chỉ chạy khi thấy nó.
+RS1 = "_RS1"
+CUT_KEYS = {"at", "count", "chain", "view_sha256"}
+REGISTRIES = {"MAPPING": "mapping", "TRUST": "trust", "ACCEPTANCE": "acceptance", "DOCMETA": "docmeta",
+              "ARTIFACT": "artifact_registry"}
+
+
+def is_schedule_record(record) -> bool:
+    return isinstance(record, dict) and isinstance(record.get("schema"), str) and record["schema"].endswith(RS1)
+
+
+def prefix(store, count):
+    """Kho dựng mới chỉ từ `count` dòng đầu, qua đúng API ghi. Bản vật hóa lệch nhật ký một dòng ⇒ ValueError."""
+    rebuilt = FactStore(store.namespace)
+    placed = {row["seq"]: (name, row) for name in REGISTRIES.values() for row in getattr(store, name)._rows}
+    events, nl09 = iter(store.events), iter(store.nl09)
+    for seq, row in enumerate(store.log[:count]):
+        kind = row["kind"]
+        if kind == "FACT":
+            rebuilt.append(store.versions[row["id"]])
+        elif kind == "EVENT":
+            rebuilt.add_event(next(events))
+        elif kind == "NL09":
+            rebuilt.add_nl09(next(nl09))
+        else:
+            name, source = placed[seq]
+            if REGISTRIES[kind] != name:
+                raise ValueError("history registry mismatch")
+            getattr(rebuilt, name)._add(source["entry"], source["known_at"])
+        if rebuilt.log[seq] != row:
+            raise ValueError("history row mismatch")
+    return rebuilt
+
+
+def cut_at(store, at):
+    """Mốc Q06 {at, count, chain, view_sha256} của những gì ĐÃ GHI tới `at`, và kho dựng lại đúng tại mốc ấy."""
+    moment = ts(at)
+    count = max((i for i, row in enumerate(store.log, 1)
+                 if row["recorded_at"] is not None and ts(row["recorded_at"]) <= moment), default=0)
+    snapshot = prefix(store, count)
+    return {"at": at, "count": count, "chain": snapshot.chain_head(), "view_sha256": sha(_cut(snapshot, at))}, snapshot
+
+
+def read_cut(store, cut):
+    """Đọc lại một mốc đã khóa. Trả (kho tại mốc, None) hoặc (None, "PREFIX" | "SNAPSHOT").
+    PREFIX: vị trí hay dấu chuỗi sai. SNAPSHOT: chuỗi còn nguyên nhưng nội dung (ví dụ liên kết chứng từ) đã khác."""
+    try:
+        if not isinstance(cut, dict) or set(cut) != CUT_KEYS or type(cut["count"]) is not int:
+            return None, "PREFIX"
+        count, chain = cut["count"], "0" * 64
+        if not 0 <= count <= len(store.log):
+            return None, "PREFIX"
+        for row in store.log[:count]:
+            if row["prev"] != chain:
+                return None, "PREFIX"
+            chain = hashlib.sha256((chain + row["kind"] + row["id"]).encode()).hexdigest()
+            if row["chain"] != chain:
+                return None, "PREFIX"
+        last = store.log[count - 1]["recorded_at"] if count else cut["at"]
+        if chain != cut["chain"] or last is None or ts(last) > ts(cut["at"]):
+            return None, "PREFIX"
+    except (KeyError, ValueError, AttributeError, TypeError):
+        return None, "PREFIX"
+    try:
+        snapshot = prefix(store, count)
+        return (snapshot, None) if sha(_cut(snapshot, cut["at"])) == cut["view_sha256"] else (None, "SNAPSHOT")
+    except (KeyError, ValueError, AttributeError, TypeError, StopIteration):
+        return None, "SNAPSHOT"
+
+
+def decision_snapshot(record, store):
+    """Kho tại đúng vị trí đã khóa của quyết định, hoặc mã từ chối. Không tự tính lại mốc từ đuôi sổ."""
+    cut = record.get("decision_cut")
+    snapshot, why = read_cut(store, cut)
+    if why == "PREFIX" or (why is None and (cut["at"] != record.get("decided_at")
+                                            or cut["chain"] != record.get("store_chain_head_at_lock"))):
+        return None, "DECISION_PREFIX_MISMATCH"
+    if why or snapshot.registry_snapshot(cut["at"]) != record.get("registry_snapshot_at_lock"):
+        return None, "DECISION_SNAPSHOT_MISMATCH"
+    return snapshot, None
+
+
+def _locked_history(record, ids, store, desk, at, review_cut):
+    """R83–R84: cả hai kho được giao phải tái dựng đúng mốc quyết định và mốc xem lại do bên giữ mốc đưa vào."""
+    if ts(at) < ts(record["decided_at"]):
+        return "REVIEW_BEFORE_DECISION", None
+    stores = [store] if desk is None else [store, desk.store]
+    decisions = [decision_snapshot(record, s) for s in stores]
+    for code in ("DECISION_PREFIX_MISMATCH", "DECISION_SNAPSHOT_MISMATCH"):
+        if any(why == code for _, why in decisions):
+            return code, None
+    decision = decisions[0][0]
+    if not set(ids) <= {row["id"] for row in decision.log if row["kind"] == "FACT"}:
+        return "DECISION_PREFIX_MISMATCH", None
+    reviews = [read_cut(s, review_cut) for s in stores]
+    if any(why for _, why in reviews) or review_cut["at"] != at or review_cut["count"] < record["decision_cut"]["count"]:
+        return "REVIEW_HISTORY_MISMATCH", None
+    return "MATCH" if desk is not None else "NO_REPLAY_DESK", (decision, reviews[0][0])
 
 
 VETO = "VETO"
@@ -143,13 +244,24 @@ def _history(record, ids, store, desk, at):
 
 
 def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, historical_replay=None,
-               replay_desk=None, retained_log=None, retained_pin=None):
+               replay_desk=None, retained_log=None, retained_pin=None, review_cut=None):
     labels, evidence = [], {}
+    schedule = is_schedule_record(record)
     decided = record["decided_at"]
     ids = list(dict.fromkeys([*record.get("fact_version_ids", []),
                               *record.get("q06_gate", {}).get("fact_version_ids", []),
                               *hypothesis.supporting_fact_ids]))
-    history = _history(record, ids, store, replay_desk, review_at)
+    supplied = store
+
+    def read_history():
+        if schedule:
+            return _locked_history(record, ids, supplied, replay_desk, review_at, review_cut)
+        return _history(record, ids, supplied, replay_desk, review_at)
+
+    history = read_history()
+    at_decision = store
+    if schedule and history[1] is not None:
+        at_decision, store = history[1]          # từ đây chỉ đọc bản dựng lại tại hai mốc, không đọc đuôi sổ
     auth = authenticity(record, hypothesis, replay_desk=replay_desk, retained_log=retained_log,
                         retained_pin=retained_pin, historical_replay=historical_replay)
     evidence["RECORD_AUTHENTICITY"] = auth
@@ -176,7 +288,7 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
 
     for i, vid in enumerate(ids if history[1] is not None else []):
         v = store.versions[vid]
-        initial = evidence_issue(store, vid, decided)
+        initial = evidence_issue(at_decision, vid, decided)
         issue = evidence_issue(store, vid, review_at, verified_at=decided)
         if initial:
             withhold(f"LOCKED_INPUT:{i}:AT_DECISION", initial, vid)
@@ -205,7 +317,10 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
             if ts(head.times.available_at) <= ts(decided):
                 # M23's legacy label means publicly available only, not usable at the lock.
                 knowable.append(pair)
-                if ts(head.times.recorded_at) > ts(decided):
+                # D7: trên đường lịch, «đã ghi tại quyết định» là VỊ TRÍ dòng FACT trong tiền tố đã khóa, không phải giờ ghi.
+                late = head.version_id not in at_decision.versions if schedule else \
+                    ts(head.times.recorded_at) > ts(decided)
+                if late:
                     labels.append("PUBLIC_BUT_NOT_RECORDED_AT_DECISION")
                     restated.append(pair)
             else:
@@ -309,7 +424,7 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
                 labels.append("OUTCOME_CENSORED_HORIZON_OPEN_OR_EXIT_UNKNOWN")
             undetermined = True
     evidence["OUTCOME_STATUS"] = outcome_status
-    if history[1] is not None and _history(record, ids, store, replay_desk, review_at) != history:
+    if history[1] is not None and (read_history()[0] != history[0] if schedule else read_history() != history):
         history = ("HISTORY_CHANGED_DURING_REVIEW", None)
     if history[1] is None:
         # No publication of dependent data from a mixed or unrelated history.
@@ -343,7 +458,9 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
         labels.append("UNDETERMINED")
     diagnostic = (all_supported and not undetermined and net is not None and net > 0 and not knowable
                   and "ASSUMPTION_OUTSIDE_RANGE" not in labels and "THESIS_VALIDITY_REFUTED" not in labels)
-    eligible = auth["grading_eligible"] and not blocked
+    # D6: hậu kiểm chạy cho cả quyết định chưa đủ điều kiện, nhưng thiếu tư cách thì không bao giờ được chấm.
+    unqualified = schedule and record.get("qualified") is not True
+    eligible = auth["grading_eligible"] and not blocked and not unqualified
     consistent = diagnostic and eligible
     not_eligible = sorted(k for k, e in auth["effects"].items() if e == NOT_ELIGIBLE)
     if consistent:
@@ -359,7 +476,15 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
               "grading_eligible": eligible,
               "diagnostic_consistency": {"value": diagnostic, "grading_eligible": eligible,
                                          "conditional_on": [] if eligible else
-                                         blocked + [f"{k}:{auth[k]}" for k, e in auth["effects"].items() if e != "OK"]},
+                                         blocked + [f"{k}:{auth[k]}" for k, e in auth["effects"].items() if e != "OK"]
+                                         + (["V3_NOT_QUALIFIED"] if unqualified else [])},
               "causal_attribution": "NOT_IDENTIFIED"}
+    if schedule:
+        after_lock = None
+        if history[1] is not None:
+            after_lock = sum(row["recorded_at"] is not None and ts(row["recorded_at"]) == ts(decided)
+                             for row in store.log[record["decision_cut"]["count"]:])
+        result.update(schema=result["schema"] + RS1, decision_cut=record.get("decision_cut"), review_cut=review_cut,
+                      audit={"history_status": history[0], "after_lock": after_lock})
     result["postmortem_sha256"] = sha(result)
     return result

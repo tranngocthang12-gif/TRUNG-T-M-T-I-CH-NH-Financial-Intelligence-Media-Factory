@@ -1,7 +1,10 @@
 """Economic-meaning and safety regressions, using fictional data only."""
 from copy import deepcopy
+from datetime import date, timedelta
+from fractions import Fraction
 import json
 from pathlib import Path
+import random
 import tempfile
 import unittest
 from unittest import mock
@@ -11,7 +14,8 @@ import yaml
 from decision_support.decision import evaluate_case
 from decision_support.facts import Fact, FactBook
 from decision_support.policy import ROOT, PolicyError, load_policy, require_legacy_research
-from decision_support.valuation import dcf, expectation_surface, implied_growth
+from decision_support.valuation import (anniversary, cash_path_exact, dcf, dcf_exact, exact, exact_text, expectation_surface,
+                                        horizons, implied_growth, implied_growth_exact)
 
 
 class DecisionSupportTests(unittest.TestCase):
@@ -851,6 +855,84 @@ class BH15WorkingCapitalTests(unittest.TestCase):
                 self.assertEqual(sorted(row["trace"]["usable"]), expected)
                 values = row["values"]
                 self.assertEqual((values["inventory_growth"], values["inventory_vs_revenue"]), (rate, relation))
+
+
+class G2ExactArithmeticTests(unittest.TestCase):
+    """G2 (ADR-0069): số hữu tỷ của đường lịch phải thu, đối chiếu với cách tính thẳng từng ngày, từng bước."""
+
+    def test_G2_chi_nhan_so_thap_phan_viet_day_du(self):
+        for text, value in (("0", 0), ("0.10", Fraction(1, 10)), ("-3.5", Fraction(-7, 2)), ("9" * 1000, 10 ** 1000 - 1)):
+            self.assertEqual(exact(text, "x"), value)
+        for bad in (1, 1.0, True, None, [], "", "1e3", "-0", "-0.00", "+1", "01", ".5", "1.", " 1", "1\n", "\u0661", "1/2", "NaN", "9" * 1001):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                exact(bad, "x")
+        self.assertEqual([exact_text(Fraction(4, 6)), exact_text(Fraction(-6, 3)), exact_text(0)], ["2/3", "-2", "0"])
+        self.assertEqual(exact_text(Fraction(10 ** 5000)), "1" + "0" * 5000)          # quá trần đổi số thành chữ của Python
+
+    def test_G2_ngay_ky_niem_va_ky_dinh_gia(self):
+        self.assertEqual([anniversary(date(2032, 2, 29), k) for k in (1, 4)], [date(2033, 2, 28), date(2036, 2, 29)])
+        rows = [{"name": "bear", "years": 2}, {"name": "base", "years": 30}]
+        self.assertEqual(horizons(rows), [2, 30])
+        for bad in (rows[:1], [*rows, rows[0]], [rows[0], {"name": "late", "years": 5}], [rows[0], {"name": "base", "years": 1}],
+                    [rows[0], {"name": "base", "years": 31}], [rows[0], {"name": "base", "years": True}], "base", None):
+            self.assertIsNone(horizons(bad), bad)
+
+    @staticmethod
+    def by_day(opening, original, amount, due, flows, today, origin):
+        """Chạy đúng từng ngày: trả hết khoản chi và phần âm rải đều trước, kiểm số dư, rồi mới nhận khoản thu."""
+        balance, day, low, first, closings = opening, today + timedelta(days=1), None, None, []
+        flows = [(max(d, day), v) for d, v in flows]
+        for k, planned in enumerate(original, 1):
+            window = []
+            while day <= anniversary(origin, k):
+                window.append(day)
+                day += timedelta(days=1)
+            known = sum((v for d, v in flows if d in window), Fraction(0))
+            gap = min(Fraction(0), planned - (amount if k == 1 else 0) - known)
+            for d in window:
+                balance += gap / len(window) + sum(v for x, v in flows if x == d and v < 0)
+                low = balance if low is None else min(low, balance)
+                first = d if first is None and balance < 0 else first
+                balance += sum(v for x, v in flows if x == d and v > 0) + (amount if d == due else 0)
+            closings.append(balance)
+        return low, first, closings
+
+    def test_G2_tien_tung_ngay_bang_cach_chay_dung_tung_ngay(self):
+        rng, seen = random.Random(69), set()
+        for _ in range(60):
+            today = date(2031, 1, 7) + timedelta(days=rng.randrange(60))
+            origin = today + timedelta(days=rng.randrange(2))
+            amount, due = Fraction(rng.randrange(1, 60)), anniversary(origin, rng.randrange(1, 3))
+            flows = [(origin + timedelta(days=rng.randrange(-30, 800)), Fraction(rng.randrange(-40, 40) or 1)) for _ in range(rng.randrange(5))]
+            case = dict(opening=Fraction(rng.randrange(0, 40)), original=[Fraction(rng.randrange(-30, 90)) for _ in range(2)],
+                        amount=amount, due=due, flows=flows, today=today, origin=origin)
+            got = cash_path_exact(**case)
+            self.assertEqual((got["minimum"], got["first_negative"], [y["closing"] for y in got["years"]]), self.by_day(**case), case)
+            seen.add(got["first_negative"] is None)
+        self.assertEqual(seen, {True, False})
+
+    def test_G2_doi_khoan_thu_khong_vao_gia_tri_cuoi_va_do_nguoc_dung(self):
+        terms = dict(base_fcff=Fraction(100), years=2, discount_rate=Fraction(1, 4), terminal_growth=Fraction(0), net_debt=Fraction(0),
+                     shares=Fraction(10))
+        kept, moved = (dcf_exact(growth=Fraction(0), moved=m, **terms) for m in (Fraction(0), Fraction(50)))
+        self.assertEqual([kept["forecast_fcff"], moved["forecast_fcff"]], [[100, 100], [50, 150]])
+        self.assertEqual([kept["terminal"], moved["terminal"]], [400, 400])             # năm cuối là năm nhận tiền dời, vẫn lấy dòng gốc
+        self.assertEqual([kept["value_per_share"], moved["value_per_share"]], [40, Fraction(196, 5)])
+        rng = random.Random(70)
+        for _ in range(12):
+            case = {**terms, "years": rng.randrange(2, 6), "discount_rate": Fraction(rng.randrange(10, 40), 100),
+                    "terminal_growth": Fraction(rng.randrange(-5, 6), 100), "net_debt": Fraction(rng.randrange(-50, 50)),
+                    "moved": Fraction(rng.randrange(0, 60))}
+            price, lo, hi = Fraction(rng.randrange(10, 90)), Fraction(-4, 5), Fraction(1)
+            cell = implied_growth_exact(price, **case)
+            ends = [dcf_exact(growth=g, **case)["value_per_share"] for g in (lo, hi)]
+            if not ends[0] <= price <= ends[1]:
+                self.assertEqual([cell["status"], cell["growth"]], ["OUTSIDE_SEARCH_RANGE", None])
+                continue
+            for _ in range(100):
+                middle = (lo + hi) / 2
+                lo, hi = (middle, hi) if dcf_exact(growth=middle, **case)["value_per_share"] < price else (lo, middle)
+            self.assertEqual([cell["growth"], cell["price_bounds"]], [(lo + hi) / 2, ends])
 
 
 if __name__ == "__main__":

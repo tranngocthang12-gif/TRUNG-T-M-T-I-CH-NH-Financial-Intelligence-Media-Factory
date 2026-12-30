@@ -68,6 +68,13 @@ Q0607_PINS_ADR0058_MAINTENANCE = {
     "hypothesis.py": "997d360c1909eb1c6fcf1b68014e6cbd80d42a1dcbf33968cd6c3d60731ca26d",
     "postmortem.py": "4f4303f29c3dba4879b85c3ba800824ebd558ece52a462d9a4f9b4a260270d02",
 }
+# G2 (ADR-0069, receivable schedule): every map above stays as recorded; the running tree is pinned by this map,
+# same 12 modules, exactly two digests changed against ADR-0058 (paper.py, postmortem.py), the 10 others byte-identical.
+Q0607_PINS_ADR0069_G2 = {
+    **Q0607_PINS_ADR0058_MAINTENANCE,
+    "paper.py": "7cb164e1833fc3f5e3f47da396d151a49d0d3b92f3fd2f6517eb57709b8b09ec",
+    "postmortem.py": "c6f079ec6795f0f961ff5f784df5f6ca8c8c881e78c2334ebc25733493ad80f9",
+}
 X = O.exact_str
 P = O.parse_exact
 
@@ -309,6 +316,9 @@ class DemoCardTests(unittest.TestCase):
         self.assertEqual(set(pins), set(Q0607_PINS))
         self.assertEqual({n for n in pins if pins[n] != Q0607_PINS_ADR0057_MAINTENANCE[n]},
                          {"hypothesis.py", "postmortem.py"})
+        pins = Q0607_PINS_ADR0069_G2
+        self.assertEqual(set(pins), set(Q0607_PINS))
+        self.assertEqual({n for n in pins if pins[n] != Q0607_PINS_ADR0058_MAINTENANCE[n]}, {"paper.py", "postmortem.py"})
         self.assertEqual({p.name for p in here.glob("*.py")}, set(Q0607_PINS))
         for name, digest in pins.items():
             self.assertEqual(hashlib.sha256((here / name).read_bytes()).hexdigest(), digest, name)

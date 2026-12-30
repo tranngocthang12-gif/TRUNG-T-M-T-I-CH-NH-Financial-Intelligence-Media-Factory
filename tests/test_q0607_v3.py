@@ -51,7 +51,7 @@ from decision_support.q0607.paper import DecisionLog, Market, PaperDesk, Robustn
 from decision_support.q0607.paper import resolve_key, cross_report_links, running_code_pins
 from decision_support.q0607.view import LineageIndex
 from decision_support.q0607.constraints import apply
-from decision_support.q0607.postmortem import postmortem
+from decision_support.q0607.postmortem import cut_at, postmortem, prefix, read_cut
 from decision_support.q0607.registry import (AcceptanceRegistry, AcceptedChecker, MappingEntry, MappingRegistry, TrustRegistry,
                             TrustedVerifier)
 from decision_support.q0607.synth import FIXTURE_TEXT_SHA, MONEY_M, PRINTED, issuer
@@ -2653,6 +2653,45 @@ class Q07ReviewRightsTests(unittest.TestCase):
                 self.assertFalse(pm["grading_eligible"] or pm["consistent_with_predictions"])
                 for fid in ("F_MECH_GP", "F_OUT_NP"):
                     self.assertEqual(pm["evidence"]["PREDICTIONS"][fid][1], "SUPPORTED")
+
+class G2_HistoryCutTests(unittest.TestCase):
+    """G2 (ADR-0069): mốc lịch sử Q06 của đường lịch phải thu. Mốc là VỊ TRÍ trong nhật ký, không phải giờ."""
+
+    def test_G2_tien_to_dung_lai_dung_tung_dong(self):
+        store = World().store
+        for count in {0, 1, 2, len(store.log) // 3, len(store.log) // 2, len(store.log) - 1, len(store.log)}:
+            self.assertEqual(prefix(store, count).log, store.log[:count], count)
+
+    def test_G2_moc_khoa_khong_doi_khi_so_dai_them_va_bat_moi_cho_sua(self):
+        w = World(publish=False)
+        cut, snapshot = cut_at(w.store, DECISION_AT)
+        self.assertEqual([cut["count"], cut["chain"]], [len(snapshot.log), snapshot.chain_head()])
+        w.store.add_artifact(b"SYNTH_LATE", recorded_at=DECISION_AT)              # cùng giờ nhưng ghi sau
+        again, why = read_cut(w.store, cut)
+        self.assertEqual([why, again.log], [None, snapshot.log])
+        self.assertEqual(cut_at(w.store, DECISION_AT)[0]["count"], cut["count"] + 1)
+        self.assertEqual(read_cut(w.store, {**cut, "view_sha256": "0" * 64}), (None, "SNAPSHOT"))
+        for bad in ({**cut, "count": cut["count"] + 1}, {**cut, "count": cut["count"] - 1}, {**cut, "count": True}, {**cut, "count": -1},
+                    {**cut, "count": 10 ** 9}, {**cut, "chain": "0" * 64}, {**cut, "at": "2020-01-01T00:00:00+00:00"}, {**cut, "at": 5},
+                    {**cut, "note": "x"}, {k: v for k, v in cut.items() if k != "at"}, None, [], "cut"):
+            self.assertEqual(read_cut(w.store, bad), (None, "PREFIX"), bad)
+
+    def test_G2_dau_mo_dun_phu_du_duong_quyet_dinh(self):
+        pins = paper_module.module_pins()
+        self.assertEqual(len(pins), 26)
+        self.assertEqual({n.rsplit("/", 1)[1]: d for n, d in pins.items() if "/q0607/" in n}, running_code_pins())
+        self.assertEqual(pins, {n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest() for n in pins})
+
+    def test_G2_duong_cu_khong_them_truong_va_log_false_khong_ghi(self):
+        w = World()
+        record = w.record
+        self.assertEqual(record["schema"], "Q07_PAPER_DECISION_v3")
+        self.assertEqual(set(record) & {"q07", "audit", "route", "decision_cut", "module_pins", "schedule_context"}, set())
+        self.assertNotIn("receivable_schedule", record["card"])
+        before = len(w.desk.record_log.entries)
+        self.assertEqual(w.desk.replay_from_record(record, w.h)[0], "VERIFIED")
+        self.assertEqual(len(w.desk.record_log.entries), before)
+
 
 if __name__ == "__main__":
     unittest.main()
