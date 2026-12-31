@@ -139,7 +139,7 @@ def cycle(as_of=None, trials=None, write_report=True, use_llm=True, seed=None, l
     # PAPER + ATTRIBUTION
     nav, decision = paper.run(as_of, close, preds_today, registry, udates, events=mk["events"], frozen=skip)
     fwd.run(as_of)                                        # F1b: sổ FWD theo phiên; chưa đăng ký thì không làm gì
-    attr = attribution.run(close, bad)
+    attr = attribution.run()
     n_total = research.total_trials(ledger_df)            # kể cả lần thử đăng ký rồi bỏ dở (L-06)
 
     # ---- v1.0 GĐ1: PREDICTION LEDGER ----
@@ -298,6 +298,7 @@ def main():
         # F1b (Owner xác nhận 23/11/2026): sổ FWD đang chờ (VERIFY_WAIT, WAIT_PRICES) thì lượt dự phòng thử lại; không chờ gì
         # thì fwd.run không ghi byte nào. Không chạy nghiên cứu, sổ giấy, sổ mô hình.
         fwd.run(newest)
+        attribution.run()                            # nội dung cố định: lượt không có phiên mới cũng không để lại số phân rã cũ
         # Giá không đổi không có nghĩa Ledger không đổi. Chỉ viết lại scorecard; không mở trial.
         if refresh_scorecard_report(newest) != 0:
             raise SystemExit(1)
@@ -305,7 +306,8 @@ def main():
         return
     mode, trials = sel
     r = cycle(a.as_of, trials, use_llm=not a.no_llm, live=live, ingest=ing, mode=mode)
-    print(f"[cycle] {r['as_of']} | thử nghiệm: {len(r['trials'])} | cảnh báo: {r['alerts']} | NAV: {r['nav']:,.0f}")
+    nav = "không định giá được" if r["nav"] is None else f"{r['nav']:,.0f}"
+    print(f"[cycle] {r['as_of']} | thử nghiệm: {len(r['trials'])} | cảnh báo: {r['alerts']} | NAV: {nav}")
 
 if __name__ == "__main__":
     main()
