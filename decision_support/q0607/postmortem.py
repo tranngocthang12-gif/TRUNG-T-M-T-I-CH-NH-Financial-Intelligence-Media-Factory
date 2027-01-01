@@ -34,7 +34,10 @@ Counterfactual replays with corrected data are labeled as hindsight and never gr
 the historical replay must reproduce the locked record.
 """
 from dataclasses import asdict
+import decimal
 from decimal import Decimal
+from fractions import Fraction
+from functools import wraps
 import hashlib
 
 from .facts_v2 import AmbiguousFact, FactStore, sha, ts
@@ -243,6 +246,24 @@ def _history(record, ids, store, desk, at):
         return "HISTORY_INCOMPLETE", None
 
 
+def _schedule_arithmetic():
+    return decimal.localcontext(decimal.Context(
+        prec=decimal.MAX_PREC, Emin=decimal.MIN_EMIN, Emax=decimal.MAX_EMAX,
+        rounding=decimal.ROUND_HALF_EVEN, clamp=0,
+        traps=[decimal.Inexact, decimal.InvalidOperation, decimal.DivisionByZero, decimal.Overflow]))
+
+
+def _review_precision(review):
+    @wraps(review)
+    def checked(*, record, **kwargs):
+        if not is_schedule_record(record):
+            return review(record=record, **kwargs)
+        with _schedule_arithmetic():
+            return review(record=record, **kwargs)
+    return checked
+
+
+@_review_precision
 def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, historical_replay=None,
                replay_desk=None, retained_log=None, retained_pin=None, review_cut=None):
     labels, evidence = [], {}
@@ -415,8 +436,17 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
                 outcome_status = f"PRICE_EVIDENCE_NOT_ACCEPTED:{ev}"
             else:
                 outcome_status = "OBSERVED"
-                net = Decimal(str(outcome["exit_price"])) / Decimal(spec["entry_price"]) - 1 - Decimal(spec["round_trip_cost"])
-                evidence["NET_PAPER_RETURN_AFTER_COST"] = str(net)
+                if schedule:
+                    # Phép chia lợi suất có thể vô hạn. Dùng phân số xét dấu,
+                    # chỉ chuyển sang số thập phân ở trường hiển thị như trước.
+                    net = (Fraction(Decimal(str(outcome["exit_price"]))) / Fraction(Decimal(spec["entry_price"]))
+                           - 1 - Fraction(Decimal(spec["round_trip_cost"])))
+                    with decimal.localcontext(decimal.Context(prec=28, rounding=decimal.ROUND_HALF_EVEN)):
+                        shown = str(Decimal(net.numerator) / Decimal(net.denominator))
+                else:
+                    net = Decimal(str(outcome["exit_price"])) / Decimal(spec["entry_price"]) - 1 - Decimal(spec["round_trip_cost"])
+                    shown = str(net)
+                evidence["NET_PAPER_RETURN_AFTER_COST"] = shown
                 evidence["OUTCOME_TERMS_FROM_LOCKED_RECORD"] = {k: spec[k] for k in ("horizon_end", "entry_price", "round_trip_cost", "quantity")}
         if outcome_status != "OBSERVED":
             labels.append("OUTCOME_UNKNOWN:" + outcome_status)

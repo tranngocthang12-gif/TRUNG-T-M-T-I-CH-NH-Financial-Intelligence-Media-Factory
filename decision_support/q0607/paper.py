@@ -28,7 +28,6 @@ G1: the record carries the as-of snapshot of every registry; replay reads regist
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta, timezone
 from contextlib import nullcontext
-import decimal
 from decimal import Decimal
 from fractions import Fraction
 import copy
@@ -40,7 +39,7 @@ from .constraints import CONFUSER_LIBRARY_VERSION, _xreport_compatible, analyze,
 from .facts_v2 import AmbiguousFact, FactStore, canonical, sha, ts
 from .hypothesis import validate_for_decision
 from .kernel import resolve_observations
-from .postmortem import RS1, cut_at, decision_snapshot, is_schedule_record
+from .postmortem import RS1, _schedule_arithmetic, cut_at, decision_snapshot, is_schedule_record
 from .view import LineageIndex
 from ..valuation import anniversary, exact, exact_order, horizons
 
@@ -370,6 +369,10 @@ class Coverage:
         seen = {digest for _, _, digest, _, _ in rows}
         self.gap = any(b is None or sha(b) not in seen for b in spare)
         self.current, self.unknown = {}, -1                      # id → (vị trí, dấu, thân); vị trí dòng thiếu thân sau cùng
+        # P10.d: chỉ tạm miễn cho một G hỏng được giao trực tiếp. Một ứng viên
+        # sau nó làm mất ngoại lệ, ngay cả khi ứng viên sau có liên kết tốt.
+        single_bad_claim = False
+        direct = _sealed(evidence.get("refutation_fact"))
         for seq, known_at, digest, bound, size in rows:
             body = bodies.get(digest)
             if body is None or len(canonical(body)) != size:
@@ -377,10 +380,16 @@ class Coverage:
                     self.gap, self.unknown = True, seq
             elif all(body[k] == v for k, v in mine.items()):
                 name = body["id"]
+                if name == key and single_bad_claim:
+                    self.gap = True
                 if self.linked(body, name, [bound]) and (name != key or body["status"] != "LIVE" or self._claim(body) is not None):
                     self.current[name] = (seq, digest, body)
                 elif name in self.current or digest not in handed:
                     self.gap = True
+                elif name == key:
+                    if direct is None or digest != sha(direct):
+                        self.gap = True
+                    single_bad_claim = True
 
     @staticmethod
     def _earlier(terms, decision_id, known_at, size):
@@ -706,13 +715,6 @@ def robust(base, alt, spec: RobustnessSpec) -> bool:
     return all(abs(a - b) <= tol * abs(a) for a, b in pairs)
 
 
-def _schedule_arithmetic():
-    return decimal.localcontext(decimal.Context(
-        prec=decimal.MAX_PREC, Emin=decimal.MIN_EMIN, Emax=decimal.MAX_EMAX,
-        rounding=decimal.ROUND_HALF_EVEN, clamp=0,
-        traps=[decimal.Inexact, decimal.InvalidOperation, decimal.DivisionByZero, decimal.Overflow]))
-
-
 class ScheduleRun:
     """G2: một lần quyết định của đường lịch trên MỘT kho đã cắt. Giữ các khung đã tính để ghi kiểm toán."""
 
@@ -774,9 +776,23 @@ class ScheduleRun:
 
     def alternative(self, cid, frame):
         """Một cách đọc số liệu Q06 còn sống, nhân với mọi cách đọc ngày đã đăng ký."""
-        if not self.frames:
-            return True                          # chưa có giá trị nào để so: thẻ đã mất cơ sở giá trị ở mọi cách đọc
+        if self.error is not None or self.lookup_error is not None:
+            return True                          # lỗi chứng từ hoặc khung gốc đã chặn trước phép so
         inputs = self._inputs(frame)
+        if not self.frames:
+            # F₀ và cổ phần có thể đổi theo cách đọc. D12 của khung chính
+            # không chứng minh mọi khung còn lại cũng mất cơ sở định giá.
+            base = self.base[2]
+            same = base is not None
+            for name, terms in self.readings:
+                label = cid if name == "main" else f"{cid}|{name}"
+                card, _, result = self._evaluate(inputs, label, terms, None)
+                if (result is None or result["frame"] is not None or base is None
+                        or result["error"] != base["error"]
+                        or self.economics(card, result) != self.economics(self.base[0], base)):
+                    same = False
+            self.uncovered |= not same
+            return same
         return all([self._compare(inputs, cid if name == "main" else f"{cid}|{name}", terms) for name, terms in self.readings])
 
     def close(self, gate, ambiguous):

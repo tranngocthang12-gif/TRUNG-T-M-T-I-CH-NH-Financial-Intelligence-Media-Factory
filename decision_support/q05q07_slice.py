@@ -38,7 +38,7 @@ from decision_support.market_evidence import _key, blocked_uses, read_revisions,
 from decision_support.market_window import audit_checkpointed_window
 from .q0607.hypothesis import HypothesisLedger
 from .q0607.paper import DecisionLog, Market, PaperDesk
-from .q0607.postmortem import RS1, is_schedule_record, postmortem as v3_postmortem
+from .q0607.postmortem import RS1, _schedule_arithmetic, is_schedule_record, postmortem as v3_postmortem
 
 ADAPTER_VERSION = "q05q07-slice-3"
 SLICE_SCHEMA = "Q05Q07_SLICE_DECISION_v2"
@@ -485,14 +485,15 @@ def _readable(value):
 
 def schedule_gate(report, bundle, decl, mapping, **terms):
     """D11: đúng cổng nền. Chỉ khác khi cổng nền văng vì giờ tràn miền: đường lịch trả mã, không để ngoại lệ ra ngoài."""
-    try:
-        return market_gate(report, bundle, decl, mapping, **terms)
-    except OverflowError:
+    with _schedule_arithmetic():
         try:
-            _rules(terms["rules"])
-        except OverflowError:                    # số nguyên quá lớn để đổi sang số thực: cũng là quy tắc không dùng được
-            terms["rules"] = None
-        return market_gate(report, bundle, _readable(decl), mapping, **terms)
+            return market_gate(report, bundle, decl, mapping, **terms)
+        except OverflowError:
+            try:
+                _rules(terms["rules"])
+            except OverflowError:                    # số nguyên quá lớn để đổi sang số thực: cũng là quy tắc không dùng được
+                terms["rules"] = None
+            return market_gate(report, bundle, _readable(decl), mapping, **terms)
 
 
 def _plain(value, depth=0):
