@@ -2816,7 +2816,7 @@ G2_BAN_SAI = {
         (SL, "self.v3_log.entries or self.slice_log.entries or any(self.ledger.locked.values())", "False")),
     "T01q": ("RIENG.R01.da_ghi", (SL, "self.v3_log.entries or self.slice_log.entries or any(", "any(")),
     "T01at": ("RIENG.R01.cung_gio", (SL, "moment <= b4_time(", "moment < b4_time(")),
-    "T01none": ("RIENG.R01.sau_gio", (SL, ' or (moment is not None and moment <= b4_time(self._profile["locked_at"]))', "")),
+    "T01none": ("RIENG.R01.sau_gio", (SL, ' or (moment is None or moment <= b4_time(self._profile["locked_at"]))', "")),
     "T01ent": ("RIENG.R01.ma_khac", (SL, 'entity != self._profile["entity"] or (moment', "(moment")),
     "T49px": ("RIENG.gia_0", (SL, '(_money(f["price"]) or 0) > 0', '_money(f["price"]) is not None')),
     "T49qty": ("RIENG.gia_qty", (SL, ' and f["qty"] > 0', "")),
@@ -2937,10 +2937,10 @@ class G2_ChungTuVaDoChinhXac(unittest.TestCase):
         for flip in (False, True):
             fx = copy.deepcopy(g2_fx("R33b"))
             doc = fx["document"]["B03"]
-            doc.update({"20": "100000000", "30": "-110000000", "40": "-40000000", "50": "-50000000", "60": "60000000"})
+            doc.update({"20": "40000000", "30": "-50000000", "40": "10000000"})
             if flip:
                 doc["30"], doc["40"] = doc["40"], doc["30"]
-            fx.setdefault("exercise", {})["line_item_unverified"] = ["B03.30", "B03.40"]
+            fx.setdefault("exercise", {})["line_item_unverified"] = ["B03.30"]
             fx["profile"]["policy"]["max_position_weight"] = "0.03"
             fx["hypothesis"]["supporting_fact_ids"] = [fx["fact_ids"]["B01.110"]]
             self.rebind(fx)
@@ -2956,20 +2956,22 @@ class G2_ChungTuVaDoChinhXac(unittest.TestCase):
             self.assertEqual(w.slice.desk.replay_from_record(v, w.h)[0], "VERIFIED")
 
     def test_p10_hong_truoc_dat_sau_khong_mien_theo_vi_tri(self):
-        for base in ("S0", "R59b", "R20b"):
+        for base, positive in (("S0", False), ("R59b", False), ("R20b", True), ("R20b", False)):
             cut = None
             for direct in (0, 1):
                 fx = copy.deepcopy(g2_fx(base))
                 good = fx["decide_args"]["context"]["evidence"].pop("refutation_fact")
+                if positive:
+                    good["body"]["payload"]["value"] = "1000000"
+                    g2_sealed(good)
                 bad = copy.deepcopy(good)
+                bad["body"]["known_at"] = good["body"]["known_at"][:11] + "09:04:00+07:00"
                 bad["body"]["hypothesis_id"] = "0" * 64
                 g2_sealed(bad)
+                both = (bad, good)
+                fx.setdefault("exercise", {})["ledger_rows"] = [e["body"] for e in both]
                 w = G2World(fx)
                 self.assertEqual(w.register()["status"], "LOCKED")
-                both = (bad, good)
-                for e in both:
-                    b = e["body"]
-                    w.j.add_artifact(S.canon(b), recorded_at=b["known_at"], binding=g2_binding(w.store.versions[b["anchor_id"]]))
                 w.kw["context"]["evidence"].update(refutation_fact=both[direct], other_bodies=[both[1 - direct]])
                 before = g2_books(w.slice)
                 _, v = w.slice.decide(**w.kw)
@@ -2977,7 +2979,7 @@ class G2_ChungTuVaDoChinhXac(unittest.TestCase):
                 self.assertEqual(v["decision_cut"], cut)
                 self.assertEqual((v["audit"]["reason"], v["q06_gate"]["status"]), ("Q06_BLOCKED", "BLOCKED"))
                 self.assertEqual(g2_delta(before, g2_books(w.slice)), [1, 1, 0])
-                if base == "R20b":
+                if base == "R20b" and not positive:
                     self.assertEqual((v["card"]["action"], v["q07"]["authorized_reduce_qty"]), ("EXIT", 400))
                 else:
                     self.assertEqual((v["route"], v["q07"]), ("STOP", None))
@@ -3027,6 +3029,137 @@ class G2_ChungTuVaDoChinhXac(unittest.TestCase):
             self.assertEqual(pm["evidence"]["NET_PAPER_RETURN_AFTER_COST"], want)
             self.assertEqual("PNL_NOT_ATTRIBUTABLE" in pm["labels"], want in ("1E-52", "0.19"))
             self.assertEqual(pm["evidence"]["RECORD_AUTHENTICITY"]["replay"], "VERIFIED")
+
+    def test_p10_ky_truoc_phai_dua_vao_terms_hien_hanh(self):
+        # Chỉ khác thân giao tại vai terms. Dòng ở 09:05 đứng sau G,
+        # không được miễn theo P10.b trừ khi đối chiếu được terms D1.
+        for case in ("v9", "absent", "withdrawn", "superseded", "bad_shape", "current"):
+            cut = None
+            for substitute in (False, True):
+                with self.subTest(case=case, substitute=substitute):
+                    fx = copy.deepcopy(g2_fx("R20b"))
+                    g = fx["decide_args"]["context"]["evidence"]["refutation_fact"]
+                    g["body"]["known_at"] = "2031-01-08T09:03:00+07:00"
+                    g2_sealed(g)
+                    item = dict(id="v9" if case == "v9" else "terms", decision_id="D0",
+                                known_at="2031-01-08T09:05:00+07:00",
+                                payload=dict(old_due="2032-01-08", effective_due="2032-01-08"))
+                    g2_written(("terms", item))(fx)
+                    rows = fx["exercise"]["ledger_rows"]
+                    old = rows[0]
+                    if case == "absent":
+                        old["payload"]["amount"] = "50000001"
+                    elif case == "superseded":
+                        old.update(known_at="2031-01-08T09:04:00+07:00", anchor_id=fx["fact_ids"]["B03.20"])
+                    elif case == "withdrawn":
+                        old["status"] = "WITHDRAWN"
+                    elif case == "bad_shape":
+                        old["payload"]["extra"] = False
+                    other = {**old, "decision_id": "D1"}
+                    if case in ("superseded", "withdrawn", "bad_shape"):
+                        rows.append(other)
+                    w = G2World(fx)
+                    self.assertEqual(w.register()["status"], "LOCKED")
+                    if substitute:
+                        ev = w.kw["context"]["evidence"]
+                        role = ev["RECEIVABLE_SCHEDULE"]
+                        ev["other_bodies"] = [role["terms"]]
+                        role["terms"] = {"body": other}
+                        g2_sealed(role["terms"])
+                    before = g2_books(w.slice)
+                    _, v = w.slice.decide(**w.kw)
+                    cut = cut or v["decision_cut"]
+                    self.assertEqual(v["decision_cut"], cut)
+                    if case == "current":
+                        self.assertEqual((v["card"]["action"], v["q07"]["authorized_reduce_qty"]), ("EXIT", 400))
+                    else:
+                        self.assertEqual((v["route"], v["q07"], v["qualified"]), ("STOP", None, False))
+                        self.assertEqual(g2_delta(before, g2_books(w.slice)), [1, 1, 0])
+                    self.assertEqual(w.slice.desk.replay_from_record(json.loads(S.canon(v)), w.h)[0], "VERIFIED")
+
+    def test_gia_mua_tran_giam_va_dinh_chinh_mot_dong(self):
+        from decimal import localcontext
+
+        for digits in (7, 28, 60):
+            with localcontext() as ctx:
+                ctx.prec = digits
+                for cid in ("R44unita", "R48nava"):
+                    out = g2_fx_case(cid)
+                    self.assertEqual((out["card"]["action"], out["q07"]["buy"]), ("BUY", 500))
+
+                fx = copy.deepcopy(g2_fx("R48nava"))
+                g2_profile(lambda p: p["policy"].update(max_position_weight="0.001"))(fx)
+                r = G2Review(G2World(fx), "2031-01-09T09:05:00+07:00").decide().seal()
+                q = r.v3["q07"]
+                self.assertEqual((r.v3["route"], r.v3["intent"], q["cap"], q["authorized_reduce_qty"]), ("Q12", "REDUCE", 9, 400))
+                ctx.prec = 7 if digits != 7 else 60
+                r.run()
+                self.assertEqual(r.pm["slice_authenticity"]["market_gate_replay"], "VERIFIED")
+                self.assertTrue(r.pm["grading_eligible"])
+
+                ctx.prec = digits
+                fx = copy.deepcopy(g2_fx("D07_P1a"))
+                fx["exercise"]["document"]["B03"]["20"] = "51000001"
+                out = g2_fx_case("D07_P1a", fx)
+                self.assertEqual(out["fact_labels"], ["PUBLIC_BUT_NOT_RECORDED_AT_DECISION",
+                                                      "FACT_ERROR_KNOWABLE_AT_DECISION", "RESTATED_AFTER_DECISION"])
+                self.assertEqual(len(out["fact_refs"]), 2)
+                self.assertEqual(ctx.prec, digits)
+
+    def test_tham_so_dinh_gia_va_mua_hong_chan_mua_va_ban_tu_nguyen_nhung_giu_tran_doc_lap(self):
+        for cid, action in (("R51b", "REDUCE"), ("R52b", "REDUCE"), ("R20b", "EXIT"),
+                            ("S0", "NEEDS_REVIEW"), ("R59b", "NEEDS_REVIEW")):
+            mandatory = action in ("REDUCE", "EXIT")
+            for field, value in (("max_financial_age_days", 800), ("max_financial_age_days", 2**2048),
+                                 ("max_balance_age_days", 371), ("max_balance_age_days", False),
+                                 ("target_weight", "1.1")):
+                with self.subTest(cid=cid, field=field, value=value):
+                    fx = copy.deepcopy(g2_fx(cid))
+                    g2_profile(lambda p: p["policy"].update({field: value}))(fx)
+                    out = g2_fx_case(cid, fx)
+                    self.assertTrue(out["audit"]["reason"].startswith(f"INPUT_REVIEW_REQUIRED: {field}:"))
+                    self.assertEqual(out["audit"]["frames"], [])
+                    self.assertEqual(out["card"]["action"], action)
+                    self.assertEqual(out["route"], "Q12" if mandatory else "STOP")
+                    self.assertEqual(out["q07"], g2_data("03_answers.json")[cid]["q07"] if mandatory else None)
+        # Tuổi của chính nguồn giá vẫn phải qua bước 1 trước cả khi có trần.
+        fx = copy.deepcopy(g2_fx("R51b"))
+        g2_profile(lambda p: p["policy"].update(max_market_age_days=11, max_financial_age_days=800))(fx)
+        out = g2_fx_case("R51b", fx)
+        self.assertTrue(out["audit"]["reason"].startswith("INPUT_REVIEW_REQUIRED: max_market_age_days:"))
+        self.assertEqual((out["route"], out["q07"]), ("STOP", None))
+
+    def test_R01_gio_quyet_dinh_khong_doi_duoc_sang_UTC(self):
+        w = G2P1()
+        w.slice.register_hypothesis(w.h)
+        self.assertEqual(w.slice.register_profile(G2_LEGACY)["status"], "LOCKED")
+        before = g2_books(w.slice)
+        for at in ("0001-01-01T00:00:00+07:00", "9999-12-31T23:59:59-07:00"):
+            rec, v3 = w.slice.decide(**w.call(w.h, decision_at=at))
+            self.assertEqual((rec["status"], rec["reason"], v3), ("REJECTED", "REGISTRATION_INVALID", None))
+            self.assertEqual(g2_delta(before, g2_books(w.slice)), [0, 0, 0])
+        self.assertEqual(w.slice.decide(**w.call(w.h))[1]["intent"], "BUY")
+
+    def test_R85_gio_xem_lai_tran_UTC_co_va_khong_co_gia_thoat(self):
+        w = G2World(g2_fx("S0"))
+        r = G2Review(w, w.args["decision_at"]).decide().seal()
+        xb, xm = F.exit_window(4592)
+        xd = F.declaration(xm["latest_known"][F.EXIT_SESSIONS[-1]], purpose="EXIT")
+        before = g2_books(w.slice)
+        for at, why in (("0001-01-01T00:00:00+07:00", "REVIEW_BEFORE_DECISION"),
+                        ("9999-12-31T23:59:59-07:00", "REVIEW_HISTORY_MISMATCH")):
+            for data in ({}, dict(exit_bundle=xb, exit_declaration=xd)):
+                pm = w.slice.postmortem(slice_record=r.rec, v3_record=r.v3, hypothesis=w.h, review_at=at,
+                                         retained_k5_bundle=w.kw["k5_bundle"], declaration=w.kw["declaration"], mapping=w.kw["mapping"],
+                                         slice_pin=r.pins["slice"], v3_pin=r.pins["v3"], review_cut=r.cut, **data)
+                self.assertEqual((pm["review_at"], pm["audit"]["history_status"], pm["grading_eligible"]), (at, why, False))
+                self.assertIn("EXIT_PRICE_NOT_BOUND", pm["labels"])
+                if data:
+                    self.assertEqual(pm["exit_gate"]["status"], "BLOCKED")
+                    self.assertEqual(pm["exit_gate"]["reasons"], ["DECISION_TIME_INVALID"])
+                else:
+                    self.assertIsNone(pm["exit_gate"])
+                self.assertEqual(g2_delta(before, g2_books(w.slice)), [0, 0, 0])
 
     def test_sai_gio_khong_mat_quyen_giam(self):
         for group, field, value in (("borrowing", "at", {}), ("free_cash", "at", None),

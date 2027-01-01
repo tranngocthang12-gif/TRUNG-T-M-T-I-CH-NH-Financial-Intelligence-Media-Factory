@@ -72,8 +72,8 @@ Q0607_PINS_ADR0058_MAINTENANCE = {
 # same 12 modules, exactly two digests changed against ADR-0058 (paper.py, postmortem.py), the 10 others byte-identical.
 Q0607_PINS_ADR0069_G2 = {
     **Q0607_PINS_ADR0058_MAINTENANCE,
-    "paper.py": "ed81241925ffa6344733ae79a95f3bd798640a5adab5c61fd5b688bedd169360",
-    "postmortem.py": "2ee8124e87236e5e516ca10e3173c69d489e7fa1764c766b0e85d8e07fb76cd2",
+    "paper.py": "8e269e89eec646571a517307520591de640aae278605545ce1c464120804926f",
+    "postmortem.py": "21e6bbaa3c372b105af13cfd4d6de5f681b529369030b4e01015c844c754737a",
 }
 X = O.exact_str
 P = O.parse_exact

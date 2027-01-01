@@ -486,6 +486,7 @@ def _readable(value):
 def schedule_gate(report, bundle, decl, mapping, **terms):
     """D11: đúng cổng nền. Chỉ khác khi cổng nền văng vì giờ tràn miền: đường lịch trả mã, không để ngoại lệ ra ngoài."""
     with _schedule_arithmetic():
+        terms["at"] = _readable(terms["at"])  # giờ hậu kiểm cũng có thể tràn UTC, giữ nguyên bản gốc cho R85
         try:
             return market_gate(report, bundle, decl, mapping, **terms)
         except OverflowError:
@@ -723,7 +724,7 @@ class Slice:
                 return self._refused(str(refusal)), None
         elif self._profile is not None:          # LEGACY đã đăng ký: cùng luật R01 về doanh nghiệp và giờ khóa
             moment = _moment(decision_at)
-            if entity != self._profile["entity"] or (moment is not None and moment <= b4_time(self._profile["locked_at"])):
+            if entity != self._profile["entity"] or (moment is None or moment <= b4_time(self._profile["locked_at"])):
                 return self._refused("REGISTRATION_INVALID"), None
         report, err = run_k5(k5_bundle)
         gate, market = (market_gate if schedule is None else schedule_gate)(

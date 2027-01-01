@@ -358,7 +358,7 @@ class Coverage:
         bodies = {sha(b): b for b in (*given, *spare) if b}
         handed = {sha(b) for (name, _), b in zip(slots, given) if b and b["id"] == name}
         ids = [r["decision_id"] for r in self.profile["decisions"]]
-        order, terms = ids.index(schedule["decision_id"]), _sealed(role.get("terms"))
+        order = ids.index(schedule["decision_id"])
         mine = {"decision_id": ids[order], **{k: self.profile[k] for k in ("history_id", "branch_id")}}
         self.expected = {"entity": entity, "scope": scope, "currency": "VND", "fy": list(fy), **mine,
                          "hypothesis_id": self.profile["hypothesis_id"]}
@@ -373,11 +373,11 @@ class Coverage:
         # sau nó làm mất ngoại lệ, ngay cả khi ứng viên sau có liên kết tốt.
         single_bad_claim = False
         direct = _sealed(evidence.get("refutation_fact"))
+        missing = []
         for seq, known_at, digest, bound, size in rows:
             body = bodies.get(digest)
             if body is None or len(canonical(body)) != size:
-                if not (order and digest == self._earlier(terms, ids[order - 1], known_at, size)):       # có EVENT dẫn tới cũng không miễn
-                    self.gap, self.unknown = True, seq
+                missing.append((seq, known_at, digest, size))
             elif all(body[k] == v for k, v in mine.items()):
                 name = body["id"]
                 if name == key and single_bad_claim:
@@ -390,11 +390,23 @@ class Coverage:
                     if direct is None or digest != sha(direct):
                         self.gap = True
                     single_bad_claim = True
+        # P10.b: xét sau cả tiền tố. Chỉ dùng terms giao đúng vai và trùng bản
+        # LIVE hiện hành, đã kiểm cả cỡ, liên kết và giờ biết trên chính dòng sổ.
+        terms = _sealed(role.get("terms"))
+        if terms is None or "terms" not in self.current or self.replaced("terms", terms) or terms["status"] != "LIVE":
+            terms = None
+        for seq, known_at, digest, size in missing:
+            if not (order and digest == self._earlier(terms, ids[order - 1], known_at, size)):       # có EVENT dẫn tới cũng không miễn
+                self.gap, self.unknown = True, seq
 
     @staticmethod
     def _earlier(terms, decision_id, known_at, size):
         """03 §1.4: dấu của bản `terms` kỳ trước, tức chính bản đang giao với lịch chưa dời và mốc của quyết định trước."""
-        if terms is None or "old_due" not in terms["payload"]:
+        if terms is None:
+            return None
+        try:
+            _payload(terms["payload"], "terms")
+        except ScheduleRefusal:
             return None
         previous = {**terms, "decision_id": decision_id, "known_at": known_at,
                     "payload": {**terms["payload"], "effective_due": terms["payload"]["old_due"]}}

@@ -279,7 +279,16 @@ def postmortem(*, record, hypothesis, store, review_at, outcome, replay=None, hi
             return _locked_history(record, ids, supplied, replay_desk, review_at, review_cut)
         return _history(record, ids, supplied, replay_desk, review_at)
 
-    history = read_history()
+    review_issue = None
+    if schedule:
+        try:
+            ts(review_at)
+        except ValueError as exc:
+            # R85: chỉ tràn dưới UTC mới chắc chắn sớm hơn mọi quyết định hợp lệ.
+            early = getattr(exc, "code", None) == "UTC_RANGE" and review_at.startswith("0001-")
+            review_issue = "REVIEW_BEFORE_DECISION" if early else "REVIEW_HISTORY_MISMATCH"
+            outcome = {}  # không nhận giá thoát khi thiếu giờ xem lại hợp lệ, kể cả khi gọi thẳng V3
+    history = (review_issue, None) if review_issue else read_history()
     at_decision = store
     if schedule and history[1] is not None:
         at_decision, store = history[1]          # từ đây chỉ đọc bản dựng lại tại hai mốc, không đọc đuôi sổ

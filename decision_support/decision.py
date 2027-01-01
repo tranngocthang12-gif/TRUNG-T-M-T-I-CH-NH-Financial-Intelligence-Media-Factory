@@ -308,12 +308,6 @@ def _texts(value, unit=1):
     return value
 
 
-def _ages(rules):
-    names = (("max_financial_age_days", 1, 730), ("max_balance_age_days", 1, 370), ("max_market_age_days", 0, 10),
-             ("max_quote_age_hours", 0, 168))
-    return [number(rules[k], k, minimum=lo, maximum=hi) for k, lo, hi in names]
-
-
 def _schedule_scenarios(rows, base_fcff, shares):
     """D12: miền của mọi kịch bản trước, rồi mới tới chênh r - g của từng kịch bản."""
     if base_fcff <= 0 or shares <= 0:
@@ -419,14 +413,15 @@ def _evaluate_schedule(case, policy, evaluated_at, card):
         raise ValueError("market_tradable fact must be integer 0 or 1")
     if price == 0 or nav == 0 or sector < price * quantity or sector + cash > nav:
         raise ValueError("Price, position, cash and NAV do not form one unlevered portfolio")
-    max_flow_age, max_balance_age, max_market_age, max_quote_age = _ages(rules)
+    max_market_age = number(rules["max_market_age_days"], "max_market_age_days", minimum=0, maximum=10)
+    max_quote_age = number(rules["max_quote_age_hours"], "max_quote_age_hours", minimum=0, maximum=168)
     expiries = {"case": until, "market_period": _observation_expiry(market, max_market_age, tz)}
     for name in ("price", "adv", "nav", "available_cash", "current_quantity", "sector_exposure_value", "market_tradable"):
         expiries[name + "_availability"] = instant(book.facts[bindings[name]].available_at) + timedelta(hours=max_quote_age)
     if now > min(expiries.values()):
         raise ValueError("Market observation or risk snapshot is stale")
-    weight, sector_weight, target, participation = (exact(rules[k], k, minimum=0, maximum=1) for k in (
-        "max_position_weight", "max_sector_weight", "target_weight", "max_adv_participation"))
+    weight, sector_weight, participation = (exact(rules[k], k, minimum=0, maximum=1) for k in (
+        "max_position_weight", "max_sector_weight", "max_adv_participation"))
     lot, current = _integer(rules["lot_size"], "lot_size", 1), price * quantity
     daily_cap = lot * math.floor(adv * participation / (price * lot)) if tradable else 0
     raw_caps = {"POSITION": weight * nav / price, "SECTOR": max(Fraction(0), sector_weight * nav - (sector - current)) / price}
@@ -439,6 +434,8 @@ def _evaluate_schedule(case, policy, evaluated_at, card):
     # 2. Giá trị. Lỗi ở đây chỉ làm mất quyền mua và quyền bán theo giá, không làm mất trần ở bước 1.
     thesis, error, frame, value, bounds = case["thesis"], view["error"], None, None, None
     try:
+        max_flow_age = number(rules["max_financial_age_days"], "max_financial_age_days", minimum=1, maximum=730)
+        max_balance_age = number(rules["max_balance_age_days"], "max_balance_age_days", minimum=1, maximum=370)
         for name in ("base_fcff", "net_debt", "shares"):
             read(name)
             maximum = max_flow_age if name == "base_fcff" else max_balance_age
@@ -446,6 +443,8 @@ def _evaluate_schedule(case, policy, evaluated_at, card):
             if (today - date.fromisoformat(periods[name])).days > maximum:
                 raise ValueError(f"{name} observation period is stale")
         cost = exact(rules["round_trip_cost"], "round_trip_cost", minimum=0, maximum=Fraction(1, 2))
+        # R44 chỉ dùng tỷ trọng mục tiêu cho mua, không dùng để tính trần giảm.
+        target = exact(rules["target_weight"], "target_weight", minimum=0, maximum=1)
         bounds = [target * nav - current, weight * nav - current, sector_weight * nav - sector, cash / (1 + cost),
                   adv * participation]
         _thesis_texts(thesis)
