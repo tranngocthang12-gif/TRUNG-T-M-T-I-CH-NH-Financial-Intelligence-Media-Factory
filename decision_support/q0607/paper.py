@@ -27,6 +27,8 @@ G1: the record carries the as-of snapshot of every registry; replay reads regist
 """
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta, timezone
+from contextlib import nullcontext
+import decimal
 from decimal import Decimal
 from fractions import Fraction
 import copy
@@ -346,25 +348,32 @@ class Coverage:
         self.store, self.hypothesis, self.at, self.profile = store, hypothesis, at, schedule["profile"]
         role, readings, others = (evidence.get(k) for k in (SCHEDULE_ROLE, "readings", "other_bodies"))
         role, key = role if type(role) is dict else {}, self.profile["refutation"]["key"]
-        given = [_sealed(e) for e in (*role.values(), evidence.get("refutation_fact"), *(
-            r.get("terms") for r in (readings if type(readings) is list else ()) if type(r) is dict))]
+        # P10.c–d: chỉ năm vai, khóa bác và các cách đọc. Đủ byte để kiểm sổ không đồng
+        # nghĩa với được miễn lỗi của phong bì giao đúng vị trí (nhất là khóa bác).
+        slots = [(name, role.get(name)) for name in ("terms", *GROUPS)]
+        slots.append((key, evidence.get("refutation_fact")))
+        if type(readings) is list:
+            slots.extend((r.get("id"), r.get("terms")) for r in readings if type(r) is dict)
+        given = [_sealed(e) for _, e in slots]
         spare = [_sealed(e) for e in ([] if "other_bodies" not in evidence else others if type(others) is list else [None])]
-        bodies, handed = {sha(b): b for b in (*given, *spare) if b}, {sha(b) for b in given if b}
+        bodies = {sha(b): b for b in (*given, *spare) if b}
+        handed = {sha(b) for (name, _), b in zip(slots, given) if b and b["id"] == name}
         ids = [r["decision_id"] for r in self.profile["decisions"]]
         order, terms = ids.index(schedule["decision_id"]), _sealed(role.get("terms"))
         mine = {"decision_id": ids[order], **{k: self.profile[k] for k in ("history_id", "branch_id")}}
         self.expected = {"entity": entity, "scope": scope, "currency": "VND", "fy": list(fy), **mine,
                          "hypothesis_id": self.profile["hypothesis_id"]}
         self.known = store.artifact_registry._known(at)
-        rows = [(r["seq"], r["known_at"], r["entry"]["sha256"], r["entry"]["binding"]) for r in self.known if r["entry"]["binding"] is not None
+        rows = [(r["seq"], r["known_at"], r["entry"]["sha256"], r["entry"]["binding"], r["entry"]["size"])
+                for r in self.known if r["entry"]["binding"] is not None
                 and r["entry"]["binding"].method == "INDEPENDENT_REEXTRACT" and r["entry"]["binding"].dimensions in ONE_LINE_ITEM]
-        seen = {digest for _, _, digest, _ in rows}
+        seen = {digest for _, _, digest, _, _ in rows}
         self.gap = any(b is None or sha(b) not in seen for b in spare)
         self.current, self.unknown = {}, -1                      # id → (vị trí, dấu, thân); vị trí dòng thiếu thân sau cùng
-        for seq, known_at, digest, bound in rows:
+        for seq, known_at, digest, bound, size in rows:
             body = bodies.get(digest)
-            if body is None:
-                if not (order and digest == self._earlier(terms, ids[order - 1], known_at)):       # có EVENT dẫn tới cũng không miễn
+            if body is None or len(canonical(body)) != size:
+                if not (order and digest == self._earlier(terms, ids[order - 1], known_at, size)):       # có EVENT dẫn tới cũng không miễn
                     self.gap, self.unknown = True, seq
             elif all(body[k] == v for k, v in mine.items()):
                 name = body["id"]
@@ -374,12 +383,13 @@ class Coverage:
                     self.gap = True
 
     @staticmethod
-    def _earlier(terms, decision_id, known_at):
+    def _earlier(terms, decision_id, known_at, size):
         """03 §1.4: dấu của bản `terms` kỳ trước, tức chính bản đang giao với lịch chưa dời và mốc của quyết định trước."""
         if terms is None or "old_due" not in terms["payload"]:
             return None
-        return sha({**terms, "decision_id": decision_id, "known_at": known_at,
-                    "payload": {**terms["payload"], "effective_due": terms["payload"]["old_due"]}})
+        previous = {**terms, "decision_id": decision_id, "known_at": known_at,
+                    "payload": {**terms["payload"], "effective_due": terms["payload"]["old_due"]}}
+        return sha(previous) if len(canonical(previous)) == size else None
 
     @staticmethod
     def _claim(body):
@@ -696,6 +706,13 @@ def robust(base, alt, spec: RobustnessSpec) -> bool:
     return all(abs(a - b) <= tol * abs(a) for a, b in pairs)
 
 
+def _schedule_arithmetic():
+    return decimal.localcontext(decimal.Context(
+        prec=decimal.MAX_PREC, Emin=decimal.MIN_EMIN, Emax=decimal.MAX_EMAX,
+        rounding=decimal.ROUND_HALF_EVEN, clamp=0,
+        traps=[decimal.Inexact, decimal.InvalidOperation, decimal.DivisionByZero, decimal.Overflow]))
+
+
 class ScheduleRun:
     """G2: một lần quyết định của đường lịch trên MỘT kho đã cắt. Giữ các khung đã tính để ghi kiểm toán."""
 
@@ -857,8 +874,12 @@ class PaperDesk:
         if schedule is not None:
             cut, snapshot = cut_at(self.store, decision_at)
             desk = self._at_cut(snapshot, schedule["profile"])
-        record = desk._record(entity=entity, market=market, decision_at=decision_at, valid_until=valid_until, fy=fy,
-                              scope=scope, hypothesis=hypothesis, code_identity=code_identity, schedule=schedule, cut=cut)
+        # 02A §2: Q06 dịch dấu thập phân, cộng và nhân các số hữu hạn trước khi
+        # G2 đổi sang Fraction. Không làm tròn theo context của bên gọi, kể cả khi
+        # xét khung thay thế và phát lại. Đường cũ giữ nguyên context của nó.
+        with _schedule_arithmetic() if schedule is not None else nullcontext():
+            record = desk._record(entity=entity, market=market, decision_at=decision_at, valid_until=valid_until, fy=fy,
+                                  scope=scope, hypothesis=hypothesis, code_identity=code_identity, schedule=schedule, cut=cut)
         if log:
             self.record_log.append(record)
         return record
