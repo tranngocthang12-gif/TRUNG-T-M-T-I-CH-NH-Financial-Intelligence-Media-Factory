@@ -1,4 +1,4 @@
-"""Phát lại phiếu A1 và thử quy tắc theo ADR-0070, #148/8285125520.
+"""Phát lại phiếu A1 và thử quy tắc theo ADR-0070, #148/8285125520 và #148/8286062134.
 
 Chỉ đọc các giá trị và xác nhận được giao. Bí danh chỉ khoanh phạm vi,
 không thay việc đối chiếu phiếu, trang gốc hay danh tính người kiểm.
@@ -97,7 +97,7 @@ def _check_refutation(bac):
 
 def _check_header(p, price, luc):
     _object(p, ("ma", "ten", "ky", "ky_khac", "ngay_bc", "so", "kich_ban", "quy_tac", "nghi",
-                "quyen", "han", "bao_cao_moi", "bac", "ghi_chu"))
+                "quyen", "han", "bao_cao_moi", "bac", "ghi_chu"), ("nen_vld",))
     _text(p["ma"])
     _require(p["ma"] in (MA_THU, MA_A1))
     _text(p["ten"])
@@ -131,8 +131,8 @@ def _check_header(p, price, luc):
         _text(right["loai"])
         _require(type(right["cung_nen"]) is bool)
 
-    _object(price, ("dong", "phien"), ("nguon", "doc", "hang", "kiem_den"))
-    _metadata(price, ("nguon", "hang"))
+    _object(price, ("dong", "phien"), ("nguon", "doc", "hang", "kiem_den", "nguon_kiem"))
+    _metadata(price, ("nguon", "hang", "nguon_kiem"))
     _day(price["phien"])
     if price.get("doc") is not None:
         _time(price["doc"])
@@ -161,6 +161,8 @@ def _ledger(p):
         expected[f"lg{i}"] = period, "VND"
 
     rows, amounts = p["so"], {}
+    if type(rows) is dict and "dau_tu_dai_duoc_tru" in rows:
+        expected["dau_tu_dai_duoc_tru"] = (p["ngay_bc"], "VND")
     _object(rows, expected)
     meta = ("nguon", "trang", "ky", "dv", "pv", "hang")
     for k, row in rows.items():
@@ -181,10 +183,11 @@ def _ledger(p):
         if not all(ok(k) for k in expected):
             return amounts, reason
     debt = amounts["vay_ngan"] + amounts["vay_dai"] - amounts["tien"] - amounts["dau_tu_ngan"]
+    debt -= amounts.get("dau_tu_dai_duoc_tru", 0)
     return amounts, "NET_DEBT" if abs(debt - amounts["no_rong"]) > 1 else "OK"
 
 
-def _scenario(raw, ledger, periods, valid):
+def _scenario(raw, ledger, periods, valid, name):
     """Kiểm khuôn cả khi dữ liệu chung hỏng. None chỉ lỗi lập mô hình."""
     _object(raw, ("q", "kh", "dt", "lg", "thue", "vl", "r", "g"))
     s = {k: _number(raw[k]) for k in ("thue", "vl", "r", "g")}
@@ -193,7 +196,14 @@ def _scenario(raw, ledger, periods, valid):
         if len(s[k]) != 5 or any(x < 0 for x in s[k]):
             valid = False
     margin = raw["lg"]
-    if type(margin) is str and _NUMBER.fullmatch(margin):
+    if type(margin) is dict:
+        # Danh sách nhãn kỳ vẫn là phép gộp, không hiểu thành dãy năm.
+        _require(name == "xau")
+        _object(margin, ("theo_nam",))
+        s["lg"] = [_number(x) for x in _array(margin["theo_nam"])]
+        if len(s["lg"]) != 5:
+            valid = False
+    elif type(margin) is str and _NUMBER.fullmatch(margin):
         s["lg"] = _number(margin)
     else:
         labels = [margin] if type(margin) is str else _array(margin)
@@ -208,13 +218,13 @@ def _scenario(raw, ledger, periods, valid):
     return None
 
 
-def _forecast(s, ledger, cost, sales):
+def _forecast(s, ledger, cost, last, sales):
     """Dòng tiền của một nhánh trước phép chia cho cổ phần."""
-    last = ledger["q0"]
+    margins = s["lg"] if isinstance(s["lg"], list) else [s["lg"]] * 5
     capital = [ledger["no_rong"] + ledger["von_chu"] - ledger["lien_ket"]]
     ebit, nopat, delta, fcff = [], [], [], []
-    for q, dep, capex in zip(s["q"], s["kh"], s["dt"], strict=True):
-        ebit.append(q * (s["lg"] - cost))
+    for q, dep, capex, margin in zip(s["q"], s["kh"], s["dt"], margins, strict=True):
+        ebit.append(q * (margin - cost))
         nopat.append(ebit[-1] * (1 - s["thue"]))
         delta.append((q - last) * sales * s["vl"])
         investment = capex - dep + delta[-1]
@@ -238,9 +248,17 @@ def _valuation(p, ledger):
     periods = {f"Y{i}": i for i in range(1 + len(p["ky_khac"]))}
     valid = all(ledger[f"q{i}"] > 0 for i in periods.values())
     valid &= all(ledger[k] >= 0 for k in (*_COSTS, "vay_ngan", "vay_dai", "tien", "dau_tu_ngan"))
+    valid &= ledger.get("dau_tu_dai_duoc_tru", 0) >= 0
+    # Kỳ báo cáo có thể ngắn hơn một năm. Không tự năm hóa hay thay số báo cáo.
+    last, sales_vld = ledger["q0"], None
+    if "nen_vld" in p:
+        assumption = p["nen_vld"]
+        _object(assumption, ("q", "dt_tan"))
+        last, sales_vld = _number(assumption["q"]), _number(assumption["dt_tan"])
+        valid &= last > 0 and sales_vld > 0
     scenarios = {}
     for name, raw in p["kich_ban"].items():
-        scenario = _scenario(raw, ledger, periods, valid)
+        scenario = _scenario(raw, ledger, periods, valid, name)
         if scenario is not None:
             scenarios[name] = scenario
 
@@ -259,7 +277,9 @@ def _valuation(p, ledger):
         return model, "SPREAD", None
     cost = (ledger["bh"] + ledger["ql"]) / ledger["q0"]
     sales = ledger["doanh_thu"] / ledger["q0"]
-    forecasts = {name: _forecast(s, ledger, cost, sales) for name, s in scenarios.items()}
+    if sales_vld is None:
+        sales_vld = sales
+    forecasts = {name: _forecast(s, ledger, cost, last, sales_vld) for name, s in scenarios.items()}
     if any(v["ev"] <= 0 for v in forecasts.values()):
         return model, "EV", None
     if any(100 * v["pv_tv"] > 99 * v["ev"] for v in forecasts.values()):
@@ -293,6 +313,8 @@ def _rights(p, gia, luc):
 
 def _price(p, gia, price, luc):
     day = gia["phien"]
+    if p["ma"] == MA_A1 and gia.get("nguon_kiem") != gia.get("nguon"):
+        return "PRICE", None
     if (price <= 0 or not _present(gia, "nguon") or not _reviewed(p["ma"], gia) or day < p["ngay_bc"]
             or not gia.get("doc") or not day + "T15:00:00+07:00" <= gia["doc"] <= luc):
         return "PRICE", None

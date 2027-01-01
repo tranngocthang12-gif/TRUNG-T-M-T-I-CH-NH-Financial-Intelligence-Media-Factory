@@ -2,6 +2,8 @@
 import copy
 import hashlib
 import json
+from decimal import Decimal
+from fractions import Fraction
 from itertools import count
 from pathlib import Path
 
@@ -35,7 +37,7 @@ CHECKS = {
     "TERMINAL": "Phần giá trị cuối vượt 99%.", "UNTESTED": "Chưa kiểm được độ ổn định.",
     "RIGHTS_UNCHECKED": "Chưa kiểm đủ quyền đến phiên giá.",
     "RIGHTS_OPEN": "Giá và giá trị mỗi cổ phần chưa cùng nền quyền.",
-    "PRICE": "Cần giá có nguồn, giờ đọc và đối chiếu đúng lúc.", "CALENDAR": "Thiếu lịch nghỉ để đếm phiên.",
+    "PRICE": "Kiểm nguồn giá, giờ đọc và xác nhận đã mở cùng nguồn.", "CALENDAR": "Thiếu lịch nghỉ để đếm phiên.",
     "NON_SESSION": "Ngày nhập không phải phiên giao dịch.", "STALE": "Giá đã quá năm phiên.", "OK": "Đạt.",
 }
 
@@ -110,13 +112,25 @@ def revise(data, edits, *, quote_checked=False, rights_checked=False):
     for key in QUOTE:
         if edits[key] != old[key]:
             price[key] = edits[key] or None
-    if any(edits[k] != old[k] for k in QUOTE[:5]) and not quote_checked:
-        price["hang"] = None
+    if any(edits[k] != old[k] for k in QUOTE[:5]):
+        if not quote_checked:
+            price["hang"] = None
+        price.pop("nguon_kiem", None)
+    if quote_checked and p["ma"] == MA_A1 and price.get("hang"):
+        price["nguon_kiem"] = price.get("nguon")
     if any(edits[k] != old[k] for k in ("phien", "kiem_den")) and not rights_checked:
         price["kiem_den"] = None
     if p["bac"] is not None and new != data:
         p["bac"]["du"] = False
     return new
+
+
+def amount(value):
+    """Hiển thị số đồng gần nhất. Các phép so và trị số lưu vẫn là phân số."""
+    num, _, den = value.partition("/")
+    n = round(Fraction(int(Decimal(num)), int(Decimal(den or "1"))))
+    readable = format(Decimal(n), ",f").replace(",", ".")
+    return readable if not den else f"≈ {readable}  ({value})"
 
 
 def render(data, result):
@@ -144,6 +158,8 @@ def render(data, result):
                      f'  ·  {row.get("hang") or "chưa đối chiếu"}')
     lines += [f'Giá từ {price.get("nguon") or "?"}  ·  đọc {price.get("doc") or "?"}  ·  {price.get("hang") or "chưa đối chiếu"}',
               f'Kiểm quyền tới {price.get("kiem_den") or "chưa xác nhận"}']
+    if p["ma"] == MA_A1:
+        lines.append("Nguồn hãng đối chiếu đã mở  ·  " + (price.get("nguon_kiem") or "chưa xác nhận"))
     for e in p["quyen"]:
         lines.append(f'{e["ngay"]}  {e["loai"]}  ·  ' + ("cùng nền" if e["cung_nen"] else "chưa cùng nền"))
     lines += ["", "2   Truyền dẫn vĩ mô", *(n["truyen_dan"] or ["Chưa có biến được chọn."]),
@@ -154,14 +170,19 @@ def render(data, result):
         lines.append("Chưa định giá được.")
     else:
         lines.append(f'Chi phí {o7["chi_phi"]} đồng/tấn  ·  Doanh thu {o7["dt_tan"]} đồng/tấn')
+        if "nen_vld" in p:
+            w = p["nen_vld"]
+            lines.append(f'Giả định vốn lưu động  ·  đầu kỳ {w["q"]} tấn  ·  {w["dt_tan"]} đồng/tấn')
+        lines.append("Dấu ≈ chỉ số hiển thị gần nhất. Số trong ngoặc được dùng để so.")
         for key, title in (("xau", "Xấu"), ("co_so", "Cơ sở"), ("tot", "Tốt")):
             v, s = o7[key], p["kich_ban"][key]
-            lines += [f'{title}  ·  {v["gtri"]} đồng/cp  ·  Lãi gộp {v["lg"]} đồng/tấn',
+            margin = "từng năm  " + " · ".join(v["lg"]) if isinstance(v["lg"], list) else v["lg"]
+            lines += [f'{title}  ·  {amount(v["gtri"])} đồng/cp  ·  Lãi gộp {margin} đồng/tấn',
                       f'Chiết khấu {s["r"]}  ·  Tăng trưởng dài hạn {s["g"]}  ·  Thuế {s["thue"]}  ·  Vốn lưu động {s["vl"]}',
                       "Tấn từng năm  " + " · ".join(s["q"]), "Khấu hao (đồng)  " + " · ".join(s["kh"]),
                       "Đầu tư (đồng)  " + " · ".join(s["dt"]), "Dòng tiền (đồng)  " + " · ".join(v["fcff"])]
         lines.append("Chưa suy được từ giá này." if o7["ham_y"] is None else
-                     f'Lãi gộp mà giá đòi hỏi  ·  {o7["ham_y"]} đồng/tấn')
+                     f'Lãi gộp mà giá đòi hỏi  ·  {amount(o7["ham_y"])} đồng/tấn')
     lines += ["", "8   Điều kiện và giới hạn", WHY[result["ly_do"]],
               f'a = {rule["a"]}  ·  b = {rule["b"]}  ·  c = {rule["c"]}  ·  Phí = {rule["phi"]}']
     if result["ly_do"] in {"BUY", "BOUNDARY", "PROBE", "SELL", "MIDDLE"}:
@@ -244,7 +265,7 @@ class Window:
                 hint = ("Ngày  YYYY-MM-DD\nGiờ  YYYY-MM-DDTHH:MM:SS+07:00\n"
                         "Phiếu riêng nhận OpenAI, Google hoặc xAI.\n"
                         "Phiếu giả dùng SYNTH_KIEM.\nĐổi phiên cần kiểm lại quyền và sự kiện.")
-                ttk.Checkbutton(panel, text="Đã đối chiếu lại giá với nguồn gốc", variable=self.quote,
+                ttk.Checkbutton(panel, text="Hãng đối chiếu đã mở đúng nguồn và kiểm giá", variable=self.quote,
                                 command=self.changed).grid(row=9, columnspan=2, sticky="w")
                 ttk.Checkbutton(panel, text="Đã kiểm lại quyền đến phiên mới", variable=self.rights,
                                 command=self.changed).grid(row=10, columnspan=2, sticky="w")

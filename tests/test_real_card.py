@@ -321,6 +321,110 @@ class TestRealCard(unittest.TestCase):
             self.assertEqual(int(Decimal(den)), pv.denominator)
         self.assertEqual(sys.get_int_max_str_digits(), limit)
 
+    # #148/8286062134 · các phép kiểm bổ sung, tách khỏi đáp số Lệnh 199.
+    def test_bear_annual_margins(self):
+        args = _input(self.data, "GOC")
+        scenarios = args["phieu"]["kich_ban"]
+        want = _output(self.data, "GOC")
+        margins = ["1500000.0", "3200000/2", "1700000", "1800000", "1900000"]
+        scenarios["xau"]["lg"] = {"theo_nam": margins}
+        got = card(**args)
+        bear = got["o7"]["xau"]
+        self.assertEqual(bear["lg"], ["1500000", "1600000", "1700000", "1800000", "1900000"])
+        self.assertEqual(bear["ebit"], ["108000000000", "120000000000", "132000000000",
+                                       "144000000000", "156000000000"])
+        self.assertEqual((bear["fcff6"], bear["tv"]), ("124800000000", "1248000000000"))
+        for key in ("co_so", "tot", "ham_y"):
+            self.assertEqual(got["o7"][key], want["o7"][key])
+        margins[-1] = "1700000"
+        revised = card(**args)["o7"]["xau"]
+        self.assertEqual(revised["fcff"][:4], bear["fcff"][:4])
+        self.assertEqual(revised["fcff6"], "105600000000")
+
+    def test_annual_margin_shape(self):
+        for size in (0, 4, 6):
+            args = _input(self.data, "GOC")
+            args["phieu"]["kich_ban"]["xau"]["lg"] = {"theo_nam": ["1700000"] * size}
+            got = card(**args)
+            self.assertEqual(got["cong"][1]["ma"], "MODEL")
+            self.assertIsNone(got["o7"])
+        for name in ("co_so", "tot"):
+            args = _input(self.data, "GOC")
+            args["phieu"]["kich_ban"][name]["lg"] = {"theo_nam": ["1700000"] * 5}
+            with self.assertRaisesRegex(ValueError, "^SCHEMA$"):
+                card(**args)
+        for bad in ({"theo_nam": [True] * 5}, {"theo_nam": ["1"] * 5, "extra": "1"}, {}):
+            args = _input(self.data, "GOC")
+            args["phieu"]["kich_ban"]["xau"]["lg"] = bad
+            with self.assertRaisesRegex(ValueError, "^SCHEMA$"):
+                card(**args)
+
+    def test_working_capital_basis(self):
+        args = _input(self.data, "GOC")
+        basis = {"q": "120000", "dt_tan": "12000000"}
+        args["phieu"]["nen_vld"] = basis
+        self.assertEqual(card(**args), _output(self.data, "GOC"))
+        basis["q"] = "125000"
+        self.assertEqual(card(**args)["o7"]["co_so"]["delta"], ["-9000000000", "0", "0", "0", "0"])
+        basis["dt_tan"] = "14000000"
+        values = card(**args)["o7"]
+        self.assertEqual((values["chi_phi"], values["dt_tan"]), ("600000", "12000000"))
+        self.assertEqual(values["tot"]["delta"], ["14700000000", "-8400000000", "37800000000",
+                                                  "14700000000", "25200000000"])
+        self.assertEqual(values["co_so"]["fcff"][0], "168900000000")
+        self.assertEqual(values["co_so"]["von"][1], "1019500000000")
+        for key in basis:
+            for invalid in ("0", "-1"):
+                args["phieu"]["nen_vld"] = {**basis, key: invalid}
+                got = card(**args)
+                self.assertEqual(got["cong"][1]["ma"], "MODEL")
+                self.assertIsNone(got["o7"])
+        for bad in ({"q": "125000"}, {**basis, "q": 125000}, {**basis, "extra": "1"}):
+            args["phieu"]["nen_vld"] = bad
+            with self.assertRaisesRegex(ValueError, "^SCHEMA$"):
+                card(**args)
+
+    def test_separate_long_investment(self):
+        args = _input(self.data, "GOC")
+        rows = args["phieu"]["so"]
+        key = "dau_tu_dai_duoc_tru"
+        # Chia 22 tỷ thành hai khoản rời nhau, vẫn giữ nguyên mọi số ở ô 7.
+        rows["dau_tu_ngan"]["v"] = "17000000000"
+        rows[key] = {**rows["dau_tu_ngan"], "v": "5000000000", "trang": "27"}
+        self.assertEqual(card(**args), _output(self.data, "GOC"))
+        for field, bad, expected in (("nguon", None, "SOURCE"), ("trang", " ", "PAGE"),
+                                     ("hang", "Anthropic", "REVIEW"), ("ky", "2032", "PERIOD"),
+                                     ("dv", "TON", "UNIT"), ("pv", "RIENG", "SCOPE")):
+            changed = copy.deepcopy(args)
+            changed["phieu"]["so"][key][field] = bad
+            self.assertEqual(card(**changed)["cong"][0]["ma"], expected)
+        for delta in (-2, -1, 1, 2):
+            rows[key]["v"] = str(5000000000 + delta)
+            got = card(**args)
+            self.assertEqual(got["cong"][0]["ma"], "OK" if abs(delta) == 1 else "NET_DEBT")
+        rows[key]["v"] = "-1"
+        rows["dau_tu_ngan"]["v"] = "22000000001"
+        self.assertEqual(card(**args)["cong"][1]["ma"], "MODEL")
+
+    def test_a1_price_source_must_match(self):
+        args = _input(self.data, "GOC")
+        args["phieu"]["ma"] = MA_A1
+        for row in args["phieu"]["so"].values():
+            row["hang"] = "OpenAI"
+        quote = args["gia"]
+        quote["hang"] = "Google"
+        self.assertEqual(card(**args)["cong"][4]["ma"], "PRICE")
+        for source in (None, "", "SYNTH/OTHER"):
+            quote["nguon_kiem"] = source
+            got = card(**args)
+            self.assertEqual(got["cong"][4]["ma"], "PRICE")
+            self.assertEqual((got["chua_co"], got["dang_co"]), ("CHO", "CHO"))
+            self.assertIsNone(got["o7"]["ham_y"])
+        quote["nguon_kiem"] = quote["nguon"]
+        self.assertEqual(card(**args), _output(self.data, "GOC"))
+        quote["nguon"] = "SYNTH/BANG-GIA-2"
+        self.assertEqual(card(**args)["cong"][4]["ma"], "PRICE")
+
     def test_sessions_cross_year_and_weekend(self):
         args = _input(self.data, "GOC")
         args["phieu"]["nghi"] = {"2032": [], "2033": ["2033-01-01", "2033-01-03"]}
@@ -358,6 +462,29 @@ class TestPrivateCopies(unittest.TestCase):
                     self.assertNotIn("Mua dưới", view)
                 if output["ket_qua"]["ly_do"] in ("GATE", "REFUTED", "RULE", "OVERLAP"):
                     self.assertNotIn("Mua dưới", view)
+
+    def test_separate_assumptions_and_quote_receipt(self):
+        data = self.sample()
+        p, price = data["phieu"], data["gia"]
+        p["ma"] = MA_A1
+        for row in p["so"].values():
+            row["hang"] = "OpenAI"
+        price.update(hang="xAI", nguon_kiem="SYNTH/AUTRE")
+        p["nen_vld"] = {"q": "130000", "dt_tan": "11100000"}
+        p["kich_ban"]["xau"]["lg"] = {"theo_nam": ["1800000"] * 3 + ["1700000"] * 2}
+        calc, revise = self.ui["calculate"], self.ui["revise"]
+        before = calc(data)
+        self.assertEqual(before["ket_qua"]["cong"][4]["ma"], "PRICE")
+        self.assertIn("đầu kỳ 130000 tấn", before["hien_thi"])
+        self.assertIn("1800000 · 1800000 · 1800000 · 1700000 · 1700000", before["hien_thi"])
+        form = self.ui["form_values"](data)
+        ok = revise(data, form, quote_checked=True)
+        self.assertTrue(calc(ok)["ket_qua"]["cong"][4]["dat"])
+        for key, val in (("dong", "7500"), ("nguon", "SYNTH/B"), ("hang", "Google")):
+            changed = revise(ok, {**form, key: val})
+            self.assertIsNone(changed["gia"].get("nguon_kiem"))
+            self.assertEqual(calc(changed)["ket_qua"]["cong"][4]["ma"], "PRICE")
+        self.assertEqual(self.ui["amount"]("90001/3"), "≈ 30.000  (90001/3)")
 
     def test_copy_and_replay_ignore_cached_results(self):
         from pathlib import Path
