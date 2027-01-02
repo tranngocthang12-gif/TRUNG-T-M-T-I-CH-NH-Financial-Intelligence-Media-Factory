@@ -1,0 +1,11 @@
+# ADR-0030: Owner-authorized implementation; economic edge has NOT been validated.
+version: 1
+mode: paper
+capabilities:
+  analysis: true
+  book_application: true
+  conditional_decisions: true
+  legacy_research: false
+  live_orders: false
+  autonomous_spending: false
+  public_recommendations: false
